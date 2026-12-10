@@ -1,0 +1,57 @@
+name: Vahren Verification CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  rust-core:
+    name: Rust vahren-core (Test, Clippy & Benchmark)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vahren-core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Run adversarial cryptographic test suite (release)
+        run: cargo test --release
+      - name: Run strict Clippy lint checks
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run live cryptographic benchmark smoke check
+        run: cargo run --release
+
+  blueprint-integrity:
+    name: Blueprint Links & Mermaid Integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate internal Markdown links and Mermaid blocks
+        run: |
+          python3 - <<'PY'
+          import re, pathlib
+          root = pathlib.Path(".")
+          md_files = [p for p in root.rglob("*.md") if "target" not in p.parts and ".git" not in p.parts]
+          errors = []
+          for p in md_files:
+              text = p.read_text(encoding="utf-8")
+              for m in re.finditer(r'\[([^\]]+)\]\(([^)]+)\)', text):
+                  href = m.group(2).strip()
+                  if href.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  target = (p.parent / href.split("#")[0]).resolve()
+                  if not target.exists():
+                      errors.append(f"BROKEN LINK in {p}: {href}")
+              for i, m in enumerate(re.finditer(r'```mermaid\n(.*?)```', text, re.S), 1):
+                  blk = m.group(1)
+                  if re.search(r'<[a-zA-Z/][^>]*>', blk):
+                      errors.append(f"HTML TAG IN MERMAID in {p} #{i}")
+          print(f"Checked {len(md_files)} markdown files; errors={len(errors)}")
+          if errors:
+              for e in errors:
+                  print(" -", e)
+              raise SystemExit(1)
+          PY

@@ -1,0 +1,2353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vahren — Interactive Digital Sanctuary UX Prototype</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-base: #090c11;
+      --bg-surface: #111620;
+      --bg-elevated: #171f2e;
+      --bg-hover: #1e283b;
+      --bg-subtle: rgba(255, 255, 255, 0.03);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --text-primary: #f3f1ea;
+      --text-secondary: #a8b2c3;
+      --text-muted: #768296;
+
+      --aura-local: #10b981;
+      --aura-local-bg: rgba(16, 185, 129, 0.13);
+      --aura-pbee: #e2b45a;
+      --aura-pbee-bg: rgba(226, 180, 90, 0.14);
+      --aura-cloud: #4f8ff7;
+      --aura-cloud-bg: rgba(79, 143, 247, 0.14);
+      --aura-lock: #f43f5e;
+      --aura-lock-bg: rgba(244, 63, 94, 0.14);
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --radius-pill: 999px;
+
+      --font-serif: 'Playfair Display', Georgia, serif;
+      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+      --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65);
+      --transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    button, input, textarea, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--aura-pbee);
+      outline-offset: 2px;
+    }
+
+    /* Prototype Simulator Bar */
+    .proto-bar {
+      position: sticky;
+      top: 0;
+      z-index: 60;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 18px;
+      background: #0d121c;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .proto-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--aura-pbee);
+      background: var(--aura-pbee-bg);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid rgba(226, 180, 90, 0.3);
+    }
+
+    .proto-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .proto-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: background var(--transition), border-color var(--transition), transform var(--transition);
+    }
+
+    .proto-btn:hover { background: var(--bg-hover); border-color: rgba(255, 255, 255, 0.28); }
+    .proto-btn:active { transform: scale(0.98); }
+    .proto-btn.danger { border-color: rgba(244, 63, 94, 0.45); color: #fda4af; background: rgba(244, 63, 94, 0.1); }
+    .proto-btn.danger:hover { background: rgba(244, 63, 94, 0.2); }
+    .proto-btn.gold { border-color: rgba(226, 180, 90, 0.45); color: #f6d58b; background: rgba(226, 180, 90, 0.1); }
+    .proto-btn.active { border-color: var(--aura-local); background: var(--aura-local-bg); color: #6ee7b7; }
+
+    /* Scenario Banner */
+    .scenario-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: linear-gradient(90deg, rgba(226, 180, 90, 0.08), rgba(79, 143, 247, 0.06));
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .scenario-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .scenario-chip {
+      min-height: 34px;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      transition: all var(--transition);
+    }
+
+    .scenario-chip:hover { color: var(--text-primary); border-color: var(--border-strong); }
+    .scenario-chip.active {
+      background: var(--text-primary);
+      color: var(--bg-base);
+      border-color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .scenario-hint {
+      color: var(--text-secondary);
+      max-width: 68ch;
+      font-size: 13px;
+    }
+
+    .scenario-hint strong { color: var(--text-primary); }
+
+    /* Shell Layout */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 272px 1fr;
+      min-height: calc(100dvh - 102px);
+    }
+
+    @media (max-width: 960px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    /* Sidebar */
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 22px 16px;
+      background: var(--bg-surface);
+      border-right: 1px solid var(--border);
+      gap: 20px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 8px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: radial-gradient(circle at 30% 20%, rgba(226, 180, 90, 0.35), rgba(16, 185, 129, 0.14) 70%);
+      border: 1px solid rgba(226, 180, 90, 0.45);
+      display: grid;
+      place-items: center;
+      color: var(--aura-pbee);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    .nav-section-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-muted);
+      padding: 0 10px;
+      margin: 10px 0 6px;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      text-align: left;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all var(--transition);
+    }
+
+    .nav-item:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+    }
+
+    .nav-item.active {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+      font-weight: 600;
+    }
+
+    .nav-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .nav-pill {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .nav-pill.pbee { color: var(--aura-pbee); border-color: rgba(226, 180, 90, 0.35); background: rgba(226, 180, 90, 0.08); }
+    .nav-pill.kovel { color: #93c5fd; border-color: rgba(79, 143, 247, 0.35); background: rgba(79, 143, 247, 0.08); }
+    .nav-pill.decoy { color: #fca5a5; border-color: rgba(244, 63, 94, 0.35); background: rgba(244, 63, 94, 0.1); }
+
+    /* Main Content Area */
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* Ambient Sanctuary Aura Header */
+    .aura-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 16px 28px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(17, 22, 32, 0.68);
+      backdrop-filter: blur(12px);
+    }
+
+    .aura-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: var(--radius-pill);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      font-size: 13.5px;
+      font-weight: 500;
+      transition: all var(--transition);
+    }
+
+    .aura-pill:hover { transform: translateY(-1px); border-color: rgba(255, 255, 255, 0.3); }
+    .aura-pill.local { border-color: rgba(16, 185, 129, 0.45); background: var(--aura-local-bg); color: #a7f3d0; }
+    .aura-pill.pbee { border-color: rgba(226, 180, 90, 0.5); background: var(--aura-pbee-bg); color: #fde68a; }
+    .aura-pill.cloud { border-color: rgba(79, 143, 247, 0.5); background: var(--aura-cloud-bg); color: #bfdbfe; }
+    .aura-pill.lockdown { border-color: rgba(244, 63, 94, 0.55); background: var(--aura-lock-bg); color: #fecdd3; }
+
+    .aura-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .aura-pill.local .aura-dot { background: var(--aura-local); box-shadow: 0 0 10px var(--aura-local); }
+    .aura-pill.pbee .aura-dot { background: var(--aura-pbee); box-shadow: 0 0 12px var(--aura-pbee); }
+    .aura-pill.cloud .aura-dot { background: var(--aura-cloud); box-shadow: 0 0 12px var(--aura-cloud); }
+    .aura-pill.lockdown .aura-dot { background: var(--aura-lock); box-shadow: 0 0 12px var(--aura-lock); }
+
+    .aura-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .canary-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      color: #86efac;
+      font-size: 11.5px;
+    }
+
+    /* Page Body */
+    .page-body {
+      padding: 28px;
+      max-width: 1120px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 640px) {
+      .page-body { padding: 18px 16px; }
+      .aura-header { padding: 14px 16px; }
+    }
+
+    .page-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
+    .page-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--aura-pbee);
+      margin-bottom: 6px;
+    }
+
+    .page-title {
+      margin: 0;
+      font-family: var(--font-serif);
+      font-size: clamp(1.7rem, 2.8vw, 2.25rem);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      line-height: 1.2;
+    }
+
+    .page-desc {
+      margin: 8px 0 0;
+      color: var(--text-secondary);
+      max-width: 66ch;
+      font-size: 15px;
+    }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .grid-split { display: grid; grid-template-columns: 1.35fr 0.95fr; gap: 20px; align-items: start; }
+
+    @media (max-width: 900px) {
+      .grid-2, .grid-3, .grid-split { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 20px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .card-elevated {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      padding: 16px;
+    }
+
+    .card-title {
+      margin: 0 0 6px;
+      font-size: 16px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .card-sub {
+      margin: 0 0 14px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 10px 18px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 600;
+      transition: all var(--transition);
+    }
+
+    .btn:hover:not(:disabled) { background: var(--bg-hover); border-color: rgba(255, 255, 255, 0.3); }
+    .btn:active:not(:disabled) { transform: scale(0.985); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--text-primary);
+      color: var(--bg-base);
+      border-color: var(--text-primary);
+    }
+    .btn.btn-primary:hover:not(:disabled) { background: #ffffff; color: #05070a; border-color: #ffffff; }
+
+    .btn-gold {
+      background: linear-gradient(135deg, #e2b45a, #c79335);
+      color: #0b0e14;
+      border-color: #f0c975;
+    }
+    .btn.btn-gold:hover:not(:disabled) { background: linear-gradient(135deg, #ecc26d, #d4a142); color: #090c11; border-color: #f6d58b; }
+
+    .btn-emerald {
+      background: var(--aura-local);
+      color: #04130d;
+      border-color: #34d399;
+    }
+    .btn.btn-emerald:hover:not(:disabled) { background: #14cc8f; color: #04130d; border-color: #6ee7b7; }
+
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.16);
+      color: #fecdd3;
+      border-color: rgba(244, 63, 94, 0.5);
+    }
+    .btn.btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.28); color: #fff1f2; border-color: rgba(244, 63, 94, 0.7); }
+
+    /* Inputs */
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .field label { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+    .input, .textarea {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border-strong);
+      background: #0b0f17;
+      color: var(--text-primary);
+      font-size: 15px;
+      transition: border-color var(--transition);
+    }
+    .textarea { min-height: 92px; resize: vertical; line-height: 1.5; }
+    .input:focus, .textarea:focus { outline: none; border-color: var(--aura-pbee); }
+    .helper { font-size: 12.5px; color: var(--text-muted); }
+
+    /* Cryptographic Noise & Telemetry Blocks */
+    .mono-box {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 1.65;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: #070a0f;
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+      overflow-x: auto;
+      word-break: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .noise-veil {
+      position: relative;
+      padding: 18px;
+      border-radius: var(--radius-md);
+      background: repeating-linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.02),
+        rgba(255, 255, 255, 0.02) 8px,
+        rgba(226, 180, 90, 0.03) 8px,
+        rgba(226, 180, 90, 0.03) 16px
+      );
+      border: 1px dashed rgba(226, 180, 90, 0.4);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+    }
+    .tag.emerald { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); }
+    .tag.gold { color: #fde68a; border-color: rgba(226, 180, 90, 0.45); background: rgba(226, 180, 90, 0.12); }
+    .tag.blue { color: #93c5fd; border-color: rgba(79, 143, 247, 0.45); background: rgba(79, 143, 247, 0.12); }
+    .tag.rose { color: #fda4af; border-color: rgba(244, 63, 94, 0.45); background: rgba(244, 63, 94, 0.12); }
+
+    /* Onboarding Fullscreen Center */
+    .onboarding-wrap {
+      min-height: calc(100dvh - 102px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 18px;
+      background: radial-gradient(circle at 50% 10%, rgba(226, 180, 90, 0.11), transparent 52%);
+    }
+
+    .onboarding-card {
+      width: 100%;
+      max-width: 680px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 22px;
+      padding: 32px;
+      box-shadow: var(--shadow-modal);
+    }
+
+    .step-track {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 26px;
+    }
+
+    .step-seg {
+      height: 5px;
+      border-radius: 99px;
+      background: var(--bg-elevated);
+      overflow: hidden;
+    }
+
+    .step-seg.done { background: var(--aura-local); }
+    .step-seg.active { background: var(--aura-pbee); }
+
+    /* Lockdown Fullscreen */
+    .lockdown-wrap {
+      min-height: calc(100dvh - 102px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 18px;
+      background: radial-gradient(circle at 50% 0%, rgba(244, 63, 94, 0.12), #06080c 58%);
+    }
+
+    .lockdown-card {
+      width: 100%;
+      max-width: 540px;
+      background: #0d1119;
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      border-radius: 22px;
+      padding: 32px;
+      box-shadow: var(--shadow-modal);
+    }
+
+    /* Journal / AI Feed */
+    .entry-list { display: flex; flex-direction: column; gap: 12px; }
+    .entry-item {
+      padding: 15px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+    .entry-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Tier Switcher */
+    .tier-group {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 640px) { .tier-group { grid-template-columns: 1fr; } }
+
+    .tier-btn {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: #0c1018;
+      text-align: left;
+      transition: all var(--transition);
+    }
+    .tier-btn:hover { border-color: var(--border-strong); }
+    .tier-btn.selected-local { border-color: var(--aura-local); background: var(--aura-local-bg); }
+    .tier-btn.selected-pbee { border-color: var(--aura-pbee); background: var(--aura-pbee-bg); }
+    .tier-btn.selected-cloud { border-color: var(--aura-cloud); background: var(--aura-cloud-bg); }
+    .tier-btn strong { display: block; font-size: 13px; margin-bottom: 2px; }
+    .tier-btn span { display: block; font-size: 11.5px; color: var(--text-secondary); }
+
+    /* Shards */
+    .shard-card {
+      padding: 14px;
+      border-radius: var(--radius-md);
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: all var(--transition);
+    }
+    .shard-card.collected { border-color: var(--aura-local); background: rgba(16, 185, 129, 0.1); }
+    .shard-card.locked-hsm { border-color: var(--aura-pbee); background: rgba(226, 180, 90, 0.08); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(4, 6, 10, 0.78);
+      backdrop-filter: blur(6px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-dialog {
+      width: 100%;
+      max-width: 720px;
+      max-height: 88dvh;
+      overflow-y: auto;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: var(--shadow-modal);
+    }
+
+    /* Toast */
+    .toast-host {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 120;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 390px;
+    }
+    .toast {
+      padding: 12px 16px;
+      border-radius: var(--radius-md);
+      background: #141b28;
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* State Trace Strip */
+    .state-panel {
+      margin-top: 22px;
+      padding: 16px 18px;
+      border-radius: var(--radius-lg);
+      background: #0c1018;
+      border: 1px solid var(--border);
+    }
+    .state-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 10px;
+    }
+    @media (max-width: 780px) { .state-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .metric {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+    }
+    .metric-label { font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase; color: var(--text-muted); }
+    .metric-val { font-family: var(--font-mono); font-size: 13px; font-weight: 600; margin-top: 3px; color: var(--text-primary); }
+
+    /* Chat Bubbles */
+    .chat-box { display: flex; flex-direction: column; gap: 10px; margin-bottom: 14px; }
+    .bubble {
+      max-width: 82%;
+      padding: 12px 15px;
+      border-radius: 14px;
+      font-size: 14px;
+    }
+    .bubble.peer { align-self: flex-start; background: var(--bg-elevated); border: 1px solid var(--border); }
+    .bubble.me { align-self: flex-end; background: #1c2c44; border: 1px solid rgba(79, 143, 247, 0.35); }
+    .bubble-meta { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+    /* Divider & Utils */
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .mt-12 { margin-top: 12px; }
+    .mt-18 { margin-top: 18px; }
+    .mb-12 { margin-bottom: 12px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+    svg.ic { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.75; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    svg.ic-sm { width: 15px; height: 15px; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div class="toast-host" id="toastHost" aria-live="polite"></div>
+
+  <!-- ===================================================================== -->
+  <!-- PURE, LIFTABLE VAHREN STATE MACHINE (ZERO DOM DEPENDENCIES)          -->
+  <!-- Models Layers 1-5: Onboarding, PBEE Co-Presence, 5 Chambers, Kovel,   -->
+  <!-- Constitutional Lockdown + Decoy, 3-of-5 Heirloom, & Privacy Pass      -->
+  <!-- ===================================================================== -->
+  <script id="vahren-engine">
+    const VahrenEngine = (() => {
+      const hex = (seed, len = 48) => {
+        let h = seed >>> 0;
+        let out = '';
+        const chars = '0123456789abcdef';
+        for (let i = 0; i < len; i++) {
+          h = (Math.imul(h ^ (i * 2654435761), 1597334677) >>> 0);
+          out += chars[(h >>> 24) & 15];
+        }
+        return out;
+      };
+
+      const createInitialState = (overrides = {}) => ({
+        // Screen & onboarding state
+        screen: 'onboarding', // 'onboarding' | 'workspace' | 'lockdown'
+        onboardingStep: 1,    // 1 | 2 | 3
+        activeTab: 'inner',   // 'inner' | 'admin' | 'memory' | 'circle' | 'privileged' | 'heirloom' | 'patron'
+        activeScenario: 'ritual',
+
+        // Hardware & PBEE Presence state
+        passkeyInitialized: false,
+        nfcCardPaired: false,
+        homeNodePaired: false,
+        distanceMeters: 0.4,          // <= 2.0m = Live Co-Presence Materialized
+        pbeeMaterialized: false,      // true only when homeNodePaired && distance <= 2m && !locked && !decoyMode
+        tamperTripped: false,
+        diskNoiseView: false,         // toggle to inspect S_node / S_token white noise
+
+        // Constitutional Lockdown & Plausible-Deniability Decoy
+        truePassphrase: 'quiet-cedar-river-9',
+        decoyPassphrase: 'airport-coffee-12',
+        decoyEnabled: true,
+        decoyMode: false,
+        biometricsDisabled: false,
+        sramResidualBytes: 0,
+
+        // AI Compute Ladder
+        aiTier: 'local',              // 'local' | 'home' | 'cloud'
+        cloudAttestationStep: 0,      // 0..4
+        lastAttestationHash: 'sha3-256:9f4c2b81e7a03d55c18f762b04d19a6e',
+
+        // Chamber 1: Inner Hearth (Tier-0 PBEE)
+        entries: [
+          {
+            id: 'e1',
+            timestamp: 'Today, 07:42',
+            tierUsed: 'home',
+            title: 'Honest reflection on stepping back from venture capital',
+            body: 'I realized today I cannot build a true sanctuary if an exit timeline sits behind every product decision. Writing this here feels completely different when I know neither a server nor a future buyer holds the plaintext.',
+            aiReflection: 'Synthesized locally on Vahren Cube (70B): Across 14 entries since September, your sharpest clarity consistently appears whenever ownership alignment precedes speed. Zero bytes left your home.'
+          },
+          {
+            id: 'e2',
+            timestamp: 'Yesterday, 22:18',
+            tierUsed: 'local',
+            title: 'Family health anxiety & conversation with Mom',
+            body: 'Scheduled follow-up cardiology consult for next Thursday. Need to ask about the Lp(a) trend and stay grounded instead of spiraling at midnight.',
+            aiReflection: 'Synthesized on-device NPU (Offline): Linked privately to your Chamber 2 Lab Trend without cloud transit. Prepared 3 calm questions for Thursday.'
+          }
+        ],
+
+        // Chamber 2: Life Admin OS
+        importedBigTech: false,
+        lastExportSummary: null,
+        lifeAdminQueryAnswer: null,
+
+        // Chamber 4: Intimate Circle
+        forensicInspect: false,
+        circleMessages: [
+          { id: 'm1', sender: 'Maya (Partner)', me: false, time: '18:04', text: 'I uploaded the Kyoto film scans to our shared album. Also confirmed my Guardian shard is green.', mac: 'PQXDH-MAC:7a91e4c2 (Repudiable)' },
+          { id: 'm2', sender: 'You', me: true, time: '18:06', text: 'Got them — they synced directly over Home Node P2P. Zero cloud metadata touched.', mac: 'PQXDH-MAC:3d08b51f (Repudiable)' }
+        ],
+
+        // Chamber 5: Privileged Chamber (Post-Heppner Kovel)
+        kovelCoSigned: false,
+        kovelAnalysisDone: false,
+        attorneyName: 'Elena Vance, Esq. (NY Bar #5841209)',
+
+        // Heirloom & 3-of-5 Blind Recovery
+        shards: [
+          { id: 's1', name: 'Shard 1: Forged Titanium NFC Key', location: 'Home Fire Safe', collected: false, kind: 'physical' },
+          { id: 's2', name: 'Shard 2: Home Sanctuary Cube (SRAM PUF)', location: 'Desk Appliance', collected: false, kind: 'node' },
+          { id: 's3', name: 'Shard 3: Guardian A (Maya)', location: 'Blind App Shard (Unaware of B)', collected: false, kind: 'guardian' },
+          { id: 's4', name: 'Shard 4: Guardian B (Elena Vance, Esq.)', location: 'Sealed Offline Packet (Unaware of A)', collected: false, kind: 'guardian' },
+          { id: 's5', name: 'Shard 5: Swiss Stiftung Time-Locked HSM', location: 'Geneva Vault (30-Day Liveness Gate)', collected: false, kind: 'hsm' }
+        ],
+        hsmLivenessStatus: 'idle',    // 'idle' | 'countdown' | 'aborted' | 'released'
+        estateTriggered: false,
+        chamberFates: {
+          inner: 'INCINERATE',
+          admin: 'BEQUEATH',
+          memory: 'BEQUEATH',
+          capsule: 'TIME-CAPSULE (2034)'
+        },
+
+        // Layer 5: Unlinkable Privacy Pass Patron Membership
+        patronPlan: 'free',           // 'free' | 'sync' | 'ai' | 'cube'
+        privacyPassTokens: 0,
+        billingTrace: null,
+
+        // Modal / Audit overlays
+        modal: null,                  // null | 'aura' | 'subpoena' | 'export' | 'affidavit'
+        lastChangeSummary: 'Initialized at Step 1 (Ritual of Keys). Zero email, phone, or cloud account required.',
+        noiseSeed: 42019,
+        ...overrides
+      });
+
+      const recomputePresence = (s) => {
+        const canMaterialize =
+          s.screen === 'workspace' &&
+          !s.decoyMode &&
+          !s.tamperTripped &&
+          s.homeNodePaired &&
+          s.distanceMeters <= 2.0;
+
+        const next = {
+          ...s,
+          pbeeMaterialized: canMaterialize,
+          sramResidualBytes: canMaterialize ? 18432000 : 0,
+        };
+        if (!canMaterialize && next.aiTier === 'home') {
+          next.aiTier = 'local';
+        }
+        return next;
+      };
+
+      const computeAura = (s) => {
+        if (s.screen === 'lockdown') {
+          return { key: 'lockdown', label: 'Constitutional Lockdown', detail: 'Biometrics Disabled · RAM Zeroized · 5th-Amend. Passphrase Required' };
+        }
+        if (s.decoyMode) {
+          return { key: 'local', label: 'Local Only (Standard)', detail: 'On-Device Storage · Zero Cloud Sync' };
+        }
+        if (s.aiTier === 'cloud') {
+          return { key: 'cloud', label: 'Attested Cloud Burst', detail: 'OHTTP Relay + TDX/NVIDIA CC TEE Verified' };
+        }
+        if (s.pbeeMaterialized) {
+          return { key: 'pbee', label: 'Home PBEE Active', detail: `Live Co-Presence (${s.distanceMeters.toFixed(1)}m UWB) · I=0 at Rest` };
+        }
+        return { key: 'local', label: 'Local Only (Offline)', detail: 'On-Device NPU · Zero Network Packets' };
+      };
+
+      const reducer = (state, action) => {
+        const s = { ...state };
+        switch (action.type) {
+          case 'ONBOARD_PASSKEY':
+            return {
+              ...s,
+              passkeyInitialized: true,
+              onboardingStep: 2,
+              lastChangeSummary: 'WebAuthn PRF derived local Secure Enclave root. No email, phone, or cloud account created.'
+            };
+
+          case 'ONBOARD_PAIR_NFC':
+            return {
+              ...s,
+              nfcCardPaired: true,
+              lastChangeSummary: 'Physical Vahren NFC Key Card bound as offline hardware root.'
+            };
+
+          case 'ONBOARD_SET_PASSPHRASE':
+            return {
+              ...s,
+              truePassphrase: (action.passphrase || s.truePassphrase).trim() || s.truePassphrase,
+              decoyEnabled: action.decoyEnabled !== undefined ? action.decoyEnabled : s.decoyEnabled,
+              onboardingStep: 3,
+              lastChangeSummary: 'Memorized 5th-Amendment Lockdown Passphrase & Travel Decoy posture configured.'
+            };
+
+          case 'ONBOARD_PAIR_NODE':
+            return recomputePresence({
+              ...s,
+              passkeyInitialized: true,
+              homeNodePaired: true,
+              distanceMeters: 0.4,
+              screen: 'workspace',
+              aiTier: 'home',
+              noiseSeed: s.noiseSeed + 7,
+              lastChangeSummary: 'Home Vahren Cube paired via 0.4m UWB handshake: 256-bit Triple-Hybrid PSK + 16 GB TRNG PBEE pad synchronized locally.'
+            });
+
+          case 'SKIP_TO_WORKSPACE':
+            return recomputePresence({
+              ...s,
+              passkeyInitialized: true,
+              nfcCardPaired: true,
+              homeNodePaired: true,
+              distanceMeters: 0.4,
+              screen: 'workspace',
+              decoyMode: false,
+              aiTier: 'home',
+              lastChangeSummary: 'Entered live Vahren OS with Home PBEE Active (0.4m UWB co-presence).'
+            });
+
+          case 'SET_TAB':
+            return {
+              ...s,
+              activeTab: action.tab,
+              lastChangeSummary: `Switched workspace chamber to "${action.tab}".`
+            };
+
+          case 'SET_DISTANCE': {
+            const d = Number(action.meters);
+            const next = recomputePresence({
+              ...s,
+              distanceMeters: d,
+              noiseSeed: d > 2.0 ? s.noiseSeed + 13 : s.noiseSeed,
+              lastChangeSummary:
+                d > 2.0
+                  ? `Walked ${d.toFixed(1)}m away (>2.0m UWB boundary): locked volatile SRAM microsecond-zeroized. Tier-0 facts ceased to exist at rest (I = 0).`
+                  : `Returned to ${d.toFixed(1)}m co-presence: Fuzzy Extractor + UWB unsealed SRAM PUF & Token share -> Tier-0 PBEE materialized.`
+            });
+            return next;
+          }
+
+          case 'TOGGLE_DISK_NOISE':
+            return {
+              ...s,
+              diskNoiseView: !s.diskNoiseView,
+              lastChangeSummary: !s.diskNoiseView
+                ? 'Viewing raw physical storage shares (S_node & S_token): provably uniform random noise (0 bits leaked individually).'
+                : 'Returned to materialized human view.'
+            };
+
+          case 'TRIGGER_TAMPER':
+            return recomputePresence({
+              ...s,
+              tamperTripped: !s.tamperTripped,
+              noiseSeed: s.noiseSeed + 31,
+              lastChangeSummary: !s.tamperTripped
+                ? 'FIPS 140-3 Level 4 tamper mesh triggered! Home Node PUF powered down and volatile RAM zeroized in <50 microseconds.'
+                : 'Hardware tamper simulation reset; normal physical enclosure verified.'
+            });
+
+          case 'SET_AI_TIER': {
+            if (action.tier === 'home' && !s.pbeeMaterialized) {
+              return {
+                ...s,
+                lastChangeSummary: 'Blocked: Home Cube 70B requires live PBEE co-presence (<=2.0m). Staying on On-Device NPU.'
+              };
+            }
+            return {
+              ...s,
+              aiTier: action.tier,
+              cloudAttestationStep: action.tier === 'cloud' ? 4 : 0,
+              lastChangeSummary:
+                action.tier === 'cloud'
+                  ? 'Verified Binary Transparency Log -> Intel TDX + NVIDIA CC Quote valid -> Independent OHTTP Relay active (IP & prompt unlinked).'
+                  : action.tier === 'home'
+                    ? 'Routed AI Companion to Home Vahren Cube (70B local model inside physical home).'
+                    : 'Routed AI Companion to On-Device NPU (100% offline, zero network packets).'
+            };
+          }
+
+          case 'ADD_ENTRY': {
+            if (!action.body.trim()) return s;
+            const usedCloud = s.aiTier === 'cloud';
+            const remainingTokens = usedCloud ? Math.max(0, s.privacyPassTokens - 1) : s.privacyPassTokens;
+            const reflectionMap = {
+              local: 'Synthesized on-device NPU (Offline): Stored locally in encrypted memory; zero network interface touched.',
+              home: 'Synthesized on Home Vahren Cube (PBEE SRAM): Cross-indexed into your private Soul Graph and immediately split back into XOR noise (S_node XOR S_token).',
+              cloud: 'Synthesized via OHTTP + Attested Confidential GPU (TDX/NVIDIA CC): PII redacted locally before burst, 1 anonymous Privacy Pass token redeemed, enclave HBM zeroized immediately after reply.'
+            };
+            const newEntry = {
+              id: 'e' + Date.now(),
+              timestamp: 'Just now',
+              tierUsed: s.aiTier,
+              title: action.title.trim() || 'Private Reflection',
+              body: action.body.trim(),
+              aiReflection: reflectionMap[s.aiTier]
+            };
+            return {
+              ...s,
+              privacyPassTokens: remainingTokens,
+              entries: [newEntry, ...s.entries],
+              noiseSeed: s.noiseSeed + 5,
+              lastChangeSummary: `Saved new Inner Hearth reflection via ${s.aiTier.toUpperCase()} tier${usedCloud ? ' (1 blind Privacy Pass token redeemed; enclave RAM zeroized)' : ''}.`
+            };
+          }
+
+          case 'ENGAGE_LOCKDOWN':
+            return {
+              ...s,
+              screen: 'lockdown',
+              biometricsDisabled: true,
+              pbeeMaterialized: false,
+              sramResidualBytes: 0,
+              decoyMode: false,
+              modal: null,
+              noiseSeed: s.noiseSeed + 19,
+              lastChangeSummary: 'Constitutional Lockdown engaged: volatile RAM zeroized (0 bytes residual), Secure Element biometrics disabled, 5th-Amendment memorized passphrase required.'
+            };
+
+          case 'ATTEMPT_UNLOCK': {
+            const attempt = (action.passphrase || '').trim();
+            if (attempt === s.truePassphrase) {
+              return recomputePresence({
+                ...s,
+                screen: 'workspace',
+                biometricsDisabled: false,
+                decoyMode: false,
+                activeTab: 'inner',
+                lastChangeSummary: 'True Sanctuary Passphrase verified (Argon2id + Hardware Rate-Limit). Restored real Sanctuary.'
+              });
+            }
+            if (s.decoyEnabled && attempt === s.decoyPassphrase) {
+              return {
+                ...s,
+                screen: 'workspace',
+                biometricsDisabled: false,
+                decoyMode: true,
+                pbeeMaterialized: false,
+                sramResidualBytes: 0,
+                activeTab: 'inner',
+                lastChangeSummary: 'Duress Passphrase entered: Opened Plausible-Deniability Travel Decoy. Hidden Tier-0 Sanctuary remains mathematically indistinguishable from TRNG disk noise.'
+              };
+            }
+            return {
+              ...s,
+              lastChangeSummary: 'Passphrase rejected (hardware rate-limited). Try the True Passphrase or Duress Decoy Passphrase shown in the simulator bar.'
+            };
+          }
+
+          case 'IMPORT_BIGTECH':
+            return {
+              ...s,
+              importedBigTech: true,
+              lastChangeSummary: 'Ingested Google Takeout, Apple Health XML, & ChatGPT JSON 100% locally -> normalized to open SQLite/Markdown; cloud purge checklist ready.'
+            };
+
+          case 'RUN_LIFE_QUERY':
+            return {
+              ...s,
+              lifeAdminQueryAnswer:
+                'Local NPU Answer (0 bytes sent): Your ApoB improved from 104 mg/dL (Nov 2025) to 86 mg/dL (Oct 2026) after switching diet in Feb 2026; out-of-pocket medical spend totaled $1,420 YTD across 4 HSA-eligible receipts.'
+            };
+
+          case 'EXPORT_LIFE':
+            return {
+              ...s,
+              modal: 'export',
+              lastExportSummary: 'Prepared open-format archive: 42 Markdown journals, 1 SQLite Life Ledger, 1,284 original EXIF photos, and open recovery manifest. Zero vendor lock-in.',
+              lastChangeSummary: 'Generated 1-click open-standard export preview (Markdown + SQLite + EXIF).'
+            };
+
+          case 'SEND_CIRCLE_MSG': {
+            if (!action.text.trim()) return s;
+            const msg = {
+              id: 'm' + Date.now(),
+              sender: 'You',
+              me: true,
+              time: 'Just now',
+              text: action.text.trim(),
+              mac: `PQXDH-MAC:${hex(Date.now(), 8)} (Repudiable)`
+            };
+            return {
+              ...s,
+              circleMessages: [...s.circleMessages, msg],
+              lastChangeSummary: 'Sent Sealed-Sender PQXDH/PQ-MLS message with symmetric repudiable MAC (zero third-party-provable signature).'
+            };
+          }
+
+          case 'TOGGLE_FORENSIC':
+            return {
+              ...s,
+              forensicInspect: !s.forensicInspect,
+              lastChangeSummary: 'Toggled Designated-Verifier / Repudiability inspection view.'
+            };
+
+          case 'COSIGN_KOVEL':
+            return {
+              ...s,
+              kovelCoSigned: true,
+              lastChangeSummary: `Attorney ${s.attorneyName} co-signed Privileged Chamber genesis header. Chamber hard air-gapped from personal Soul Graph to prevent Heppner privilege waiver.`
+            };
+
+          case 'RUN_KOVEL_AI':
+            return {
+              ...s,
+              kovelAnalysisDone: true,
+              lastChangeSummary: 'Counsel-directed Kovel zero-retention TEE analysis completed. Engagement hash & hardware attestation bound for courtroom work-product defense.'
+            };
+
+          case 'TOGGLE_SHARD': {
+            const shards = s.shards.map((sh) => {
+              if (sh.id !== action.id) return sh;
+              if (sh.kind === 'hsm' && s.hsmLivenessStatus !== 'released') return sh;
+              return { ...sh, collected: !sh.collected };
+            });
+            const count = shards.filter((x) => x.collected).length;
+            return {
+              ...s,
+              shards,
+              lastChangeSummary:
+                count < 3
+                  ? `Recovery quorum: ${count}/3 shards collected -> Still 0 bits revealed (I = 0 information-theoretic security).`
+                  : `Recovery quorum satisfied (${count}/5 shards >= 3): Zero-knowledge recovery root reconstructed locally.`
+            };
+          }
+
+          case 'TRIGGER_HSM_LIVENESS':
+            return {
+              ...s,
+              hsmLivenessStatus: 'countdown',
+              lastChangeSummary: 'Swiss Blind HSM initiated mandatory 30-day liveness alert across push, Home Node chime, and out-of-band canary.'
+            };
+
+          case 'ABORT_HSM_LIVENESS':
+            return {
+              ...s,
+              hsmLivenessStatus: 'aborted',
+              shards: s.shards.map((sh) => (sh.kind === 'hsm' ? { ...sh, collected: false } : sh)),
+              lastChangeSummary: 'Living owner tapped ABORT RECOVERY! Rogue/coerced HSM release permanently cancelled.'
+            };
+
+          case 'COMPLETE_ESTATE_HANDOFF': {
+            const shards = s.shards.map((sh) =>
+              sh.id === 's3' || sh.id === 's4' || sh.id === 's5' ? { ...sh, collected: true } : sh
+            );
+            return {
+              ...s,
+              hsmLivenessStatus: 'released',
+              estateTriggered: true,
+              shards,
+              pbeeMaterialized: false,
+              sramResidualBytes: 0,
+              lastChangeSummary: '30-day liveness expired + 3-of-5 quorum verified: Chamber 1 (Inner Hearth) INCINERATED cleanly; Chambers 2 & 3 BEQUEATHED to heirs; Time-Capsule sealed until 2034.'
+            };
+          }
+
+          case 'RESET_ESTATE':
+            return recomputePresence({
+              ...s,
+              hsmLivenessStatus: 'idle',
+              estateTriggered: false,
+              shards: s.shards.map((sh) => ({ ...sh, collected: false })),
+              lastChangeSummary: 'Reset Heirloom recovery simulation to active living owner state.'
+            });
+
+          case 'UPGRADE_PATRON': {
+            const plan = action.plan;
+            const tokenGrant = plan === 'ai' || plan === 'cube' ? 50 : plan === 'sync' ? 12 : 0;
+            const blindNonce = hex(Date.now(), 16);
+            const unblindedToken = hex(Date.now() + 991, 20);
+            return {
+              ...s,
+              patronPlan: plan,
+              privacyPassTokens: s.privacyPassTokens + tokenGrant,
+              billingTrace: {
+                rail: action.rail || 'Apple Pay (Visa •••• 4242)',
+                pbcKnows: `Payer paid for "${plan.toUpperCase()}" tier at ${new Date().toLocaleTimeString()} — ZERO Vault ID, ZERO Prompts.`,
+                blindedRequest: `B(T, r) = 0x${blindNonce}... (Signed blindly by Vahren Operations PBC)`,
+                swissRedemption: `Unblinded RFC 9576 Token 0x${unblindedToken}... redeemed over OHTTP at Swiss Origin — ZERO Payer Name.`,
+                tokensGranted: tokenGrant
+              },
+              lastChangeSummary: `Upgraded to ${plan.toUpperCase()} via RFC 9576 Privacy Pass blind signatures: payment identity mathematically severed from vault.`
+            };
+          }
+
+          case 'SET_MODAL':
+            return { ...s, modal: action.modal };
+
+          case 'LOAD_SCENARIO': {
+            const base = createInitialState();
+            if (action.scenario === 'ritual') {
+              return { ...base, activeScenario: 'ritual', screen: 'onboarding', onboardingStep: 1 };
+            }
+            if (action.scenario === 'border') {
+              return {
+                ...base,
+                activeScenario: 'border',
+                passkeyInitialized: true,
+                nfcCardPaired: true,
+                homeNodePaired: true,
+                screen: 'lockdown',
+                biometricsDisabled: true,
+                pbeeMaterialized: false,
+                sramResidualBytes: 0,
+                lastChangeSummary: 'Scenario 2 (Border Coercion): Geofence engaged Constitutional Lockdown. Try entering the Duress Passphrase ("airport-coffee-12") vs. True Passphrase ("quiet-cedar-river-9").'
+              };
+            }
+            if (action.scenario === 'kovel') {
+              return recomputePresence({
+                ...base,
+                activeScenario: 'kovel',
+                passkeyInitialized: true,
+                nfcCardPaired: true,
+                homeNodePaired: true,
+                screen: 'workspace',
+                activeTab: 'privileged',
+                aiTier: 'home',
+                lastChangeSummary: 'Scenario 3 (Post-Heppner Kovel Chamber): Co-sign counsel engagement to unlock air-gapped legal work-product AI.'
+              });
+            }
+            if (action.scenario === 'heirloom') {
+              return recomputePresence({
+                ...base,
+                activeScenario: 'heirloom',
+                passkeyInitialized: true,
+                nfcCardPaired: true,
+                homeNodePaired: true,
+                screen: 'workspace',
+                activeTab: 'heirloom',
+                aiTier: 'home',
+                lastChangeSummary: 'Scenario 4 (Heirloom Continuity): Test 3-of-5 blind threshold recovery, abort a rogue HSM trigger, or execute Posthumous Incinerate/Bequeath.'
+              });
+            }
+            return base;
+          }
+
+          default:
+            return s;
+        }
+      };
+
+      return { createInitialState, reducer, computeAura, hex };
+    })();
+  </script>
+
+  <!-- ===================================================================== -->
+  <!-- INTERACTIVE VAHREN OS UI SHELL                                       -->
+  <!-- ===================================================================== -->
+  <script>
+    let state = VahrenEngine.createInitialState();
+
+    const ICONS = {
+      shield: `<svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+      lock: `<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`,
+      unlock: `<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`,
+      spark: `<svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.9 5.8L20 10.7l-5.8 1.9L12 19l-1.9-6.4L4 10.7l6.1-1.9L12 3z"/></svg>`,
+      heart: `<svg class="ic" viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>`,
+      folder: `<svg class="ic" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+      image: `<svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`,
+      users: `<svg class="ic" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+      scale: `<svg class="ic" viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7h6l-3-7z"/><path d="M19 7l-3 7h6l-3-7z"/><path d="M8 21h8"/></svg>`,
+      key: `<svg class="ic" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg>`,
+      cube: `<svg class="ic" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>`,
+      eye: `<svg class="ic" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`,
+      alert: `<svg class="ic" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>`,
+      check: `<svg class="ic" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>`,
+      flame: `<svg class="ic" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>`,
+      download: `<svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+      upload: `<svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+      credit: `<svg class="ic" viewBox="0 0 24 24"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>`,
+      radio: `<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49m11.31-2.82a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"/></svg>`,
+      x: `<svg class="ic" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+    };
+
+    const esc = (str) => String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const showToast = (msg) => {
+      const host = document.getElementById('toastHost');
+      const el = document.createElement('div');
+      el.className = 'toast';
+      el.innerHTML = `${ICONS.check}<span>${esc(msg)}</span>`;
+      host.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 220); }, 3400);
+    };
+
+    const dispatch = (action, toastMsg) => {
+      state = VahrenEngine.reducer(state, action);
+      render();
+      if (toastMsg) showToast(toastMsg);
+    };
+
+    const renderProtoBar = () => {
+      const scenarios = [
+        { id: 'ritual', label: '1. 60s Ritual of Keys', hint: 'Walk through zero-jargon Passkey PRF + NFC + 1-cable Home Cube pairing (no email or cloud account).' },
+        { id: 'border', label: '2. Border Coercion & Decoy', hint: 'Test Constitutional Lockdown: enter "airport-coffee-12" for Plausible-Deniability Travel Decoy or "quiet-cedar-river-9" for True Sanctuary.' },
+        { id: 'kovel', label: '3. Post-Heppner Kovel Chamber', hint: 'Co-sign counsel engagement to isolate legal AI analysis from your personal Soul Graph so attorney-client privilege survives.' },
+        { id: 'heirloom', label: '4. Mortality & Heirloom', hint: 'Test 3-of-5 blind threshold recovery (0 bits at 2/5), abort a rogue HSM trigger, or execute Posthumous Incinerate vs. Bequeath.' }
+      ];
+      const cur = scenarios.find((x) => x.id === state.activeScenario) || scenarios[0];
+
+      return `
+        <header class="proto-bar" aria-label="Prototype Simulator Controls">
+          <div class="row">
+            <span class="proto-badge">${ICONS.cube} Interactive Prototype · Throwaway In-Memory State</span>
+            <span style="color:var(--text-muted);font-size:12px;">True: <code style="color:#a7f3d0">${esc(state.truePassphrase)}</code> · Decoy: <code style="color:#fde68a">${esc(state.decoyPassphrase)}</code></span>
+          </div>
+          <div class="proto-controls">
+            ${state.screen === 'workspace' && !state.decoyMode ? `
+              <button class="proto-btn ${state.distanceMeters <= 2 ? 'active' : 'gold'}" onclick="dispatch({type:'SET_DISTANCE', meters: state.distanceMeters <= 2 ? 14.5 : 0.4})">
+                ${ICONS.radio} ${state.distanceMeters <= 2 ? 'Walk Away (14.5m -> Zeroize PBEE)' : 'Return Home (0.4m -> Materialize)'}
+              </button>
+              <button class="proto-btn" onclick="dispatch({type:'SET_MODAL', modal:'subpoena'})">
+                ${ICONS.eye} Simulate Subpoena / Breach
+              </button>
+              <button class="proto-btn danger" onclick="dispatch({type:'ENGAGE_LOCKDOWN'}, 'Constitutional Lockdown engaged — RAM zeroized')">
+                ${ICONS.lock} 1-Tap Lockdown
+              </button>
+            ` : `
+              <button class="proto-btn gold" onclick="dispatch({type:'SKIP_TO_WORKSPACE'})">
+                ${ICONS.unlock} Jump to Live Sanctuary
+              </button>
+            `}
+          </div>
+        </header>
+        <div class="scenario-strip">
+          <div class="scenario-tabs" role="tablist" aria-label="Guided Scenarios">
+            ${scenarios.map((sc) => `
+              <button role="tab" aria-selected="${state.activeScenario === sc.id}" class="scenario-chip ${state.activeScenario === sc.id ? 'active' : ''}" onclick="dispatch({type:'LOAD_SCENARIO', scenario:'${sc.id}'})">
+                ${esc(sc.label)}
+              </button>
+            `).join('')}
+          </div>
+          <div class="scenario-hint"><strong>Scenario Goal:</strong> ${esc(cur.hint)}</div>
+        </div>
+      `;
+    };
+
+    const renderOnboarding = () => {
+      const step = state.onboardingStep;
+      return `
+        <main class="onboarding-wrap">
+          <section class="onboarding-card" aria-labelledby="onboard-title">
+            <div class="between mb-12">
+              <div class="row">
+                <div class="brand-mark">${ICONS.shield}</div>
+                <div>
+                  <div style="font-family:var(--font-serif);font-size:19px;font-weight:600;">Vahren</div>
+                  <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted);">60-SECOND RITUAL OF KEYS · ZERO ACCOUNT REQUIRED</div>
+                </div>
+              </div>
+              <span class="tag gold">Step ${step} of 3</span>
+            </div>
+
+            <div class="step-track" aria-hidden="true">
+              <div class="step-seg ${step > 1 ? 'done' : 'active'}"></div>
+              <div class="step-seg ${step > 2 ? 'done' : step === 2 ? 'active' : ''}"></div>
+              <div class="step-seg ${step === 3 ? 'active' : ''}"></div>
+            </div>
+
+            ${step === 1 ? `
+              <h2 id="onboard-title" class="page-title" style="font-size:28px;">Begin without an account.</h2>
+              <p class="page-desc" style="margin-bottom:20px;">
+                Vahren never asks for your email, phone number, or credit card. Your hardware Secure Element derives your sovereign root locally via <strong>WebAuthn PRF</strong> in one tap.
+              </p>
+
+              <div class="card-elevated mb-12" style="border-color:rgba(226,180,90,0.32);">
+                <div class="card-title" style="font-size:14.5px;color:#fde68a;">${ICONS.scale} Plain-English Legal Reality Card (Honesty Axiom)</div>
+                <p style="margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);">
+                  <strong>What Vahren guarantees:</strong> Neither Vahren, cloud hosts, nor future buyers can decrypt or turn over your vault.<br/>
+                  <strong>What we never falsely claim:</strong> Talking to a personal AI outside a licensed <em>Kovel</em> Privileged Chamber does not invent courtroom privilege (<em>U.S. v. Heppner</em>, 2026) — so we arm you with local PBEE hardware custody, 5th-Amendment Lockdown Mode, and real attorney/clinician Chambers.
+                </p>
+              </div>
+
+              <div class="row mt-18">
+                <button class="btn btn-gold" onclick="dispatch({type:'ONBOARD_PASSKEY'}, 'Local Secure Enclave root derived via WebAuthn PRF')">
+                  ${ICONS.key} Initialize Local Root via Passkey PRF (0–20s)
+                </button>
+                <button class="btn" onclick="dispatch({type:'SKIP_TO_WORKSPACE'})">
+                  Skip Ritual &rarr;
+                </button>
+              </div>
+            ` : step === 2 ? `
+              <h2 id="onboard-title" class="page-title" style="font-size:28px;">Protect your mind under coercion.</h2>
+              <p class="page-desc" style="margin-bottom:20px;">
+                Everyday flow uses effortless biometrics. Because courts remain split on forced FaceID/TouchID, set one memorized <strong>5th-Amendment Lockdown Passphrase</strong> for borders and travel — plus an optional <strong>Travel Decoy</strong>.
+              </p>
+
+              <div class="field">
+                <label for="truePassInput">Memorized Sanctuary Passphrase (5th-Amendment Shield)</label>
+                <input id="truePassInput" class="input" value="${esc(state.truePassphrase)}" />
+                <span class="helper">Stored nowhere on any server. Used only when Constitutional Lockdown is active.</span>
+              </div>
+
+              <div class="card-elevated mb-12 between">
+                <div>
+                  <div style="font-weight:600;font-size:14px;">Vahren Forged NFC Key Card (Optional Hardware Root)</div>
+                  <div style="font-size:12.5px;color:var(--text-secondary);">Tap to bind physical titanium/NFC card for offline PBEE share &amp; recovery.</div>
+                </div>
+                <button class="btn ${state.nfcCardPaired ? 'btn-emerald' : ''}" onclick="dispatch({type:'ONBOARD_PAIR_NFC'}, 'Vahren NFC Key Card paired')">
+                  ${state.nfcCardPaired ? `${ICONS.check} NFC Card Paired` : `${ICONS.radio} Tap NFC Card`}
+                </button>
+              </div>
+
+              <div class="row mt-18">
+                <button class="btn btn-primary" onclick="dispatch({type:'ONBOARD_SET_PASSPHRASE', passphrase: document.getElementById('truePassInput').value, decoyEnabled: true})">
+                  Save Constitutional Posture (20–40s) &rarr;
+                </button>
+              </div>
+            ` : `
+              <h2 id="onboard-title" class="page-title" style="font-size:28px;">Pair your physical Home Sanctuary.</h2>
+              <p class="page-desc" style="margin-bottom:20px;">
+                Plug in your <strong>Vahren Cube</strong> (OpenTitan + SRAM PUF) or 1-click BYO Mac Mini / Linux node. Hold your device nearby for short-range <strong>UWB proximity pairing</strong> — zero port forwarding, zero DNS, zero Linux setup.
+              </p>
+
+              <div class="mono-box mb-12">
+                [UWB Ranging] Distance: 0.4m (Centimeter Time-of-Flight Verified)<br/>
+                [Triple-Hybrid] Exchanging physical 256-bit PSK alongside X25519 + ML-KEM-1024<br/>
+                [Tier-0 PBEE] Splitting 16 GB TRNG Pad: M = S_node XOR S_token (I = 0 at rest)
+              </div>
+
+              <div class="row mt-18">
+                <button class="btn btn-gold" onclick="dispatch({type:'ONBOARD_PAIR_NODE'}, 'Home Cube paired — PBEE Live Co-Presence Active')">
+                  ${ICONS.cube} Complete UWB Handshake &amp; Enter Sanctuary (40–60s)
+                </button>
+              </div>
+            `}
+          </section>
+        </main>
+      `;
+    };
+
+    const renderLockdown = () => {
+      return `
+        <main class="lockdown-wrap">
+          <section class="lockdown-card" aria-labelledby="lock-title">
+            <div class="row mb-12">
+              <span class="tag rose">${ICONS.lock} Constitutional Lockdown Active</span>
+              <span class="tag">SRAM Residual: 0 Bytes</span>
+            </div>
+            <h2 id="lock-title" class="page-title" style="font-size:28px;">Biometrics Hardware-Disabled.</h2>
+            <p class="page-desc" style="margin-bottom:20px;">
+              All volatile plaintext and Presence-Bound shares have been zeroized. Under the Fifth Amendment, only a memorized cognitive passphrase can re-materialize your vault.
+            </p>
+
+            <div class="field">
+              <label for="unlockPass">Enter Memorized Passphrase</label>
+              <input id="unlockPass" type="password" class="input" placeholder="Enter passphrase..." onkeydown="if(event.key==='Enter') dispatch({type:'ATTEMPT_UNLOCK', passphrase:this.value})" />
+              <span class="helper">
+                Prototype quick-fill:
+                <button type="button" style="background:none;border:none;color:#6ee7b7;text-decoration:underline;padding:0 4px;" onclick="document.getElementById('unlockPass').value='${esc(state.truePassphrase)}'">True Sanctuary (${esc(state.truePassphrase)})</button>
+                ·
+                <button type="button" style="background:none;border:none;color:#fde68a;text-decoration:underline;padding:0 4px;" onclick="document.getElementById('unlockPass').value='${esc(state.decoyPassphrase)}'">Travel Decoy (${esc(state.decoyPassphrase)})</button>
+              </span>
+            </div>
+
+            <div class="row mt-18">
+              <button class="btn btn-primary" onclick="dispatch({type:'ATTEMPT_UNLOCK', passphrase: document.getElementById('unlockPass').value})">
+                ${ICONS.unlock} Unlock with Passphrase
+              </button>
+            </div>
+
+            <div class="mono-box mt-18" style="font-size:11.5px;">
+              [Secure Element] FaceID / TouchID hardware gate: LOCKED<br/>
+              [Argon2id KDF] Hardware-throttled derivation ready<br/>
+              [Last Event] ${esc(state.lastChangeSummary)}
+            </div>
+          </section>
+        </main>
+      `;
+    };
+
+    const renderDecoyWorkspace = () => {
+      return `
+        <div class="page-body">
+          <div class="card-elevated mb-12" style="border-color:rgba(226,180,90,0.4);background:rgba(226,180,90,0.08);">
+            <div class="between">
+              <div>
+                <strong style="color:#fde68a;">Plausible-Deniability Travel Decoy Active</strong>
+                <div style="font-size:13px;color:var(--text-secondary);">Under coercion, this benign outer sanctuary opens cleanly. Unallocated storage holds uniform hardware TRNG noise — forensically indistinguishable from empty space.</div>
+              </div>
+              <button class="btn btn-danger" onclick="dispatch({type:'ENGAGE_LOCKDOWN'})">${ICONS.lock} Lock &amp; Switch Back</button>
+            </div>
+          </div>
+
+          <div class="page-head">
+            <div>
+              <div class="page-eyebrow">Personal Notes · Local Vault</div>
+              <h2 class="page-title">Everyday Travel &amp; Errands</h2>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <article class="card">
+              <h3 class="card-title">Zurich Trip Packing Checklist</h3>
+              <p class="card-sub">Updated 2 days ago</p>
+              <p style="font-size:14.5px;color:var(--text-secondary);margin:0;">
+                Passport, EU Type-J travel adapter, rain shell, running shoes, train pass screenshot, hotel confirmation near Bahnhofstrasse.
+              </p>
+            </article>
+            <article class="card">
+              <h3 class="card-title">Sunday Sourdough Hydration Notes</h3>
+              <p class="card-sub">Updated last week</p>
+              <p style="font-size:14.5px;color:var(--text-secondary);margin:0;">
+                76% hydration, 20% whole wheat, 45-minute autolyse, 4 stretch-and-folds spaced 30 minutes apart, cold retard 14 hours at 4°C.
+              </p>
+            </article>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderInnerVahren = () => {
+      const materialized = state.pbeeMaterialized;
+      const noiseA = VahrenEngine.hex(state.noiseSeed, 64);
+      const noiseB = VahrenEngine.hex(state.noiseSeed + 997, 64);
+
+      return `
+        <div class="page-head">
+          <div>
+            <div class="page-eyebrow">Chamber 1 · Tier-0 PBEE Soul Vault · Posthumous Default: INCINERATE</div>
+            <h2 class="page-title">Inner Hearth &amp; Private AI Mirror</h2>
+            <p class="page-desc">
+              Your unguarded reflections and lifelong AI companion. At rest, every byte is split across your Home Cube and carried Token (<em>I = 0</em> mutual information) — immune even to infinite AI mathematical genius.
+            </p>
+          </div>
+          <div class="row">
+            <button class="btn ${state.diskNoiseView ? 'btn-gold' : ''}" onclick="dispatch({type:'TOGGLE_DISK_NOISE'})">
+              ${ICONS.eye} ${state.diskNoiseView ? 'Show Materialized View' : 'Inspect At-Rest Disk Noise (I = 0)'}
+            </button>
+          </div>
+        </div>
+
+        ${!materialized ? `
+          <div class="noise-veil mb-12">
+            <div class="between">
+              <div>
+                <div class="row mb-12">
+                  <span class="tag gold">${ICONS.radio} Presence Absent (${state.distanceMeters.toFixed(1)}m > 2.0m UWB)</span>
+                  <span class="tag emerald">Mutual Information I(M; S) = 0</span>
+                </div>
+                <h3 style="margin:0 0 6px;font-family:var(--font-serif);font-size:21px;">Tier-0 Facts Currently Do Not Exist Anywhere at Rest.</h3>
+                <p style="margin:0;font-size:14px;color:var(--text-secondary);max-width:65ch;">
+                  Volatile SRAM zeroized the instant you stepped away (or triggered hardware tamper). Both your Home Cube and carried Token hold only uniform white noise until live physical co-presence returns.
+                </p>
+              </div>
+              <button class="btn btn-gold" onclick="dispatch({type:'SET_DISTANCE', meters:0.4}, 'Returned to 0.4m UWB co-presence — PBEE materialized')">
+                ${ICONS.radio} Return to Home Presence (0.4m)
+              </button>
+            </div>
+            <div class="mono-box mt-12">
+              S_node  (Home Cube NVMe): ${noiseA}<br/>
+              S_token (Carried Token):  ${noiseB}<br/>
+              Volatile SRAM State:      0x0000000000000000 (ZEROIZED)
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="grid-split">
+          <div class="card">
+            <div class="between mb-12">
+              <h3 class="card-title">${ICONS.spark} Reflect with Private AI Companion</h3>
+              <span class="tag ${state.aiTier === 'cloud' ? 'blue' : state.aiTier === 'home' ? 'gold' : 'emerald'}">
+                ${state.aiTier === 'cloud' ? 'Tier 2: OHTTP + TEE' : state.aiTier === 'home' ? 'Tier 1: Home Cube 70B' : 'Tier 0: On-Device NPU'}
+              </span>
+            </div>
+
+            <div class="tier-group" role="radiogroup" aria-label="AI Compute Tier">
+              <button class="tier-btn ${state.aiTier === 'local' ? 'selected-local' : ''}" onclick="dispatch({type:'SET_AI_TIER', tier:'local'})">
+                <strong>Tier 0 · On-Device NPU</strong>
+                <span>100% offline · 0 bytes leave device</span>
+              </button>
+              <button class="tier-btn ${state.aiTier === 'home' ? 'selected-pbee' : ''}" onclick="dispatch({type:'SET_AI_TIER', tier:'home'})">
+                <strong>Tier 1 · Home Cube 70B</strong>
+                <span>${materialized ? 'Live PBEE SRAM active' : 'Requires <=2m co-presence'}</span>
+              </button>
+              <button class="tier-btn ${state.aiTier === 'cloud' ? 'selected-cloud' : ''}" onclick="dispatch({type:'SET_AI_TIER', tier:'cloud'})">
+                <strong>Tier 2 · Confidential GPU</strong>
+                <span>OHTTP + TDX/NVIDIA CC (${state.privacyPassTokens} blind tokens)</span>
+              </button>
+            </div>
+
+            ${state.aiTier === 'cloud' ? `
+              <div class="mono-box mb-12" style="border-color:rgba(79,143,247,0.4);">
+                [1/4] Binary Transparency Log (SLH-DSA): MATCH (${state.lastAttestationHash})<br/>
+                [2/4] Hardware Quote: Intel TDX + NVIDIA CC GPU Attested Ephemeral Pubkey<br/>
+                [3/4] Independent OHTTP Relay: IP stripped before GPU sees encrypted prompt<br/>
+                [4/4] Local Context Minimizer: Names &amp; identifiers pseudonymized before burst
+              </div>
+            ` : ''}
+
+            <div class="field">
+              <label for="entryTitle">Reflection Title</label>
+              <input id="entryTitle" class="input" placeholder="e.g., Clarifying my next decade..." />
+            </div>
+            <div class="field">
+              <label for="entryBody">Write Freely (Zero Cloud Logging · Zero Training · Posthumous: INCINERATE)</label>
+              <textarea id="entryBody" class="textarea" placeholder="Share an unguarded thought, fear, or question for your private AI mirror..."></textarea>
+            </div>
+            <div class="row">
+              <button class="btn btn-primary" onclick="dispatch({type:'ADD_ENTRY', title: document.getElementById('entryTitle').value, body: document.getElementById('entryBody').value}, 'Reflection sealed & synthesized privately')">
+                ${ICONS.spark} Seal Reflection &amp; Ask Private AI
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">${ICONS.heart} Recent Soul Entries</h3>
+            <p class="card-sub">${state.diskNoiseView || !materialized ? 'Raw Physical Storage Representation (Uniform White Noise, I = 0)' : 'Materialized transiently inside non-swappable mlock() SRAM'}</p>
+
+            <div class="entry-list">
+              ${state.entries.map((en, idx) => (state.diskNoiseView || !materialized) ? `
+                <div class="entry-item">
+                  <div class="entry-head">
+                    <span class="tag gold">SEALED SHARD #${idx + 1}</span>
+                    <span style="font-family:var(--font-mono);">I(M; S_node) = 0 bits</span>
+                  </div>
+                  <div class="mono-box" style="font-size:11px;">
+                    S_node:  ${VahrenEngine.hex(state.noiseSeed + idx * 17, 44)}<br/>
+                    S_token: ${VahrenEngine.hex(state.noiseSeed + idx * 31 + 9, 44)}
+                  </div>
+                </div>
+              ` : `
+                <article class="entry-item">
+                  <div class="entry-head">
+                    <span>${esc(en.timestamp)}</span>
+                    <span class="tag ${en.tierUsed === 'cloud' ? 'blue' : en.tierUsed === 'home' ? 'gold' : 'emerald'}">${esc(en.tierUsed.toUpperCase())}</span>
+                  </div>
+                  <div style="font-weight:600;margin-bottom:4px;">${esc(en.title)}</div>
+                  <p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(en.body)}</p>
+                  <div style="padding:10px 12px;border-radius:10px;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.22);font-size:12.5px;color:#d1fae5;">
+                    <strong>AI Mirror:</strong> ${esc(en.aiReflection)}
+                  </div>
+                </article>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    };
+
+    const renderLifeAdmin = () => `
+      <div class="page-head">
+        <div>
+          <div class="page-eyebrow">Chamber 2 · Personal Cloud OS · Posthumous Default: BEQUEATH</div>
+          <h2 class="page-title">Life Admin OS (Health, Finance &amp; Escape Hatch)</h2>
+          <p class="page-desc">
+            Replace Google Drive, Apple Health Cloud, Mint, and cloud password managers on hardware you own — with 1-click local ingestion from Big Tech and 1-click sovereign exit anytime.
+          </p>
+        </div>
+        <div class="row">
+          <button class="btn ${state.importedBigTech ? 'btn-emerald' : ''}" onclick="dispatch({type:'IMPORT_BIGTECH'}, 'Imported Google/iCloud/ChatGPT archives locally')">
+            ${ICONS.upload} ${state.importedBigTech ? 'Big Tech Imported Locally' : '1-Click Import (Google / iCloud / ChatGPT)'}
+          </button>
+          <button class="btn btn-primary" onclick="dispatch({type:'EXPORT_LIFE'})">
+            ${ICONS.download} Export My Entire Life (Open Format)
+          </button>
+        </div>
+      </div>
+
+      <div class="grid-3 mb-12">
+        <div class="card">
+          <div class="row mb-12"><span class="tag emerald">Local SQLite Ledger</span></div>
+          <h3 class="card-title">Health &amp; Biomarkers</h3>
+          <p class="card-sub">Apple Health XML + 14 Lab PDFs (Zero Cloud)</p>
+          <div class="mono-box">ApoB: 86 mg/dL (-18 vs 2025)<br/>Resting HR: 54 bpm<br/>Next Consult: Thu 10:30</div>
+        </div>
+        <div class="card">
+          <div class="row mb-12"><span class="tag gold">DEKs in Tier-0 PBEE</span></div>
+          <h3 class="card-title">Personal Balance Sheet</h3>
+          <p class="card-sub">Offline OFX/CSV Statements + Tax Archive</p>
+          <div class="mono-box">Emergency Reserve: 14.2 mo<br/>HSA Medical YTD: $1,420<br/>Estate Map: Current (2026)</div>
+        </div>
+        <div class="card">
+          <div class="row mb-12"><span class="tag blue">WebAuthn PRF + Passkeys</span></div>
+          <h3 class="card-title">Identity &amp; Credentials</h3>
+          <p class="card-sub">Passports, Deeds, 118 Passkeys (SLH-DSA Signed)</p>
+          <div class="mono-box">Passport Exp: Aug 2033<br/>Property Deed: Encrypted<br/>2FA Seeds: Hardware-Bound</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="between">
+          <div>
+            <h3 class="card-title">${ICONS.spark} Cross-Chamber Local Life Synthesis (100% Offline NPU)</h3>
+            <p class="card-sub">Query across your health labs and financial receipts without sending a single byte to a cloud LLM.</p>
+          </div>
+          <button class="btn btn-gold" onclick="dispatch({type:'RUN_LIFE_QUERY'}, 'Cross-correlated health & spending locally (0 network packets)')">
+            Ask: "Compare my 2025 vs 2026 labs &amp; medical spend"
+          </button>
+        </div>
+        ${state.lifeAdminQueryAnswer ? `
+          <div class="card-elevated mt-12" style="border-color:rgba(16,185,129,0.4);background:rgba(16,185,129,0.08);color:#d1fae5;font-size:14px;">
+            ${esc(state.lifeAdminQueryAnswer)}
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    const renderMemoryArchive = () => `
+      <div class="page-head">
+        <div>
+          <div class="page-eyebrow">Chamber 3 · Tier-1 High-Muddle AEAD (XChaCha20-Poly1305) · Posthumous: BEQUEATH</div>
+          <h2 class="page-title">Memory Archive &amp; Creative Library</h2>
+          <p class="page-desc">
+            Multi-terabyte photos, 4K family video, and creative writing encrypted with 256-bit high-muddle symmetric AEAD, with every per-object key sealed inside your Tier-0 PBEE vault.
+          </p>
+        </div>
+        <span class="tag emerald">Offline Semantic Search Active</span>
+      </div>
+
+      <div class="grid-3">
+        ${[
+          { title: 'Kyoto Autumn Film Rolls (2026)', meta: '148 RAW Photos · 3.4 GB · Home RAID-1 + Swiss Mirror', fate: 'BEQUEATH -> Maya' },
+          { title: 'Letters for Future Milestones', meta: '6 Sealed Entries · Time-Locked Capsule', fate: 'TIME-CAPSULE (2034)' },
+          { title: 'Book Manuscript & Voice Memos', meta: 'Markdown + FLAC · Automerge Keyhive CRDT', fate: 'BEQUEATH -> Family' }
+        ].map((item) => `
+          <article class="card">
+            <div class="row mb-12">
+              <span class="tag gold">XChaCha20-Poly1305</span>
+              <span class="tag">${esc(item.fate)}</span>
+            </div>
+            <h3 class="card-title">${ICONS.image} ${esc(item.title)}</h3>
+            <p class="card-sub" style="margin-bottom:10px;">${esc(item.meta)}</p>
+            <div class="mono-box" style="font-size:11px;">DEK Custody: Sealed inside Tier-0 PBEE<br/>Sync Relay Sees: Uniform ciphertext chunks</div>
+          </article>
+        `).join('')}
+      </div>
+    `;
+
+    const renderIntimateCircle = () => `
+      <div class="page-head">
+        <div>
+          <div class="page-eyebrow">Chamber 4 · Signal PQXDH + Triple Ratchet &amp; PQ-MLS · Repudiable Truth</div>
+          <h2 class="page-title">Intimate Circle Sanctuary</h2>
+          <p class="page-desc">
+            Zero-metadata messaging and shared household spaces with your closest people. Messages use symmetric repudiable MACs and Designated-Verifier Proofs — convincing live, unprovable to third parties outside presence.
+          </p>
+        </div>
+        <button class="btn ${state.forensicInspect ? 'btn-gold' : ''}" onclick="dispatch({type:'TOGGLE_FORENSIC'})">
+          ${ICONS.eye} ${state.forensicInspect ? 'Hide Forensic Inspection' : 'Inspect Repudiability (Non-Transferable Truth)'}
+        </button>
+      </div>
+
+      ${state.forensicInspect ? `
+        <div class="card-elevated mb-12" style="border-color:rgba(226,180,90,0.45);background:rgba(226,180,90,0.08);">
+          <div class="card-title" style="color:#fde68a;">Why Exported Transcripts Cannot Exist as Third-Party Proof</div>
+          <p style="margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);">
+            Unlike PGP or standard public-key signatures, Vahren authenticates messages with shared symmetric ratcheted MACs (formally verified to AArch64 machine code in <code>libsignal</code>, Nov 2026) and Designated-Verifier Proofs (Jakobsson–Sako–Impagliazzo). Both Maya and you know with cryptographic certainty who spoke live — yet either side could trivially simulate any transcript afterward, stripping leaked screenshots of mathematical courtroom attribution.
+          </p>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <div class="between mb-12">
+          <div class="row">
+            <strong>Maya (Partner) · Household Circle</strong>
+            <span class="tag emerald">Sealed Sender Active</span>
+            <span class="tag blue">PQXDH + Triple Ratchet</span>
+          </div>
+          <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);">Direct Home P2P Tunnel</span>
+        </div>
+
+        <div class="chat-box">
+          ${state.circleMessages.map((m) => `
+            <div class="bubble ${m.me ? 'me' : 'peer'}">
+              <div style="font-size:12px;font-weight:600;margin-bottom:3px;color:${m.me ? '#bfdbfe' : '#fde68a'};">${esc(m.sender)} · ${esc(m.time)}</div>
+              <div>${esc(m.text)}</div>
+              ${state.forensicInspect ? `<div class="bubble-meta">${esc(m.mac)} · Zero non-repudiable signature</div>` : ''}
+            </div>
+          `).join('')}
+        </div>
+
+        <div class="row">
+          <input id="circleInput" class="input" style="flex:1;min-width:220px;" placeholder="Send a repudiable PQXDH message to Maya..." onkeydown="if(event.key==='Enter') dispatch({type:'SEND_CIRCLE_MSG', text:this.value})" />
+          <button class="btn btn-primary" onclick="dispatch({type:'SEND_CIRCLE_MSG', text: document.getElementById('circleInput').value})">Send</button>
+        </div>
+      </div>
+    `;
+
+    const renderPrivilegedChamber = () => `
+      <div class="page-head">
+        <div>
+          <div class="page-eyebrow">Chamber 5 · Statutory Privilege Enclave · Post-U.S. v. Heppner (Feb 2026)</div>
+          <h2 class="page-title">Privileged Chambers (Counsel-Directed <em>Kovel</em> Enclave)</h2>
+          <p class="page-desc">
+            Consumer AI chats enjoy zero attorney-client privilege and can waive real legal privilege (<em>U.S. v. Heppner</em>, S.D.N.Y. Feb 2026). Privileged Chambers enforce a hard cryptographic air-gap and require licensed counsel co-signature before activating zero-retention <em>Kovel</em> AI analysis.
+          </p>
+        </div>
+        <span class="tag ${state.kovelCoSigned ? 'emerald' : 'rose'}">
+          ${state.kovelCoSigned ? 'Kovel Engagement Active & Air-Gapped' : 'Awaiting Licensed Counsel Co-Signature'}
+        </span>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 class="card-title">${ICONS.scale} Step 1: Licensed Professional Co-Signature</h3>
+          <p class="card-sub">AI assistance inside this chamber stays hard-locked until verified counsel signs the genesis engagement header.</p>
+          <div class="mono-box mb-12">
+            Counsel: ${esc(state.attorneyName)}<br/>
+            Isolation: Separate PQ-MLS Key Tree (Soul Graph Indexing: HARD-BLOCKED)<br/>
+            Retention Policy: Zero Logging · Zero Training · Zero Vahren Access<br/>
+            Status: ${state.kovelCoSigned ? 'CO-SIGNED (Engagement Hash: 0x8a4e...f19c)' : 'LOCKED (Preventing Accidental Privilege Waiver)'}
+          </div>
+          <div class="row">
+            <button class="btn ${state.kovelCoSigned ? 'btn-emerald' : 'btn-gold'}" onclick="dispatch({type:'COSIGN_KOVEL'}, 'Counsel engagement co-signed — Kovel Chamber active')">
+              ${state.kovelCoSigned ? `${ICONS.check} Engagement Co-Signed by Counsel` : `${ICONS.scale} Co-Sign Counsel Engagement (Kovel)`}
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">${ICONS.shield} Step 2: Counsel-Directed Zero-Retention AI Analysis</h3>
+          <p class="card-sub">Runs strictly under attorney direction inside an open-attested zero-retention TEE to preserve work-product doctrine.</p>
+          <div class="row mb-12">
+            <button class="btn btn-primary" ${!state.kovelCoSigned ? 'disabled' : ''} onclick="dispatch({type:'RUN_KOVEL_AI'}, 'Counsel-directed zero-retention work-product generated')">
+              ${ICONS.spark} Run Counsel-Directed Case Synthesis
+            </button>
+            ${state.kovelAnalysisDone ? `
+              <button class="btn" onclick="dispatch({type:'SET_MODAL', modal:'affidavit'})">
+                ${ICONS.eye} View Court Confidentiality Affidavit
+              </button>
+            ` : ''}
+          </div>
+          ${state.kovelAnalysisDone ? `
+            <div class="mono-box" style="border-color:rgba(16,185,129,0.4);color:#d1fae5;">
+              [Kovel Work-Product Output]<br/>
+              Directed By: ${esc(state.attorneyName)}<br/>
+              Enclave Quote: Intel TDX Verified · Zero Disk · Zero Third-Party Access<br/>
+              Result: Privileged timeline &amp; contract redlines sealed exclusively to Client &amp; Counsel keys.
+            </div>
+          ` : `
+            <div class="mono-box" style="color:var(--text-muted);">
+              ${state.kovelCoSigned ? 'Ready for counsel-directed zero-retention synthesis.' : 'Disabled until Step 1 Counsel Co-Signature completes — protecting you from a Heppner waiver.'}
+            </div>
+          `}
+        </div>
+      </div>
+    `;
+
+    const renderHeirloom = () => {
+      const collected = state.shards.filter((x) => x.collected).length;
+      const unlocked = collected >= 3;
+
+      return `
+        <div class="page-head">
+          <div>
+            <div class="page-eyebrow">Layer 4 · 3-of-5 Blind Threshold Recovery &amp; Posthumous Disposition</div>
+            <h2 class="page-title">Heirloom Protocol &amp; Mortality Continuity</h2>
+            <p class="page-desc">
+              Survive house fires, lost keys, and sudden death with zero centralized backdoors — while guaranteeing your rawest private confessions die with you cleanly.
+            </p>
+          </div>
+          ${state.estateTriggered ? `
+            <button class="btn btn-gold" onclick="dispatch({type:'RESET_ESTATE'}, 'Restored living owner simulation state')">Reset Simulation</button>
+          ` : ''}
+        </div>
+
+        <div class="grid-split">
+          <div class="card">
+            <div class="between mb-12">
+              <h3 class="card-title">${ICONS.key} 3-of-5 Blind Threshold Shards (SLIP-39 / FROST)</h3>
+              <span class="tag ${unlocked ? 'emerald' : 'gold'}">${collected} / 5 Collected (${unlocked ? 'Quorum Reached' : '0 Bits Leaked'})</span>
+            </div>
+            <p class="card-sub">Click shards below to test threshold assembly. Guardians never know each other's identities; any 1 or 2 shards reveal literally zero bits (<em>I = 0</em>).</p>
+
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              ${state.shards.map((sh) => `
+                <div class="shard-card ${sh.collected ? 'collected' : sh.kind === 'hsm' ? 'locked-hsm' : ''}">
+                  <div>
+                    <div style="font-weight:600;font-size:14px;">${esc(sh.name)}</div>
+                    <div style="font-size:12px;color:var(--text-secondary);">${esc(sh.location)}</div>
+                  </div>
+                  ${sh.kind === 'hsm' ? `
+                    <div class="row">
+                      ${state.hsmLivenessStatus === 'idle' || state.hsmLivenessStatus === 'aborted' ? `
+                        <button class="btn" style="min-height:36px;padding:6px 12px;font-size:12.5px;" onclick="dispatch({type:'TRIGGER_HSM_LIVENESS'}, '30-day multi-channel liveness alert sent to owner')">
+                          Trigger 30-Day Liveness Gate
+                        </button>
+                      ` : state.hsmLivenessStatus === 'countdown' ? `
+                        <button class="btn btn-danger" style="min-height:36px;padding:6px 12px;font-size:12.5px;" onclick="dispatch({type:'ABORT_HSM_LIVENESS'}, 'Owner aborted unauthorized HSM release!')">
+                          Abort (Owner Alive!)
+                        </button>
+                      ` : `<span class="tag emerald">Released</span>`}
+                    </div>
+                  ` : `
+                    <button class="btn ${sh.collected ? 'btn-emerald' : ''}" style="min-height:36px;padding:6px 12px;font-size:12.5px;" onclick="dispatch({type:'TOGGLE_SHARD', id:'${sh.id}'})">
+                      ${sh.collected ? 'Collected' : 'Present Shard'}
+                    </button>
+                  `}
+                </div>
+              `).join('')}
+            </div>
+
+            ${state.hsmLivenessStatus === 'countdown' ? `
+              <div class="card-elevated mt-12" style="border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.1);">
+                <div class="between">
+                  <div style="font-size:13px;">
+                    <strong style="color:#fda4af;">30-Day Swiss HSM Liveness Challenge Active</strong><br/>
+                    Out-of-band alerts sent to Phone, Home Cube chime, and canary. Living owner can click <em>Abort</em> instantly, or simulate expiration below.
+                  </div>
+                  <button class="btn btn-gold" onclick="dispatch({type:'COMPLETE_ESTATE_HANDOFF'}, 'Estate Event executed: Inner Hearth INCINERATED, Life Admin & Memories BEQUEATHED')">
+                    Simulate 30-Day Expiry &rarr;
+                  </button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">${ICONS.flame} Per-Chamber Posthumous Disposition</h3>
+            <p class="card-sub">Cryptographically enforced upon verified estate event — no human administrator decides what survives.</p>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div class="card-elevated" style="border-color:${state.estateTriggered ? 'rgba(244,63,94,0.6)' : 'var(--border)'};">
+                <div class="between">
+                  <strong>Chamber 1: Inner Hearth (Soul &amp; AI)</strong>
+                  <span class="tag rose">${state.estateTriggered ? 'SHREDDED / INCINERATED' : 'INCINERATE'}</span>
+                </div>
+                <p style="margin:6px 0 0;font-size:13px;color:var(--text-secondary);">
+                  ${state.estateTriggered
+                    ? 'Cryptographically destroyed. Excluded from Estate Root; zero raw private diaries ever exposed to heirs.'
+                    : 'Your private fears, raw journals, and AI mirror die cleanly with you in absolute dignity.'}
+                </p>
+              </div>
+
+              <div class="card-elevated" style="border-color:${state.estateTriggered ? 'rgba(16,185,129,0.6)' : 'var(--border)'};">
+                <div class="between">
+                  <strong>Chamber 2 &amp; 3: Life Admin &amp; Memories</strong>
+                  <span class="tag emerald">${state.estateTriggered ? 'RELEASED TO MAYA (HEIR)' : 'BEQUEATH'}</span>
+                </div>
+                <p style="margin:6px 0 0;font-size:13px;color:var(--text-secondary);">
+                  ${state.estateTriggered
+                    ? 'Cleanly decrypted for designated executor/heirs: financial map, deeds, family photos, and farewell letters.'
+                    : 'Transferred smoothly to designated heirs after 3-of-5 guardian verification + 30-day liveness expiration.'}
+                </p>
+              </div>
+
+              <div class="card-elevated">
+                <div class="between">
+                  <strong>Sealed Milestone Letters</strong>
+                  <span class="tag blue">${state.estateTriggered ? 'SEALED UNTIL 2034' : 'TIME-CAPSULE (2034)'}</span>
+                </div>
+                <p style="margin:6px 0 0;font-size:13px;color:var(--text-secondary);">
+                  Remains cryptographically sealed under Swiss endowment until the designated milestone date.
+                </p>
+              </div>
+            </div>
+
+            ${!state.estateTriggered ? `
+              <div class="mt-18">
+                <button class="btn btn-danger" style="width:100%;" onclick="dispatch({type:'COMPLETE_ESTATE_HANDOFF'}, 'Simulated Verified Estate Event')">
+                  ${ICONS.flame} Simulate Verified Estate Handoff (Incinerate / Bequeath)
+                </button>
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      `;
+    };
+
+    const renderPatron = () => `
+      <div class="page-head">
+        <div>
+          <div class="page-eyebrow">Layer 5 · Steward-Owned Economics · RFC 9576 Privacy Pass Unlinkable Billing</div>
+          <h2 class="page-title">Earned-Trust Patron Membership</h2>
+          <p class="page-desc">
+            Core sovereignty is <strong>$0 forever</strong>. Pay only when you want geo-redundant Swiss mirrors, attested Confidential GPU burst compute, or custom OpenTitan hardware — with your payment identity mathematically severed from your vault via blind signatures.
+          </p>
+        </div>
+        <span class="tag gold">Current Tier: ${esc(state.patronPlan.toUpperCase())} · ${state.privacyPassTokens} Anonymous Tokens</span>
+      </div>
+
+      <div class="grid-3 mb-12">
+        <div class="card">
+          <div class="row mb-12"><span class="tag emerald">Stage 0 · Forever Free</span></div>
+          <h3 class="card-title">Sovereign Free Core — $0</h3>
+          <p class="card-sub">Full Personal OS, Tier-0 PBEE, local NPU AI, BYO Home Node app, 1-click export. Zero ads or tracking.</p>
+          <span class="tag emerald">${ICONS.check} Always Included</span>
+        </div>
+        <div class="card" style="border-color:rgba(226,180,90,0.35);">
+          <div class="row mb-12"><span class="tag gold">Stage 1 · Continuity</span></div>
+          <h3 class="card-title">Sanctuary Sync — $7/mo</h3>
+          <p class="card-sub">Swiss/Icelandic geo-redundant blind mirrors, Swiss HSM Shard 5, and private email aliases.</p>
+          <button class="btn btn-primary" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'sync', rail:'Apple Pay (Visa •••• 4242)'}, 'Blind Privacy Pass tokens issued for Sync tier')">
+            ${ICONS.credit} Upgrade via Blind Apple Pay
+          </button>
+        </div>
+        <div class="card" style="border-color:rgba(79,143,247,0.45);">
+          <div class="row mb-12"><span class="tag blue">Stage 2 · Frontier TEE</span></div>
+          <h3 class="card-title">Confidential AI — $18/mo</h3>
+          <p class="card-sub">Includes Stage 1 Sync + metered OHTTP Confidential GPU burst compute (open-book 20% steward margin).</p>
+          <button class="btn btn-gold" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'ai', rail:'Apple Pay / Cash Voucher'}, '50 Unlinkable Privacy Pass tokens minted')">
+            ${ICONS.spark} Upgrade via Unlinkable Privacy Pass
+          </button>
+        </div>
+      </div>
+
+      ${state.billingTrace ? `
+        <div class="card" style="border-color:rgba(16,185,129,0.45);">
+          <h3 class="card-title" style="color:#6ee7b7;">${ICONS.check} Live RFC 9576 Privacy Pass Unlinkability Trace</h3>
+          <p class="card-sub">Notice how Vahren Operations PBC (billing) and Vahren Stiftung (Swiss origin) cannot mathematically correlate your card to your vault.</p>
+          <div class="mono-box">
+            [1. Checkout Rail]     ${esc(state.billingTrace.rail)}<br/>
+            [2. US PBC Database]   ${esc(state.billingTrace.pbcKnows)}<br/>
+            [3. Blind Signature]   ${esc(state.billingTrace.blindedRequest)}<br/>
+            [4. Swiss Redemption]  ${esc(state.billingTrace.swissRedemption)}<br/>
+            [5. Wallet Balance]    +${state.billingTrace.tokensGranted} Unlinkable Anonymous Entitlement Tokens
+          </div>
+        </div>
+      ` : `
+        <div class="card-elevated">
+          <strong style="font-size:14px;">Click an upgrade button above to watch RFC 9576 Privacy Pass blind signing sever payment identity from vault activity in real time.</strong>
+        </div>
+      `}
+    `;
+
+    const renderModal = () => {
+      if (!state.modal) return '';
+      if (state.modal === 'aura') {
+        const aura = VahrenEngine.computeAura(state);
+        return `
+          <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this) dispatch({type:'SET_MODAL', modal:null})">
+            <div class="modal-dialog">
+              <div class="between mb-12">
+                <h3 id="modal-title" class="page-title" style="font-size:22px;">Live Sanctuary Aura &amp; PBEE Inspector</h3>
+                <button class="btn" style="min-height:36px;padding:6px 10px;" aria-label="Close" onclick="dispatch({type:'SET_MODAL', modal:null})">${ICONS.x}</button>
+              </div>
+              <p class="card-sub">${esc(aura.label)} — ${esc(aura.detail)}</p>
+
+              <div class="field">
+                <label for="uwbRange">Simulate Physical UWB Distance to Home Cube: <strong>${state.distanceMeters.toFixed(1)} meters</strong> (PBEE threshold &le; 2.0m)</label>
+                <input id="uwbRange" type="range" min="0.2" max="20" step="0.2" value="${state.distanceMeters}" oninput="dispatch({type:'SET_DISTANCE', meters: this.value})" />
+              </div>
+
+              <div class="row mb-12">
+                <button class="btn ${state.tamperTripped ? 'btn-danger' : ''}" onclick="dispatch({type:'TRIGGER_TAMPER'})">
+                  ${ICONS.alert} ${state.tamperTripped ? 'Reset Hardware Tamper Mesh' : 'Simulate FIPS-4 Physical Case Tamper'}
+                </button>
+              </div>
+
+              <div class="mono-box">
+                [Root Signatures]     NIST FIPS 205 SLH-DSA-SHAKE-256 (Zero RSA / Zero ECDSA P-256)<br/>
+                [Tunnel Agreement]    HKDF(X25519 || ML-KEM-1024 || Physical 256-bit PSK)<br/>
+                [PBEE Materialized]   ${state.pbeeMaterialized ? 'YES — Locked mlock() SRAM (18.4 MB)' : 'NO — 0 Bytes Residual (Uniform Noise at Rest)'}<br/>
+                [Warrant Canary]      Fresh (Signed 14m ago · Anchored to Block #924,812 · Zero Gag Orders)<br/>
+                [Enclave Log Match]   ${state.lastAttestationHash}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.modal === 'subpoena') {
+        const n1 = VahrenEngine.hex(state.noiseSeed + 3, 40);
+        return `
+          <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this) dispatch({type:'SET_MODAL', modal:null})">
+            <div class="modal-dialog">
+              <div class="between mb-12">
+                <h3 id="modal-title" class="page-title" style="font-size:22px;">Adversary Subpoena &amp; Breach Yield View</h3>
+                <button class="btn" style="min-height:36px;padding:6px 10px;" aria-label="Close" onclick="dispatch({type:'SET_MODAL', modal:null})">${ICONS.x}</button>
+              </div>
+              <p class="card-sub">What a hostile court order, NSL with gag order, or full server compromise actually extracts from each entity:</p>
+
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="card-elevated">
+                  <strong>1. Subpoena Served on Vahren Operations PBC (US Billing)</strong>
+                  <div class="mono-box mt-12">Yield: "${state.billingTrace ? state.billingTrace.pbcKnows : 'No account or billing record exists (Stage 0 Free Core)'}"<br/>Vault ID: NONE · AI Prompts: NONE · Contacts: NONE</div>
+                </div>
+                <div class="card-elevated">
+                  <strong>2. Full Server Breach of Vahren Stiftung (Swiss Relays)</strong>
+                  <div class="mono-box mt-12">Yield: 0x${n1}... (Uniform Random Noise, I = 0)<br/>Names: NONE · Folder Tree: NONE · Keys: NONE</div>
+                </div>
+                <div class="card-elevated">
+                  <strong>3. Seized Tier-2 Confidential GPU + OHTTP Relay</strong>
+                  <div class="mono-box mt-12">OHTTP Relay: Transient IP only, zero prompt content.<br/>Confidential GPU: Ephemeral zeroized HBM, zero disk, zero IP/identity.<br/>Silent Backdoor Attempt: Blocked by 5-of-7 SLH-DSA threshold + Binary Transparency Log.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.modal === 'export') {
+        return `
+          <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this) dispatch({type:'SET_MODAL', modal:null})">
+            <div class="modal-dialog">
+              <div class="between mb-12">
+                <h3 id="modal-title" class="page-title" style="font-size:22px;">1-Click Sovereign Exit (Zero Lock-In Proof)</h3>
+                <button class="btn" style="min-height:36px;padding:6px 10px;" aria-label="Close" onclick="dispatch({type:'SET_MODAL', modal:null})">${ICONS.x}</button>
+              </div>
+              <p class="card-sub">${esc(state.lastExportSummary)}</p>
+              <div class="mono-box">
+                vahren-export-2026-12-08/<br/>
+                ├── inner-hearth/*.md          (Standard Markdown + YAML frontmatter)<br/>
+                ├── life-admin/ledger.sqlite    (Open SQLite health &amp; finance tables)<br/>
+                ├── memory-archive/media/*      (Original unmodified EXIF photos/video)<br/>
+                └── recovery-manifest.json      (Open AGPLv3/Apache-2.0 schema)
+              </div>
+              <div class="row mt-18">
+                <button class="btn btn-primary" onclick="dispatch({type:'SET_MODAL', modal:null}, 'Open-format export verified cleanly')">Done</button>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+
+      if (state.modal === 'affidavit') {
+        return `
+          <div class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this) dispatch({type:'SET_MODAL', modal:null})">
+            <div class="modal-dialog">
+              <div class="between mb-12">
+                <h3 id="modal-title" class="page-title" style="font-size:22px;">Courtroom Confidentiality &amp; Kovel Attestation</h3>
+                <button class="btn" style="min-height:36px;padding:6px 10px;" aria-label="Close" onclick="dispatch({type:'SET_MODAL', modal:null})">${ICONS.x}</button>
+              </div>
+              <div class="mono-box">
+                AFFIDAVIT OF CRYPTOGRAPHIC NON-POSSESSION &amp; COUNSEL DIRECTION<br/>
+                -------------------------------------------------------------<br/>
+                Supervising Counsel: ${esc(state.attorneyName)}<br/>
+                Chamber Isolation:   Cryptographically air-gapped PQ-MLS group (Zero general AI access)<br/>
+                Enclave Attestation: ${state.lastAttestationHash} (Reproducibly built; zero logging/disk)<br/>
+                Heppner Distinction: Unlike consumer AI under third-party ToS, zero third party possessed<br/>
+                                     technical capability to read, store, or train on chamber contents,<br/>
+                                     and all AI computation executed under signed counsel Kovel direction.
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return '';
+    };
+
+    const renderStateFooter = () => {
+      const aura = VahrenEngine.computeAura(state);
+      return `
+        <section class="state-panel" aria-label="Live State Machine Inspector">
+          <div class="between">
+            <span style="font-family:var(--font-mono);font-size:11.5px;text-transform:uppercase;letter-spacing:0.08em;color:var(--aura-pbee);">Live VahrenEngine State Surface</span>
+            <span style="font-size:12.5px;color:var(--text-secondary);"><strong>Last Transition:</strong> ${esc(state.lastChangeSummary)}</span>
+          </div>
+          <div class="state-grid">
+            <div class="metric">
+              <div class="metric-label">Sanctuary Aura</div>
+              <div class="metric-val">${esc(aura.label)}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">PBEE Volatile SRAM</div>
+              <div class="metric-val">${state.pbeeMaterialized ? '18.4 MB (mlock)' : '0 Bytes (I = 0 at Rest)'}</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">AI Compute Route</div>
+              <div class="metric-val">${esc(state.aiTier.toUpperCase())} · ${state.privacyPassTokens} Blind Tokens</div>
+            </div>
+            <div class="metric">
+              <div class="metric-label">Governance Lock</div>
+              <div class="metric-val">Swiss Stiftung + WY PPT</div>
+            </div>
+          </div>
+        </section>
+      `;
+    };
+
+    const renderWorkspace = () => {
+      const aura = VahrenEngine.computeAura(state);
+      const chambers = [
+        { id: 'inner', label: 'Inner Hearth', icon: ICONS.spark, pill: state.decoyMode ? 'Local' : 'PBEE', pillCls: state.decoyMode ? 'decoy' : 'pbee' },
+        { id: 'admin', label: 'Life Admin OS', icon: ICONS.folder, pill: 'Bequeath', pillCls: '' },
+        { id: 'memory', label: 'Memory Archive', icon: ICONS.image, pill: 'Tier-1', pillCls: '' },
+        { id: 'circle', label: 'Intimate Circle', icon: ICONS.users, pill: 'PQXDH', pillCls: '' },
+        { id: 'privileged', label: 'Privileged Chambers', icon: ICONS.scale, pill: 'Kovel', pillCls: 'kovel' }
+      ];
+
+      let contentHtml = '';
+      if (state.decoyMode) {
+        contentHtml = renderDecoyWorkspace();
+      } else {
+        const bodyMap = {
+          inner: renderInnerVahren,
+          admin: renderLifeAdmin,
+          memory: renderMemoryArchive,
+          circle: renderIntimateCircle,
+          privileged: renderPrivilegedChamber,
+          heirloom: renderHeirloom,
+          patron: renderPatron
+        };
+        contentHtml = `
+          <div class="page-body">
+            ${(bodyMap[state.activeTab] || renderInnerVahren)()}
+            ${renderStateFooter()}
+          </div>
+        `;
+      }
+
+      return `
+        <div class="app-shell">
+          <aside class="sidebar" aria-label="Sanctuary Navigation">
+            <div>
+              <div class="brand">
+                <div class="brand-mark">${ICONS.shield}</div>
+                <div>
+                  <h1>Vahren</h1>
+                  <p>STIFTUNG + PPT LOCKED</p>
+                </div>
+              </div>
+
+              <div class="nav-section-label">Five Chambers</div>
+              <nav class="nav-list">
+                ${chambers.map((c) => `
+                  <button class="nav-item ${state.activeTab === c.id ? 'active' : ''}" onclick="dispatch({type:'SET_TAB', tab:'${c.id}'})">
+                    <span class="nav-item-left">${c.icon}<span>${esc(c.label)}</span></span>
+                    <span class="nav-pill ${c.pillCls}">${esc(c.pill)}</span>
+                  </button>
+                `).join('')}
+              </nav>
+
+              ${!state.decoyMode ? `
+                <div class="nav-section-label" style="margin-top:18px;">Continuity &amp; Stewardship</div>
+                <nav class="nav-list">
+                  <button class="nav-item ${state.activeTab === 'heirloom' ? 'active' : ''}" onclick="dispatch({type:'SET_TAB', tab:'heirloom'})">
+                    <span class="nav-item-left">${ICONS.key}<span>Heirloom &amp; Recovery</span></span>
+                    <span class="nav-pill">3-of-5</span>
+                  </button>
+                  <button class="nav-item ${state.activeTab === 'patron' ? 'active' : ''}" onclick="dispatch({type:'SET_TAB', tab:'patron'})">
+                    <span class="nav-item-left">${ICONS.credit}<span>Patron Membership</span></span>
+                    <span class="nav-pill">${esc(state.patronPlan.toUpperCase())}</span>
+                  </button>
+                </nav>
+              ` : ''}
+            </div>
+
+            <div class="card-elevated" style="padding:12px;">
+              <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);text-transform:uppercase;">Zero-Math Shield</div>
+              <div style="font-size:12.5px;margin-top:4px;color:var(--text-secondary);">
+                SLH-DSA Root · Triple-Hybrid PSK · Zero ECDSA P-256
+              </div>
+            </div>
+          </aside>
+
+          <main class="main-area">
+            <div class="aura-header">
+              <button class="aura-pill ${aura.key}" onclick="dispatch({type:'SET_MODAL', modal:'aura'})" aria-label="Inspect Sanctuary Aura and PBEE Hardware Status">
+                <span class="aura-dot"></span>
+                <span><strong>${esc(aura.label)}</strong> · ${esc(aura.detail)}</span>
+              </button>
+
+              <div class="aura-meta">
+                <span class="canary-chip">${ICONS.check} SLH-DSA Canary Fresh</span>
+                <span>UWB: ${state.distanceMeters.toFixed(1)}m</span>
+              </div>
+            </div>
+            ${contentHtml}
+          </main>
+        </div>
+      `;
+    };
+
+    const render = () => {
+      const root = document.getElementById('app');
+      const body =
+        state.screen === 'onboarding'
+          ? renderOnboarding()
+          : state.screen === 'lockdown'
+            ? renderLockdown()
+            : renderWorkspace();
+
+      root.innerHTML = renderProtoBar() + body + renderModal();
+    };
+
+    render();
+  </script>
+</body>
+</html>

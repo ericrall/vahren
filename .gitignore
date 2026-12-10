@@ -1,0 +1,17 @@
+# Rust build artifacts
+vahren-core/target/
+**/*.rs.bk
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local preview / temporary files
+.env
+.env.*
+node_modules/
+dist/

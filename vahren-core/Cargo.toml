@@ -1,0 +1,21 @@
+[package]
+name = "vahren-core"
+version = "0.1.0"
+edition = "2024"
+description = "Reference cryptographic PoC for Vahren: Tier-0 PBEE, IND-CCA X-Wing Triple-Hybrid KEM (FIPS 203 ML-KEM-1024 + X25519 + PSK), FIPS 205 SLH-DSA + Merkle Tree Certificates, 3-of-5 Heirloom Shamir/Incinerate, and RFC 9474/9576 Privacy Pass unlinkable billing."
+license = "Apache-2.0"
+
+[dependencies]
+fips203 = "0.5.0"
+fips205 = "0.5.0"
+x25519-dalek = { version = "2.0.1", features = ["static_secrets"] }
+chacha20poly1305 = "0.10.1"
+sha3 = "0.10.8"
+blake3 = "1.8.9"
+zeroize = { version = "1.9.2", features = ["derive"] }
+blind-rsa-signatures = "0.19.0"
+subtle = "2.6.1"
+rand = "0.8.5"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+getrandom = "0.2.15"
+hex = "0.4.3"
