@@ -326,6 +326,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a class="hide-sm" href="#layers">5 Layers</a>
+        <a class="hide-sm" href="#wedge">v0.1 Wedge</a>
         <a class="hide-sm" href="#benchmarks">Rust PoC</a>
         <a class="hide-sm" href="#honesty">Residual Risks</a>
         <a class="hide-sm" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
@@ -401,8 +402,8 @@
 
           <article class="card">
             <span class="tag blue">Layer 5 · Unlinkable Economics</span>
-            <h3>RFC 9576 Privacy Pass Billing</h3>
-            <p>Core sovereignty is $0 forever. Paid Swiss sync, attested Confidential GPU burst, and OpenTitan hardware use RSA blind signatures so payment identity is mathematically severed from vault activity.</p>
+            <h3>Zero-RSA PQ Split KVAC Billing</h3>
+            <p>Core sovereignty is $0 forever. Paid Swiss sync, attested Confidential GPU burst, and OpenTitan hardware use RFC 9576 Split PQ-KVAC (<code>ML-KEM-1024</code> + <code>SLH-DSA</code> + <code>BLAKE3</code>) to sever payment identity from vault activity with zero RSA.</p>
           </article>
 
           <article class="card">
@@ -414,12 +415,42 @@
       </div>
     </section>
 
+    <section id="wedge">
+      <div class="container">
+        <div class="sec-eyebrow">Disciplined Sequencing · No "Everything App" Trap</div>
+        <h2 class="sec-title">Starting razor-sharp: The <code>v0.1</code> Wedge.</h2>
+        <p class="sec-sub">
+          The five layers above map a 10-year sovereign cathedral. To deliver immediate value to User #1 with zero network effects, <strong><code>v0.1</code> ships strictly one single-player wedge</strong> before expanding step by step.
+        </p>
+
+        <div class="grid-2">
+          <div class="card" style="border-color:rgba(226,180,90,0.42);">
+            <span class="tag gold">Shipping First · v0.1 Wedge</span>
+            <h3>Inner Hearth AI Journal + Heirloom Vault</h3>
+            <p>
+              A calm, zero-account macOS/Linux/iOS sanctuary delivering (1) a <strong>post-<em>Heppner</em> offline local NPU AI journal</strong> with optional 1-cable BYO Home Node PBEE (<em>I = 0</em>), (2) <strong>1-tap 5th-Amendment Lockdown + Travel Decoy</strong>, (3) <strong>3-of-5 Heirloom <code>INCINERATE</code> / <code>BEQUEATH</code></strong> estate continuity, and (4) <strong>1-click open Markdown/SQLite export</strong> from day one.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag emerald">Sequenced Evolution · v0.2 &rarr; v1.0</span>
+            <h3>Earned Expansion Across Four Releases</h3>
+            <p>
+              <strong><code>v0.2</code></strong>: Zero-RSA PQ Split KVAC Swiss Sync &amp; OHTTP Confidential GPU Burst + Life Admin importers.<br/>
+              <strong><code>v0.3</code></strong>: Repudiable <code>PQXDH</code>+<code>SPQR</code> / <code>PQ-MLS</code> Intimate Circle.<br/>
+              <strong><code>v0.4</code></strong>: Counsel-directed <em>Kovel</em> Privileged Chambers.<br/>
+              <strong><code>v1.0</code></strong>: Custom OpenTitan + SRAM PUF + FIPS-4 <strong>Vahren Cube</strong> hardware.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="benchmarks">
       <div class="container">
         <div class="sec-eyebrow">Executable Cryptographic Proof</div>
         <h2 class="sec-title">Don't read claims — run <code>vahren-core</code> yourself.</h2>
         <p class="sec-sub">
-          Zero <code>unsafe</code> code, zero Clippy warnings, 8/8 passing adversarial tests using real pure-Rust NIST <code>FIPS 203</code>, <code>FIPS 205</code>, and <code>RFC 9474</code> implementations. Measured on Apple Silicon (<code>cargo run --release</code>):
+          Zero <code>unsafe</code> code, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, 8/8 passing adversarial tests using pure-Rust NIST <code>FIPS 203</code>, <code>FIPS 205</code>, and <code>RFC 9576</code> Split PQ-KVAC. Measured on Apple Silicon (<code>cargo run --release</code>):
         </p>
 
         <div class="bench-wrap">
@@ -436,39 +467,39 @@
               <tr>
                 <td><strong>IND-CCA Triple-Hybrid KEM</strong></td>
                 <td><code>X-Wing</code> (<code>X25519</code> + <code>ML-KEM-1024</code> + <code>PSK</code>)</td>
-                <td class="num">0.26 ms</td>
+                <td class="num">0.24 ms</td>
                 <td>Survives simultaneous ECC &amp; lattice break; pluggable <code>HQC-256</code> slot</td>
               </tr>
               <tr>
                 <td><strong>Heirloom 3-of-5 Recovery</strong></td>
                 <td><code>GF(256)</code> Shamir + HSM Gate + <code>INCINERATE</code></td>
-                <td class="num">0.05 ms</td>
+                <td class="num">0.04 ms</td>
                 <td>2/5 shards leak 0 bits; Estate Root cannot derive <code>INCINERATE</code> chambers</td>
-              </tr>
-              <tr>
-                <td><strong>Unlinkable Paid Conversion</strong></td>
-                <td><code>RFC 9474 / 9576</code> RSA-2048 Blind Signatures</td>
-                <td class="num">16.42 ms</td>
-                <td>Zero billing-to-vault link; SHA3-256 spent nullifier blocks replay</td>
               </tr>
               <tr>
                 <td><strong>Tier-0 PBEE + Tier-1 AEAD</strong></td>
                 <td>1 MiB XOR Split + <code>ZeroizeOnDrop</code> + <code>XChaCha20</code></td>
-                <td class="num">123.62 ms</td>
+                <td class="num">124.96 ms</td>
                 <td><code>I(M; S_node) = 0</code>; fresh-pad MAC catches bitflips; <code>SLH-DSA</code> deletion receipt</td>
               </tr>
               <tr>
                 <td><strong>Hash-Only Root &amp; MTC Log</strong></td>
                 <td><code>FIPS 205 SLH-DSA-SHAKE-256f</code> + Merkle Proof</td>
-                <td class="num">252.51 ms</td>
+                <td class="num">241.58 ms</td>
                 <td>Zero elliptic curves or lattices; 4-step proof across 16 enclave images</td>
+              </tr>
+              <tr>
+                <td><strong>Zero-RSA Unlinkable Billing</strong></td>
+                <td><code>RFC 9576</code> Split PQ-KVAC (<code>ML-KEM-1024</code> + <code>SLH-DSA</code> + <code>BLAKE3</code>)</td>
+                <td class="num">249.69 ms</td>
+                <td>Zero RSA anywhere; lexicographic epoch mix; <code>SHA3-256</code> nullifier blocks replay</td>
               </tr>
             </tbody>
           </table>
 
           <div class="cmd-box">
             <code>cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cargo run --release</code>
-            <span class="tag emerald">8 / 8 Adversarial Tests Passing</span>
+            <span class="tag emerald">8 / 8 Tests · Zero RSA · Zero Unsafe</span>
           </div>
         </div>
       </div>

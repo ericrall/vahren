@@ -40,35 +40,36 @@ Conversion happens organically over months as the individual's reliance on their
 
 ---
 
-## 3. Unlinkable Paid Conversion Protocol (RFC 9576 Privacy Pass + Blind Signatures / KVAC)
+## 3. Post-Quantum Unlinkable Paid Conversion (RFC 9576 Split Attester/Issuer PQ-KVAC — Zero RSA)
 
-If a patron upgrades using Apple Pay, Stripe, SEPA, or a credit card, naive SaaS billing creates a fatal link: `Jane Doe (Visa #4242) ↔ Vault_ID_9938 ↔ Confidential AI Prompt Stream`.
+If a patron upgrades using Apple Pay, Stripe, SEPA, or a credit card, naive SaaS billing creates a fatal link: `Jane Doe (Visa #4242) ↔ Vault_ID_9938 ↔ Confidential AI Prompt Stream`. Traditional Privacy Pass (`RFC 9474`) solves this via **RSA blind signatures**, which remain quantum-vulnerable and introduce RSA code into an otherwise post-quantum codebase.
 
-Vahren severs this link mathematically using **IETF Privacy Pass (RFC 9576 / RFC 9578 Blind RSA Signatures)** paired with **Keyed-Verification Anonymous Credentials (KVAC, modeled on Signal's `zkgroup`)** — giving the user **1-tap Apple Pay convenience with Mullvad-grade anonymity**:
+Because single-party pure symmetric blind MACs are mathematically impossible in the plain model — and single-issuer post-quantum blind signatures (*zkDilithium* / *CAPSS* / VOLEitH) currently yield 80–175 KB research proofs — Vahren leverages its Layer 1 dual-jurisdiction firewall (`Vahren Operations PBC` vs. `Vahren Stiftung` + independent OHTTP relay) under the **IETF RFC 9576 Split Attester–Issuer** model with **zero RSA and zero ECC**:
 
 ```mermaid
 sequenceDiagram
     participant U as User Client (Local)
     participant PAY as Payment Rail (Apple Pay / Stripe / Cash Voucher)
-    participant ISS as Billing Issuer (Vahren Operations PBC)
-    participant ORG as Sanctuary Origin (Swiss Sync / Confidential GPU Enclave)
+    participant PBC as Payment Attester (Vahren Operations PBC)
+    participant MINT as Swiss Epoch Mint (Vahren Stiftung, via OHTTP)
+    participant ORG as Sanctuary Origin (Swiss Sync / Confidential GPU)
 
-    U->>PAY: 1. Frictionless checkout (Card, Apple Pay, SEPA, or Anonymous Cash/Voucher)
-    PAY-->>ISS: 2. Payment confirmed (Issuer learns ONLY: "Payer X bought 1 month Tier-2")
-    U->>U: 3. Generate random entitlement tokens T_1..T_k locally; apply cryptographic blind factor r
-    U->>ISS: 4. Submit blinded tokens B(T_i, r) alongside payment receipt
-    ISS->>ISS: 5. Verify payment; cryptographically sign blinded tokens S_blind = Sign(B(T_i, r))
-    ISS-->>U: 6. Return signed blinded tokens (Issuer NEVER sees unblinded T_i)
-    U->>U: 7. Strip blind factor r locally -> Valid Anonymous Credentials (T_i, Sig(T_i))
-    U->>ORG: 8. Redeem unblinded credential via OHTTP Relay for Sync quota or Confidential GPU inference
-    ORG->>ORG: 9. Verify Issuer signature + check double-spend nullifier (Zero knowledge of Payer X!)
-    ORG-->>U: 10. Deliver Sync storage or Confidential AI compute seamlessly
+    U->>U: 1. Generate random (token_secret, salt) -> commitment C = SHA3-256(secret || salt)
+    U->>U: 2. Seal C to Swiss Mint ML-KEM-1024 key + XChaCha20-Poly1305 (Opaque Envelope)
+    U->>PAY: 3. Frictionless checkout (Card, Apple Pay, SEPA, or Cash Voucher)
+    PAY-->>PBC: 4. Payment confirmed (PBC sees payer + opaque ML-KEM ciphertext ONLY)
+    PBC->>PBC: 5. Sign opaque envelope digest with FIPS 205 SLH-DSA (Zero C, zero token)
+    PBC-->>U: 6. Return signed PaymentAttestation
+    U->>MINT: 7. Submit PaymentAttestation over Independent OHTTP Relay (IP stripped)
+    MINT->>MINT: 8. Verify PBC sig, decapsulate C, sort epoch batch lexicographically (mix)
+    MINT-->>U: 9. Issue SLH-DSA Epoch Merkle Proof + 256-bit BLAKE3 KVAC tag
+    U->>ORG: 10. Redeem PQ-KVAC + Merkle Proof over OHTTP -> SHA3-256 nullifier blocks replay
 ```
 
-### Key Privacy & Usability Properties of Unlinkable Billing
-- **Zero Identity-to-Vault Graph:** Even if Vahren Operations PBC's billing database is completely subpoenaed or breached, the adversary learns *only* that "Jane Doe paid \$18 on March 1" — never which encrypted vault, sync relay, or AI prompt stream redeemed the tokens.
-- **Zero-Friction Auto-Renewal:** For monthly subscriptions, the client automatically requests a fresh batch of blinded monthly epoch tokens in the background each billing cycle — indistinguishable in UX from Spotify or iCloud, yet cryptographically blind.
-- **Ultra-High-Threat Anonymous Payment Rail:** For journalists, dissidents, or maximum-privacy patrons who do not even want a payment receipt in their name, Vahren also supports **physical retail prepaid vouchers, mailed cash (Mullvad model), and privacy-preserving digital cash** redeemed directly for Privacy Pass tokens.
+### Key Privacy & Cryptographic Properties
+- **Zero RSA / Zero ECC Anywhere in the Dependency Tree:** Every step uses pure NIST post-quantum or 256-bit symmetric primitives (`FIPS 203 ML-KEM-1024`, `FIPS 205 SLH-DSA-SHAKE-256f`, `XChaCha20-Poly1305`, `SHA3-256`, `BLAKE3`).
+- **Explicit Security Model Honesty:** Post-quantum unforgeability is unconditional on `SLH-DSA`/`SHA3`/`BLAKE3`; payer-to-vault unlinkability holds post-quantum under non-collusion between US `Vahren Operations PBC` and Swiss `Vahren Stiftung` + independent OHTTP relay (hardened by lexicographic epoch batch mixing that destroys arrival-time correlation). A pluggable `PqAnonymousCredentialScheme` trait stands ready to drop in compact single-issuer PQ blind signatures (*CAPSS* / VOLEitH) once standardized by NIST/IETF.
+- **Zero-Friction Auto-Renewal & Cash Option:** Monthly renewals mint fresh epoch credentials invisibly in the background; ultra-high-threat patrons can still pay via physical retail prepaid vouchers or mailed cash (Mullvad model).
 
 ---
 
@@ -89,27 +90,34 @@ Because Vahren avoids Silicon Valley hyper-growth bloat and surveillance ad-tech
 
 ---
 
-## 5. Phased Execution & Capitalization Roadmap (Software-First → Sovereign Hardware)
+## 5. Disciplined Execution: The `v0.1` Wedge → 10-Year Cathedral
 
-Locking in the **Software-First + BYO Home Node → Phase 2 Custom OpenTitan Hardware** strategy de-risks capital requirements and preserves 100% mission lock from Day 0:
+Ambitious privacy projects fail when they attempt to build an "everything app" before winning their first 10,000 deeply loyal humans. Vahren separates the **10-year sovereign cathedral** from a **razor-sharp, single-player `v0.1` wedge** that delivers immediate 2026 value to User #1 with zero network effects:
+
+### The `v0.1` Wedge: **Vahren Inner Hearth + Heirloom Vault**
+- **Single-Player Utility on Day 1 (macOS / Linux / iOS, Zero Cloud Account):**
+  1. **Post-*Heppner* Private AI Journal & Cognitive Mirror (Chamber 1):** Write or speak freely with an offline local NPU AI companion (plus optional 1-cable BYO Home Node PBEE `I = 0` presence splitting). Zero bytes ever hit Big Tech AI servers.
+  2. **1-Tap Constitutional Lockdown + Travel Decoy:** Instantly scrubs volatile RAM and disables biometrics for Fifth-Amendment passphrase protection at borders.
+  3. **Heirloom Estate Vault (`INCINERATE` Inner Hearth + `BEQUEATH` Emergency Estate Pack via 3-of-5 Blind Shamir):** Solves the #1 anxiety of every privacy-conscious human on Day 1 — private reflections die cleanly with you while emergency documents pass smoothly to your family.
+  4. **1-Click Open Export (`Markdown` + `SQLite`)** from Commit 1.
 
 ```mermaid
 flowchart LR
-    P0["Phase 0 (Months 0-6): Incorporation & Core Crypto — Swiss Stiftung + WY PPT, Lean 4 PBEE Spec, Grants & Steward Seed"] --> P1["Phase 1 (Months 6-15): Software-First Launch — Free Local Personal OS, BYO Home Node, Stage 1 Swiss Sync & Privacy Pass Billing"]
-    P1 --> P2["Phase 2 (Months 15-24): Confidential Frontier AI & Privileged Chambers — Open-Attested OHTTP GPU Enclaves + Kovel Attorney/Clinician Beta"]
-    P2 --> P3["Phase 3 (Months 24-36): The Physical Sanctuary — Custom OpenTitan + SRAM PUF + FIPS-4 Vahren Cube Funded via Patron Pre-Orders & Redeemable Bonds"]
+    V01["v0.1 Wedge (Months 0-9): Inner Hearth AI Journal + Heirloom Vault (Single-Player Local-First, BYO Home Node, 0 Account)"] --> V02["v0.2 (Months 9-15): PQ Swiss Sync & Confidential GPU Burst (Zero-RSA RFC 9576 Split KVAC) + Life Admin OS & Big Tech Importers"]
+    V02 --> V03["v0.3 (Months 15-21): Repudiable Intimate Circle (PQXDH + SPQR / PQ-MLS)"]
+    V03 --> V04["v0.4 (Months 21-27): Counsel-Directed Kovel Privileged Chambers (Attorney / Clinician Beta)"]
+    V04 --> V10["v1.0 (Months 27-36): Custom OpenTitan + SRAM PUF + FIPS-4 Vahren Cube Hardware (Patron Pre-Orders)"]
 ```
 
-### Phase-by-Phase Capitalization Plan (Zero VC Control)
-1. **Phase 0 — Legal & Cryptographic Foundation (Months 0–6, ~\$1.0M–\$1.5M):**
-   - *Capital:* Protocol R&D grants to Swiss *Stiftung* (privacy/open-source foundations + aligned philanthropic patrons) + initial Class B non-voting redeemable steward seed.
-   - *Deliverables:* Swiss *Stiftung* & Wyoming/Delaware PPT incorporation, Golden Share Trust Protector Council seated, reproducible build pipeline & Binary Transparency Log live, external audit #1 of PBEE & Triple-Hybrid core.
-2. **Phase 1 — Software-First Sovereign OS & BYO Home Node (Months 6–15, ~\$2.5M–\$4.0M):**
-   - *Capital:* Class B capped-return redeemable preferred shares (0% voting, 3x cap) + early Stage 1 Patron annual memberships.
-   - *Deliverables:* Mobile/desktop Vahren apps (all 5 Chambers + local NPU AI + 1-click Google/iCloud/ChatGPT importers + 1-click export), 1-click BYO Home Node (Mac Mini/Linux/Pi), Stage 1 Swiss/Icelandic sync with RFC 9576 Privacy Pass billing, and 3-of-5 Heirloom recovery.
-3. **Phase 2 — Open-Attested Confidential Frontier AI & *Kovel* Chambers (Months 15–24, Cash-Flow Assisted):**
-   - *Capital:* Growing Stage 1/Stage 2 recurring patron cash flow + modest non-voting infrastructure credit line.
-   - *Deliverables:* Open-source reproducible Intel TDX / AMD SEV-SNP + NVIDIA Confidential GPU clusters behind independent OHTTP relays, formal launch of Stage 2 AI membership, and verified *Kovel* Privileged Chambers with pioneering bar/clinical partners.
-4. **Phase 3 — Custom Sovereign Silicon & Vahren Cube (Months 24–36, Self-Funded + Patron Bonds):**
+### Phase-by-Phase Capitalization Plan (Zero VC Control, Lean Governance Sequencing)
+1. **Phase 0 / `v0.1` — Lean Cryptographic Core & Single-Player Wedge (Months 0–9, ~\$0.8M–\$1.5M):**
+   - *Capital & Governance Sequencing:* Start lean with open-source protocol grants (e.g., NLnet / OTF / philanthropic patrons) via a Swiss *Stiftung* or non-profit fiscal sponsor — avoiding premature \$300k multi-entity legal overhead until `v0.1` earns real human adoption, then lock in the full Dual-Jurisdiction *Stiftung* + Wyoming PPT + Golden Share Council ahead of `v0.2` paid tiers.
+   - *Deliverables:* External cryptographic audit #1 of `vahren-core` (Zero-RSA PBEE + `X-Wing` + `SLH-DSA` + Heirloom), reproducible builds + Binary Transparency Log, and shipping the `v0.1` **Inner Hearth AI Journal + Heirloom Vault** app.
+2. **`v0.2` — Paid Continuity & Confidential Frontier AI (Months 9–15, ~\$2.0M–\$3.0M):**
+   - *Capital:* Class B capped-return redeemable preferred shares (0% voting, 3x cap) + Stage 1/2 Patron memberships.
+   - *Deliverables:* Dual-jurisdiction *Stiftung* + WY PPT lock finalized, Swiss/Icelandic blind sync mirrors + open-attested OHTTP Confidential GPU burst billed via **Zero-RSA Post-Quantum Split KVAC**, plus Chamber 2/3 Life Admin & Memory importers.
+3. **`v0.3`–`v0.4` — Intimate Circle & *Kovel* Chambers (Months 15–27, Cash-Flow Assisted):**
+   - *Deliverables:* Repudiable `PQXDH`+`SPQR` / `PQ-MLS` family spaces (`v0.3`) and formally co-signed *Kovel* Privileged Chambers with pioneering bar/clinical partners (`v0.4`).
+4. **`v1.0` — Custom Sovereign Silicon & Vahren Cube (Months 27–36, Self-Funded + Patron Bonds):**
    - *Capital:* Patron hardware pre-orders + Community Revenue-Linked Hardware Bonds (eliminating traditional hardware VC dilution).
    - *Deliverables:* Mass production of the custom **Vahren Cube** (OpenTitan RoT + SRAM PUF + RAID-1 NVMe + local 30B–70B AI + optional FIPS 140-3 L3/L4 tamper-zeroizing Pro module), forged titanium NFC Key Cards, and the Swiss multi-decade Estate Endowment.

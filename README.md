@@ -5,13 +5,24 @@
 **Mission:** To construct the purest structurally verifiable organization, cryptographic system, and human-centered experience capable of earning an individual's *implicit, unhesitating trust* — a true digital asylum where a person may store their entire life, thoughts, memories, intimate circle, and private AI reflections with safety rivaling or surpassing attorney-client and doctor-patient sanctuary, delivered with plug-and-play simplicity and sustained by trust-preserving economics.
 
 ### Quickstart — Play the UX & Verify the Cryptography Yourself
-- **Live Site & Playable Zero-Tracker Prototype:** **[https://vahren.rall.digital](https://vahren.rall.digital)** *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) / [site/index.html](./site/index.html) locally)* — test the 60s Ritual of Keys, PBEE Walk-Away Zeroization (`I = 0`), Constitutional Lockdown + Travel Decoy, *Kovel* Chambers, Heirloom `INCINERATE`/`BEQUEATH`, and Privacy Pass blind billing.
-- **Executable Rust Cryptographic PoC (`vahren-core/`):**
+- **Live Site & Playable Zero-Tracker Prototype:** **[https://vahren.rall.digital](https://vahren.rall.digital)** *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) / [site/index.html](./site/index.html) locally)* — test the 60s Ritual of Keys, PBEE Walk-Away Zeroization (`I = 0`), Constitutional Lockdown + Travel Decoy, *Kovel* Chambers, Heirloom `INCINERATE`/`BEQUEATH`, and Zero-RSA Post-Quantum Split KVAC billing.
+- **Executable Zero-RSA Rust Cryptographic PoC (`vahren-core/`):**
   ```bash
   cd vahren-core && cargo test --release && cargo run --release
   ```
-  Verifies zero-`unsafe` NIST `FIPS 203 ML-KEM-1024` IND-CCA `X-Wing` Triple-Hybrid (`0.26 ms`), `FIPS 205 SLH-DSA-SHAKE-256f` Merkle Tree Certificates, Tier-0 PBEE XOR/Zeroize, 3-of-5 `GF(256)` Heirloom `INCINERATE` isolation (`0.05 ms`), and RFC 9474/9576 RSA-2048 blind signatures (`16.42 ms`).
+  Verifies zero-`unsafe`, **zero-RSA** NIST `FIPS 203 ML-KEM-1024` IND-CCA `X-Wing` Triple-Hybrid (`0.24 ms`), `FIPS 205 SLH-DSA-SHAKE-256f` Merkle Tree Certificates, Tier-0 PBEE XOR/Zeroize, 3-of-5 `GF(256)` Heirloom `INCINERATE` isolation (`0.04 ms`), and **Post-Quantum RFC 9576 Split KVAC** (`ML-KEM-1024` + `SLH-DSA` Epoch Merkle + `BLAKE3` KVAC + `SHA3-256` nullifier).
 - **Founding Essay & Launch Kit:** Read [launch/MANIFESTO.md](./launch/MANIFESTO.md) and [launch/LAUNCH-POSTS.md](./launch/LAUNCH-POSTS.md).
+
+### Why We Start Small: The `v0.1` Wedge (`Inner Hearth + Heirloom Vault`)
+The 6-layer specification below describes a 10-year sovereign cathedral, **not** an "everything app" built at once. To avoid scope collapse and deliver immediate single-player value to User #1 with zero network effects, **`v0.1` ships strictly one wedge**:
+1. **Post-*Heppner* Private AI Journal & Cognitive Mirror (Chamber 1 `Inner Hearth`)** — offline local NPU AI companion + optional 1-cable BYO Home Node PBEE (`I = 0`).
+2. **1-Tap Constitutional Lockdown + Travel Decoy** — Fifth-Amendment memorized passphrase posture for travel and borders.
+3. **Heirloom Estate Vault (`INCINERATE` Inner Hearth + `BEQUEATH` Emergency Pack)** — 3-of-5 blind Shamir recovery + 1-click open Markdown/SQLite export.
+
+*Sequencing:* `v0.1` (Inner Hearth + Heirloom) → `v0.2` (PQ Split KVAC Swiss Sync & Confidential GPU Burst + Life Admin) → `v0.3` (Repudiable `PQXDH`/`SPQR` Intimate Circle) → `v0.4` (*Kovel* Privileged Chambers) → `v1.0` (Custom OpenTitan **Vahren Cube**).
+
+### Author's Note & What Is Not Built Yet
+This repository is an **open founding RFC, playable UX prototype, and unaudited Rust cryptographic PoC** authored in December 2026 — not a finished consumer app or incorporated foundation yet. I published the full stack openly before incorporation specifically to invite ruthless adversarial review from **applied cryptographers** (poke holes in the `X-Wing` triple combiner, PBEE entropy boundaries, and RFC 9576 PQ Split KVAC), **Rust/local-first systems engineers** interested in building the `v0.1` wedge, and **Swiss/US trust & privacy counsel**. Open an issue or PR — every critique strengthens the foundation.
 
 ---
 

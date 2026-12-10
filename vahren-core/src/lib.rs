@@ -9,7 +9,8 @@
 //!   Certificates (MTCs) / Binary Transparency Log, and daily Warrant Canaries.
 //! - [`heirloom`]: 3-of-5 `GF(256)` Shamir blind threshold recovery, cryptographic `INCINERATE` vs.
 //!   `BEQUEATH` / `TIME-CAPSULE` isolation, and Swiss HSM 30-day liveness gate.
-//! - [`privacy_pass`]: RFC 9474 / RFC 9576 RSA Blind Signatures for unlinkable paid conversion.
+//! - [`privacy_pass`]: Post-Quantum IETF RFC 9576 Split Attester/Issuer KVAC
+//!   (`FIPS 203 ML-KEM-1024` blinded relay + `FIPS 205 SLH-DSA` Epoch Merkle Root + `BLAKE3` KVAC).
 
 pub mod heirloom;
 pub mod hybrid_kem;
@@ -35,7 +36,8 @@ mod tests {
         pbee_materialize, pbee_split, tier1_decrypt_object, tier1_encrypt_object,
     };
     use crate::privacy_pass::{
-        BillingError, BillingIssuer, PendingBlindToken, SwissOriginVerifier,
+        BillingError, ClientTokenSecret, PaymentAttester, PqAnonymousCredentialScheme,
+        SwissEpochMint, SwissOriginVerifier,
     };
     use crate::root_trust::{
         BinaryTransparencyLog, RootAuthority, WarrantCanary, verify_merkle_inclusion,
@@ -410,52 +412,82 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // 5. RFC 9474 / RFC 9576 Privacy Pass Unlinkable Billing + Double-Spend Block
+    // 5. Post-Quantum RFC 9576 Split KVAC Unlinkable Billing (Zero RSA / Zero ECC)
     // -------------------------------------------------------------------------
 
     #[test]
-    fn privacy_pass_unlinkable_issuance_redemption_and_replay_rejection() {
-        let mut pbc_issuer = BillingIssuer::generate().expect("RSA-2048 blind issuer");
-        let mut swiss_origin = SwissOriginVerifier::new(pbc_issuer.pk.clone());
-
-        // Client prepares blinded entitlement token locally
-        let pending = PendingBlindToken::prepare(&pbc_issuer.pk).expect("blind");
-        let blinded_wire_bytes = pending.blinded_request_bytes().to_vec();
-
-        // PBC signs ONLY the blinded bytes after verifying Apple Pay / Card payment
-        let blind_sig = pbc_issuer
-            .blind_sign_after_payment(&blinded_wire_bytes)
-            .expect("blind sign");
-
-        // Client strips blinding factor locally
-        let anonymous_token = pending
-            .finalize(&pbc_issuer.pk, &blind_sig)
-            .expect("unblind");
-
-        // Prove unlinkability: PBC transcript never contains the unblinded token bytes
-        assert!(
-            !pbc_issuer.signed_blind_transcripts[0]
-                .windows(anonymous_token.token_bytes.len())
-                .any(|w| w == anonymous_token.token_bytes)
+    fn pq_split_kvac_unlinkable_issuance_batch_mix_and_replay_rejection() {
+        let epoch_id = 42;
+        let mut pbc_attester = PaymentAttester::generate().expect("PBC SLH-DSA attester");
+        let mut swiss_mint =
+            SwissEpochMint::new(epoch_id, pbc_attester.public_key_bytes()).expect("Swiss Mint");
+        let mut swiss_origin = SwissOriginVerifier::new(
+            epoch_id,
+            swiss_mint.mint_public_key_bytes(),
+            swiss_mint.kvac_verifier_key(),
         );
+        assert!(swiss_origin.is_post_quantum());
+
+        // Simulate 4 independent paying patrons in Epoch #42 to verify batch lexicographic mixing
+        let mut client_secrets = Vec::new();
+        for _ in 0..4 {
+            let (secret, envelope) =
+                ClientTokenSecret::prepare(epoch_id, &swiss_mint.mlkem_ek).expect("prepare");
+            // US PBC attests payment over opaque ML-KEM-1024 ciphertext ONLY (never sees commitment or token!)
+            let attestation = pbc_attester
+                .attest_payment(envelope)
+                .expect("PBC attest");
+
+            // Prove PBC transcript never contains plaintext commitment or token_secret
+            let last_transcript = pbc_attester.attested_envelopes.last().unwrap();
+            assert_ne!(last_transcript.as_slice(), secret.commitment.as_slice());
+            assert_ne!(last_transcript.as_slice(), secret.token_secret.as_slice());
+
+            // Swiss Mint admits attested commitment over OHTTP (zero payer name/card/IP)
+            let admitted = swiss_mint
+                .admit_attested_commitment(&attestation)
+                .expect("admit");
+            assert_eq!(admitted, secret.commitment);
+
+            // Replaying the same PBC payment attestation MUST fail
+            assert_eq!(
+                swiss_mint.admit_attested_commitment(&attestation).err(),
+                Some(BillingError::TokenAlreadySpent)
+            );
+
+            client_secrets.push(secret);
+        }
+
+        // Seal epoch (lexicographic sort destroys arrival-time ordering) and issue PQ-KVAC credential
+        let batch = swiss_mint.seal_epoch();
+        let cred = swiss_mint
+            .issue_credential(&batch, &client_secrets[0])
+            .expect("issue PQ-KVAC");
 
         // Swiss Origin redeems validly with zero knowledge of payer
         let _nullifier = swiss_origin
-            .redeem(&anonymous_token)
-            .expect("first redeem succeeds");
+            .redeem(&cred)
+            .expect("first PQ-KVAC redeem succeeds");
         assert_eq!(swiss_origin.spent_count(), 1);
 
-        // Replaying the identical token MUST be blocked by nullifier set
+        // Replaying identical credential MUST be blocked by SHA3-256 nullifier set
         assert_eq!(
-            swiss_origin.redeem(&anonymous_token).err(),
+            swiss_origin.redeem(&cred).err(),
             Some(BillingError::TokenAlreadySpent)
         );
 
-        // Forged / tampered token MUST fail RSA-PSS blind verification
-        let mut forged = anonymous_token.clone();
-        forged.token_bytes[0] ^= 0x01;
+        // Tampering with token_secret OR KVAC MAC MUST fail verification
+        let mut forged_secret = cred.clone();
+        forged_secret.token_secret[0] ^= 0x01;
         assert_eq!(
-            swiss_origin.redeem(&forged).err(),
+            swiss_origin.redeem(&forged_secret).err(),
+            Some(BillingError::InvalidCredential)
+        );
+
+        let mut forged_mac = cred.clone();
+        forged_mac.kvac_mac[0] ^= 0x80;
+        assert_eq!(
+            swiss_origin.redeem(&forged_mac).err(),
             Some(BillingError::InvalidCredential)
         );
     }

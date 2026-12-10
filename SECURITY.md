@@ -5,7 +5,7 @@
 ## Scope
 
 1. **Reference Cryptographic Crate (`vahren-core/`):**
-   - Experimental PoC implementing Tier-0 PBEE, IND-CCA `X-Wing` Triple-Hybrid (`X25519 + FIPS 203 ML-KEM-1024 + Physical PSK`), `FIPS 205 SLH-DSA-SHAKE-256f` Merkle Tree Certificates, 3-of-5 `GF(256)` Heirloom Shamir / `INCINERATE` isolation, and RFC 9474 / RFC 9576 RSA Blind Signatures.
+   - Experimental, zero-`unsafe`, **zero-RSA** PoC implementing Tier-0 PBEE, IND-CCA `X-Wing` Triple-Hybrid (`X25519 + FIPS 203 ML-KEM-1024 + Physical PSK`), `FIPS 205 SLH-DSA-SHAKE-256f` Merkle Tree Certificates, 3-of-5 `GF(256)` Heirloom Shamir / `INCINERATE` isolation, and **Post-Quantum RFC 9576 Split KVAC** (`ML-KEM-1024` + `SLH-DSA` Epoch Merkle + `BLAKE3` KVAC).
    - **Not yet externally audited for production use.** Do not use this PoC to protect life-critical secrets prior to independent cryptographic and side-channel audits.
 2. **Interactive UX Prototype (`prototype/vahren-prototype.html`):**
    - Throwaway in-memory UX & state-machine demonstrator with simulated cryptography. Zero network transmission, zero persistence, zero telemetry.

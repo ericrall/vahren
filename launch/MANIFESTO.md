@@ -47,17 +47,23 @@ Sovereignty only matters if real humans can use it effortlessly:
 - **60-Second Ritual of Keys:** No email, no phone number, no credit card. Local Passkey PRF starts your private Personal OS and offline AI companion immediately; plugging in a Home Node pairs via one short-range UWB/QR gesture.
 - **The Heirloom Protocol:** Recovery uses **3-of-5 blind threshold secret sharing** across heterogeneous physical and human shards, guarded by a **30-day Swiss HSM liveness gate** a living owner can abort in one tap. And upon verified death, **Chamber 1 (Inner Hearth)** cryptographically **`INCINERATE`s** cleanly with you, while **Life Admin and Family Memories `BEQUEATH`** smoothly to the people you love.
 
-### 5. Unlinkable, Non-Coercive Economics
-Core local sovereignty is **\$0 forever** — zero ads, zero tracking, 1-click open export. Patrons convert naturally only when they want geo-redundant Swiss mirrors, open-attested Confidential GPU frontier AI bursts over OHTTP, or custom OpenTitan hardware — paying seamlessly via Apple Pay, card, or cash vouchers through **RFC 9474 / RFC 9576 Privacy Pass blind signatures** so billing identity is mathematically severed from vault activity.
+### 5. Unlinkable, Non-Coercive Economics (Zero RSA Anywhere)
+Core local sovereignty is **\$0 forever** — zero ads, zero tracking, 1-click open export. Patrons convert naturally only when they want geo-redundant Swiss mirrors, open-attested Confidential GPU frontier AI bursts over OHTTP, or custom OpenTitan hardware — paying seamlessly via Apple Pay, card, or cash vouchers through **Zero-RSA Post-Quantum RFC 9576 Split KVAC** (`ML-KEM-1024` blinded envelopes + `SLH-DSA` lexicographic Epoch Merkle Roots + `BLAKE3` KVAC + `SHA3-256` nullifiers) so billing identity is severed post-quantum from vault activity.
+
+---
+
+## Starting Small: The `v0.1` Wedge
+
+We refuse to fall into the "everything app" trap. While the blueprint maps a 10-year sovereign cathedral, **`v0.1` ships strictly one single-player wedge** that delivers immediate value to User #1 with zero network effects: **Vahren Inner Hearth + Heirloom Vault** — a calm, zero-account post-*Heppner* private AI journal (offline local NPU + optional BYO Home Node PBEE), 1-tap 5th-Amendment Lockdown + Travel Decoy, 3-of-5 Heirloom `INCINERATE`/`BEQUEATH` estate continuity, and 1-click open Markdown/SQLite export.
 
 ---
 
 ## Don't Take Our Word For It — Test and Break It
 
-- **Play the live zero-tracker UX prototype** (try *Walk Away → Zeroize PBEE*, *Border Decoy*, *Kovel Chamber*, and *Heirloom Incinerate*).
-- **Run the Rust cryptographic reference crate (`vahren-core`) locally** (`cargo test --release && cargo run --release`) — `0.26 ms` `X-Wing` Triple-Hybrid `ML-KEM-1024 + X25519 + PSK`, `0.05 ms` 3-of-5 Heirloom `INCINERATE` isolation, `16.42 ms` RFC 9474/9576 blind mint & redeem.
+- **Play the live zero-tracker UX prototype** at [https://vahren.rall.digital](https://vahren.rall.digital) (try *Walk Away → Zeroize PBEE*, *Border Decoy*, *Kovel Chamber*, *Heirloom Incinerate*, and *Post-Quantum Split KVAC*).
+- **Run the Zero-RSA Rust cryptographic reference crate (`vahren-core`) locally** (`cargo test --release && cargo run --release`) — `0.24 ms` `X-Wing` Triple-Hybrid `ML-KEM-1024 + X25519 + PSK`, `0.04 ms` 3-of-5 Heirloom `INCINERATE` isolation, `249.69 ms` full-epoch Zero-RSA PQ RFC 9576 Split KVAC mint & redeem.
 - **Read the Residual Risk Disclosure** in `06-adversarial-threat-model-and-verification.md` — we state explicitly what even this architecture cannot solve (compromised unlocked endpoint OS kernels, physical violence while co-present, 3-guardian collusion, cloud silicon foundries on opt-in bursts).
 
-We are publishing this openly to invite cryptographers, civil-liberties lawyers, hardware engineers, and future stewards to attack every assumption before a single line of production infrastructure is incorporated.
+This is an open founding RFC and unaudited PoC, not a finished app or incorporated foundation yet. I am publishing it openly to invite cryptographers, Rust systems engineers interested in the `v0.1` wedge, civil-liberties lawyers, and future stewards to attack every assumption before a single line of production infrastructure is incorporated.
 
 *Build a sanctuary worthy of a human soul.*

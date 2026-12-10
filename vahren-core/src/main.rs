@@ -15,7 +15,9 @@ use vahren_core::pbee::{
     ChamberId, ClassicalPbeeVault, PresenceProof, SovereignVaultBackend, tier1_decrypt_object,
     tier1_encrypt_object,
 };
-use vahren_core::privacy_pass::{BillingIssuer, PendingBlindToken, SwissOriginVerifier};
+use vahren_core::privacy_pass::{
+    ClientTokenSecret, PaymentAttester, SwissEpochMint, SwissOriginVerifier,
+};
 use vahren_core::root_trust::{
     BinaryTransparencyLog, RootAuthority, WarrantCanary, verify_merkle_inclusion,
 };
@@ -123,18 +125,24 @@ fn main() {
         t3.elapsed().as_secs_f64() * 1000.0
     );
 
-    // 5. RFC 9474 / RFC 9576 Privacy Pass Unlinkable Billing
+    // 5. Post-Quantum RFC 9576 Split KVAC Unlinkable Billing (Zero RSA / Zero ECC)
     let t4 = Instant::now();
-    let mut issuer = BillingIssuer::generate().unwrap();
-    let mut origin = SwissOriginVerifier::new(issuer.pk.clone());
-    let pending = PendingBlindToken::prepare(&issuer.pk).unwrap();
-    let blind_sig = issuer
-        .blind_sign_after_payment(pending.blinded_request_bytes())
-        .unwrap();
-    let token = pending.finalize(&issuer.pk, &blind_sig).unwrap();
-    let nullifier = origin.redeem(&token).unwrap();
+    let epoch_id = 42;
+    let mut attester = PaymentAttester::generate().unwrap();
+    let mut mint = SwissEpochMint::new(epoch_id, attester.public_key_bytes()).unwrap();
+    let mut origin = SwissOriginVerifier::new(
+        epoch_id,
+        mint.mint_public_key_bytes(),
+        mint.kvac_verifier_key(),
+    );
+    let (client_secret, envelope) = ClientTokenSecret::prepare(epoch_id, &mint.mlkem_ek).unwrap();
+    let attestation = attester.attest_payment(envelope).unwrap();
+    mint.admit_attested_commitment(&attestation).unwrap();
+    let batch = mint.seal_epoch();
+    let cred = mint.issue_credential(&batch, &client_secret).unwrap();
+    let nullifier = origin.redeem(&cred).unwrap();
     println!(
-        "[5] RFC 9474/9576 Privacy Pass (RSA-2048 Blind Mint/Redeem): {:>7.2} ms  (nullifier={}...)",
+        "[5] PQ RFC 9576 Split KVAC (ML-KEM-1024+SLH-DSA+BLAKE3)    : {:>7.2} ms  (zero RSA, nullifier={}...)",
         t4.elapsed().as_secs_f64() * 1000.0,
         &hex::encode(nullifier)[..16]
     );

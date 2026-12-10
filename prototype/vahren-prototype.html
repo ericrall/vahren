@@ -1248,20 +1248,20 @@
           case 'UPGRADE_PATRON': {
             const plan = action.plan;
             const tokenGrant = plan === 'ai' || plan === 'cube' ? 50 : plan === 'sync' ? 12 : 0;
-            const blindNonce = hex(Date.now(), 16);
-            const unblindedToken = hex(Date.now() + 991, 20);
+            const kemEnvelope = hex(Date.now(), 16);
+            const kvacNullifier = hex(Date.now() + 991, 20);
             return {
               ...s,
               patronPlan: plan,
               privacyPassTokens: s.privacyPassTokens + tokenGrant,
               billingTrace: {
                 rail: action.rail || 'Apple Pay (Visa •••• 4242)',
-                pbcKnows: `Payer paid for "${plan.toUpperCase()}" tier at ${new Date().toLocaleTimeString()} — ZERO Vault ID, ZERO Prompts.`,
-                blindedRequest: `B(T, r) = 0x${blindNonce}... (Signed blindly by Vahren Operations PBC)`,
-                swissRedemption: `Unblinded RFC 9576 Token 0x${unblindedToken}... redeemed over OHTTP at Swiss Origin — ZERO Payer Name.`,
+                pbcKnows: `Payer paid for "${plan.toUpperCase()}" tier in Epoch #42 — PBC signs opaque ML-KEM-1024 envelope (ZERO commitment, ZERO vault ID).`,
+                blindedRequest: `ML-KEM-1024 Envelope 0x${kemEnvelope}... -> SLH-DSA Attested -> Lexicographically Shuffled in Swiss Epoch #42 Merkle Batch`,
+                swissRedemption: `Zero-RSA PQ-KVAC (BLAKE3 MAC + SLH-DSA Merkle Proof) redeemed over OHTTP -> Nullifier 0x${kvacNullifier}... (ZERO Payer Name).`,
                 tokensGranted: tokenGrant
               },
-              lastChangeSummary: `Upgraded to ${plan.toUpperCase()} via RFC 9576 Privacy Pass blind signatures: payment identity mathematically severed from vault.`
+              lastChangeSummary: `Upgraded to ${plan.toUpperCase()} via Zero-RSA Post-Quantum RFC 9576 Split KVAC (ML-KEM-1024 + SLH-DSA + BLAKE3).`
             };
           }
 
@@ -2044,27 +2044,27 @@
     const renderPatron = () => `
       <div class="page-head">
         <div>
-          <div class="page-eyebrow">Layer 5 · Steward-Owned Economics · RFC 9576 Privacy Pass Unlinkable Billing</div>
+          <div class="page-eyebrow">Layer 5 · Steward-Owned Economics · Zero-RSA Post-Quantum RFC 9576 Split KVAC</div>
           <h2 class="page-title">Earned-Trust Patron Membership</h2>
           <p class="page-desc">
-            Core sovereignty is <strong>$0 forever</strong>. Pay only when you want geo-redundant Swiss mirrors, attested Confidential GPU burst compute, or custom OpenTitan hardware — with your payment identity mathematically severed from your vault via blind signatures.
+            Core sovereignty is <strong>$0 forever</strong>. Pay only when you want geo-redundant Swiss mirrors, attested Confidential GPU burst compute, or custom OpenTitan hardware — with your payment identity severed post-quantum via <code>ML-KEM-1024</code> blinded envelopes, <code>SLH-DSA</code> Epoch Merkle Roots, and <code>BLAKE3</code> KVAC (zero RSA).
           </p>
         </div>
-        <span class="tag gold">Current Tier: ${esc(state.patronPlan.toUpperCase())} · ${state.privacyPassTokens} Anonymous Tokens</span>
+        <span class="tag gold">Current Tier: ${esc(state.patronPlan.toUpperCase())} · ${state.privacyPassTokens} PQ-KVAC Tokens</span>
       </div>
 
       <div class="grid-3 mb-12">
         <div class="card">
           <div class="row mb-12"><span class="tag emerald">Stage 0 · Forever Free</span></div>
           <h3 class="card-title">Sovereign Free Core — $0</h3>
-          <p class="card-sub">Full Personal OS, Tier-0 PBEE, local NPU AI, BYO Home Node app, 1-click export. Zero ads or tracking.</p>
+          <p class="card-sub">Full v0.1 Inner Hearth AI Journal &amp; Heirloom Vault, Tier-0 PBEE, local NPU AI, BYO Home Node app, 1-click export.</p>
           <span class="tag emerald">${ICONS.check} Always Included</span>
         </div>
         <div class="card" style="border-color:rgba(226,180,90,0.35);">
           <div class="row mb-12"><span class="tag gold">Stage 1 · Continuity</span></div>
           <h3 class="card-title">Sanctuary Sync — $7/mo</h3>
           <p class="card-sub">Swiss/Icelandic geo-redundant blind mirrors, Swiss HSM Shard 5, and private email aliases.</p>
-          <button class="btn btn-primary" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'sync', rail:'Apple Pay (Visa •••• 4242)'}, 'Blind Privacy Pass tokens issued for Sync tier')">
+          <button class="btn btn-primary" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'sync', rail:'Apple Pay (Visa •••• 4242)'}, 'Zero-RSA PQ-KVAC tokens issued for Sync tier')">
             ${ICONS.credit} Upgrade via Blind Apple Pay
           </button>
         </div>
@@ -2072,27 +2072,27 @@
           <div class="row mb-12"><span class="tag blue">Stage 2 · Frontier TEE</span></div>
           <h3 class="card-title">Confidential AI — $18/mo</h3>
           <p class="card-sub">Includes Stage 1 Sync + metered OHTTP Confidential GPU burst compute (open-book 20% steward margin).</p>
-          <button class="btn btn-gold" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'ai', rail:'Apple Pay / Cash Voucher'}, '50 Unlinkable Privacy Pass tokens minted')">
-            ${ICONS.spark} Upgrade via Unlinkable Privacy Pass
+          <button class="btn btn-gold" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'ai', rail:'Apple Pay / Cash Voucher'}, '50 Zero-RSA PQ-KVAC tokens minted')">
+            ${ICONS.spark} Upgrade via Post-Quantum KVAC
           </button>
         </div>
       </div>
 
       ${state.billingTrace ? `
         <div class="card" style="border-color:rgba(16,185,129,0.45);">
-          <h3 class="card-title" style="color:#6ee7b7;">${ICONS.check} Live RFC 9576 Privacy Pass Unlinkability Trace</h3>
-          <p class="card-sub">Notice how Vahren Operations PBC (billing) and Vahren Stiftung (Swiss origin) cannot mathematically correlate your card to your vault.</p>
+          <h3 class="card-title" style="color:#6ee7b7;">${ICONS.check} Live Zero-RSA Post-Quantum RFC 9576 Split KVAC Trace</h3>
+          <p class="card-sub">Zero RSA, zero ECC: US PBC attests only an ML-KEM-1024 ciphertext, while Swiss Stiftung shuffles the epoch batch and issues BLAKE3 KVAC + SLH-DSA Merkle proofs.</p>
           <div class="mono-box">
             [1. Checkout Rail]     ${esc(state.billingTrace.rail)}<br/>
-            [2. US PBC Database]   ${esc(state.billingTrace.pbcKnows)}<br/>
-            [3. Blind Signature]   ${esc(state.billingTrace.blindedRequest)}<br/>
+            [2. US PBC Attester]   ${esc(state.billingTrace.pbcKnows)}<br/>
+            [3. Swiss Epoch Mint]  ${esc(state.billingTrace.blindedRequest)}<br/>
             [4. Swiss Redemption]  ${esc(state.billingTrace.swissRedemption)}<br/>
-            [5. Wallet Balance]    +${state.billingTrace.tokensGranted} Unlinkable Anonymous Entitlement Tokens
+            [5. Wallet Balance]    +${state.billingTrace.tokensGranted} Post-Quantum Anonymous KVAC Tokens
           </div>
         </div>
       ` : `
         <div class="card-elevated">
-          <strong style="font-size:14px;">Click an upgrade button above to watch RFC 9576 Privacy Pass blind signing sever payment identity from vault activity in real time.</strong>
+          <strong style="font-size:14px;">Click an upgrade button above to watch Zero-RSA Post-Quantum RFC 9576 Split KVAC sever payment identity from vault activity in real time.</strong>
         </div>
       `}
     `;
