@@ -1,6 +1,6 @@
 # Vahren — Ready-to-Post Launch & Outreach Kit
 
-> **Pre-Flight Reminder:** Replace `<LIVE_DEMO_URL>` (GitHub Pages / Cloudflare Pages URL) and `<REPO_URL>` with your published URLs before posting. Never add UTM tracking parameters or analytics to any link.
+> **Live URLs Wired:** Landing & playable prototype at `https://vahren.rall.digital` (direct prototype: `https://vahren.rall.digital/prototype/vahren-prototype.html`) and public repository at `https://github.com/ericrall/vahren`. Zero UTM tracking parameters or analytics.
 
 ---
 
@@ -9,7 +9,7 @@
 **Title:**
 `Show HN: Vahren – Open blueprint, UX demo, and Rust PoC for a post-Heppner, PBEE digital sanctuary`
 
-**URL:** `<LIVE_DEMO_URL>` (or `<REPO_URL>`)
+**URL:** `https://vahren.rall.digital` (or `https://github.com/ericrall/vahren`)
 
 **Top-Level Author Comment (post immediately after submission):**
 > Hi HN — I spent the past few days trying to answer a concrete design question: *what is the purest organizational, legal, cryptographic, and UX structure that could actually exist to let a normal person store their whole life and private AI reflections with zero blind trust — without DIY self-hosting misery?*
@@ -41,7 +41,7 @@
 > - **Heirloom 3-of-5 `GF(256)` Shamir + Cryptographic `INCINERATE` Isolation (`src/heirloom.rs`):** Proves reconstructed Estate Roots cleanly derive `BEQUEATH` chambers while remaining mathematically unable to derive `INCINERATE` chambers.
 > - **Unlinkable Billing (`src/privacy_pass.rs`):** Real RFC 9474 RSA-2048 blind signatures + SHA3-256 double-spend nullifiers (`16.42 ms`).
 >
-> Repo: `<REPO_URL>` | Research dossiers (97 primary citations): `/research/`
+> Repo: `https://github.com/ericrall/vahren` | Research dossiers (97 primary citations): `/research/`
 >
 > Explicitly looking for cryptographers to poke holes in the combiner, PBEE threat boundaries, and Heirloom recovery invariants.
 
@@ -55,12 +55,12 @@
 **Body:**
 > Most people who want off Big Tech cloud & AI hit a brick wall: DIY self-hosting breaks on updates, ports, backups, and worst of all — **what happens when you die** (your family loses access to everything, or reads raw private diaries you wanted destroyed).
 >
-> We published an open founding blueprint + clickable zero-tracker UX prototype (`<LIVE_DEMO_URL>`) exploring how to combine Apple-grade calm with true hardware custody:
+> We published an open founding blueprint + clickable zero-tracker UX prototype (`https://vahren.rall.digital`) exploring how to combine Apple-grade calm with true hardware custody:
 > - **60-second setup:** No email or cloud account; Passkey PRF local start + 1-cable Home Node auto-pairing over short-range UWB/QR (zero port-forwarding, zero DNS).
 > - **3-Tier Private AI Ladder:** ~80% runs offline on your phone/laptop NPU, ~15% on your Home Node (30B–70B overnight over your private Soul Graph), and ~5% optional frontier burst over an independent OHTTP relay into an open-source reproducibly built Confidential GPU (Intel TDX / SEV-SNP + NVIDIA CC) verified client-side before sending a byte.
 > - **Heirloom Estate Protocol:** 3-of-5 blind social recovery with a 30-day abortable liveness gate, where your Inner Hearth (`INCINERATE`) dies cleanly with you while family photos & life admin (`BEQUEATH`) pass smoothly to loved ones.
 >
-> Try the live interactive prototype (`<LIVE_DEMO_URL>`) and tell us what still feels too complex for a non-technical parent or spouse.
+> Try the live interactive prototype (`https://vahren.rall.digital`) and tell us what still feels too complex for a non-technical parent or spouse.
 
 ---
 
@@ -74,11 +74,11 @@
 - `0:52–1:00`: Terminal split-screen running `cargo run --release` showing `0.26 ms` `X-Wing ML-KEM-1024 + X25519 + PSK` & `8/8 tests passed`.
 
 **Thread:**
-- **1/5:** In 2026, federal courts confirmed your AI chats have zero legal privilege (*U.S. v. Heppner*), and AI theorem provers are accelerating attacks on classical cryptography. What would the *purest possible* Digital Sanctuary look like — with plug-and-play simplicity? We open-sourced the full blueprint, playable prototype, and Rust PoC today: `<LIVE_DEMO_URL>` *(attach 60s video)*
+- **1/5:** In 2026, federal courts confirmed your AI chats have zero legal privilege (*U.S. v. Heppner*), and AI theorem provers are accelerating attacks on classical cryptography. What would the *purest possible* Digital Sanctuary look like — with plug-and-play simplicity? We open-sourced the full blueprint, playable prototype, and Rust PoC today: `https://vahren.rall.digital` *(attach 60s video)*
 - **2/5:** The core cryptographic shift is **Presence-Bound Ephemeral Existence (PBEE)**. Your Tier-0 thoughts are split via pure XOR across your Home Node and carried Token (`I = 0` at rest). Walk 2 meters away and locked SRAM zeroizes. Even an infinite AI math god stealing your server gets pure white noise.
 - **3/5:** Legal honesty matters more than privacy-policy theater. Vahren combines zero-yield subpoena non-possession, 1-tap 5th-Amendment Lockdown + Travel Decoy, and real attorney/clinician **Kovel Privileged Chambers** air-gapped from your personal AI so statutory privilege actually survives.
 - **4/5:** Governance is permanently unsellable: a **Swiss Art. 80 Stiftung** holds the open protocol & relays, while a **Wyoming Perpetual Purpose Trust** + **Class G Golden Share Council** block VC exits, acquisitions, and bankruptcy data sales. Paid tiers use **RFC 9576 Privacy Pass** blind signatures so your credit card can never be linked to your vault.
-- **5/5:** Don't trust a manifesto — play the zero-tracker UX demo (`<LIVE_DEMO_URL>`) or run `cargo test --release && cargo run --release` on `vahren-core` (`<REPO_URL>`). Real `FIPS 203 ML-KEM-1024` `X-Wing` Triple-Hybrid (`0.26 ms`), `FIPS 205 SLH-DSA` MTCs, and 3-of-5 Heirloom `INCINERATE` (`0.05 ms`). Tear it apart!
+- **5/5:** Don't trust a manifesto — play the zero-tracker UX demo (`https://vahren.rall.digital`) or run `cargo test --release && cargo run --release` on `vahren-core` (`https://github.com/ericrall/vahren`). Real `FIPS 203 ML-KEM-1024` `X-Wing` Triple-Hybrid (`0.26 ms`), `FIPS 205 SLH-DSA` MTCs, and 3-of-5 Heirloom `INCINERATE` (`0.05 ms`). Tear it apart!
 
 ---
 
@@ -91,8 +91,8 @@
 >
 > I'm sharing an open specification and working pure-Rust cryptographic reference crate (`Apache-2.0`) exploring **Presence-Bound Ephemeral Existence** (information-theoretic splitting across local devices), IND-CCA `X-Wing` Triple-Hybrid (`FIPS 203 ML-KEM-1024 + X25519 + PSK` with an `HQC-256` agility slot), `FIPS 205 SLH-DSA` Merkle Tree Certificates, and RFC 9474 Privacy Pass unlinkable billing.
 >
-> - Live interactive UX prototype (zero trackers): `<LIVE_DEMO_URL>`
-> - Repository + passing `cargo test --release` crate + 97-citation 2026 PQC/AI-cryptanalysis research: `<REPO_URL>`
+> - Live interactive UX prototype (zero trackers): `https://vahren.rall.digital`
+> - Repository + passing `cargo test --release` crate + 97-citation 2026 PQC/AI-cryptanalysis research: `https://github.com/ericrall/vahren`
 >
 > We're preparing Phase 0 steward-owned incorporation (Swiss *Stiftung* + open protocol R&D) and would welcome feedback on whether the cryptographic core and Lean 4 verification roadmap fit [Foundation]'s upcoming funding cycle.
 
@@ -103,4 +103,4 @@
 >
 > We have drafted a complete founding legal & technical blueprint for a steward-owned sovereign personal cloud/AI sanctuary anchored by a **Swiss Art. 80 *Stiftung*** (protocol, relays, transparency logs) paired with a **Wyoming Perpetual Purpose Trust** + Class G Golden Share Council holding 100% voting stock of the operating PBC (with 3x-capped non-voting redeemable financing and `11 U.S.C. § 541(d)` digital bailment covenants).
 >
-> The draft legal charter (`01`), post-*Heppner* *Kovel* privilege architecture (`02`), playable UX demo (`<LIVE_DEMO_URL>`), and working Rust cryptographic PoC (`<REPO_URL>`) are openly published for review. Would you be open to a 20-minute scoping call on formalizing the Phase 0 charter?
+> The draft legal charter (`01`), post-*Heppner* *Kovel* privilege architecture (`02`), playable UX demo (`https://vahren.rall.digital`), and working Rust cryptographic PoC (`https://github.com/ericrall/vahren`) are openly published for review. Would you be open to a 20-minute scoping call on formalizing the Phase 0 charter?

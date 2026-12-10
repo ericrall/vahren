@@ -5,7 +5,7 @@
 **Mission:** To construct the purest structurally verifiable organization, cryptographic system, and human-centered experience capable of earning an individual's *implicit, unhesitating trust* — a true digital asylum where a person may store their entire life, thoughts, memories, intimate circle, and private AI reflections with safety rivaling or surpassing attorney-client and doctor-patient sanctuary, delivered with plug-and-play simplicity and sustained by trust-preserving economics.
 
 ### Quickstart — Play the UX & Verify the Cryptography Yourself
-- **Playable Zero-Tracker UX Prototype:** Open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) directly in any browser (or start from the public landing page [site/index.html](./site/index.html)) to test the 60s Ritual of Keys, PBEE Walk-Away Zeroization (`I = 0`), Constitutional Lockdown + Travel Decoy, *Kovel* Chambers, Heirloom `INCINERATE`/`BEQUEATH`, and Privacy Pass blind billing.
+- **Live Site & Playable Zero-Tracker Prototype:** **[https://vahren.rall.digital](https://vahren.rall.digital)** *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) / [site/index.html](./site/index.html) locally)* — test the 60s Ritual of Keys, PBEE Walk-Away Zeroization (`I = 0`), Constitutional Lockdown + Travel Decoy, *Kovel* Chambers, Heirloom `INCINERATE`/`BEQUEATH`, and Privacy Pass blind billing.
 - **Executable Rust Cryptographic PoC (`vahren-core/`):**
   ```bash
   cd vahren-core && cargo test --release && cargo run --release
