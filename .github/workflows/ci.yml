@@ -24,6 +24,29 @@ jobs:
       - name: Run live cryptographic benchmark smoke check
         run: cargo run --release
 
+  rust-vault:
+    name: Rust vahren-vault (Encrypted Engine, PBEE, Heirloom & Zero-RSA)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vahren-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Run vahren-vault cryptographic & persistence integration tests
+        run: cargo test --release -p vahren-vault
+      - name: Run strict Clippy lint checks on vahren-vault
+        run: cargo clippy -p vahren-vault --all-targets -- -D warnings
+      - name: Verify zero RSA crates in vahren-vault dependency graph
+        run: |
+          if cargo tree -p vahren-vault | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
+            echo "ERROR: RSA crate detected in vahren-vault!"
+            exit 1
+          fi
+          echo "Verified: ZERO RSA crates in vahren-vault."
+
   blueprint-integrity:
     name: Blueprint Links & Mermaid Integrity
     runs-on: ubuntu-latest

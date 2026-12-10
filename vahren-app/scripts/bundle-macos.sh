@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+BUNDLE_DIR="$APP_ROOT/Vahren.app"
+
+echo "Building Vahren v0.1 release binary..."
+(cd "$APP_ROOT" && cargo build --release -p vahren-desktop)
+
+echo "Assembling $BUNDLE_DIR..."
+rm -rf "$BUNDLE_DIR"
+mkdir -p "$BUNDLE_DIR/Contents/MacOS" "$BUNDLE_DIR/Contents/Resources"
+
+cp "$APP_ROOT/target/release/vahren-desktop" "$BUNDLE_DIR/Contents/MacOS/Vahren"
+chmod +x "$BUNDLE_DIR/Contents/MacOS/Vahren"
+cp "$APP_ROOT/src-tauri/icons/icon.icns" "$BUNDLE_DIR/Contents/Resources/icon.icns"
+
+cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Vahren</string>
+  <key>CFBundleExecutable</key>
+  <string>Vahren</string>
+  <key>CFBundleIconFile</key>
+  <string>icon.icns</string>
+  <key>CFBundleIdentifier</key>
+  <string>digital.rall.vahren</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Vahren</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>1</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+PLIST
+
+codesign --force --deep --sign - "$BUNDLE_DIR"
+echo "Built & signed: $BUNDLE_DIR"
+echo "Launch with: open \"$BUNDLE_DIR\""

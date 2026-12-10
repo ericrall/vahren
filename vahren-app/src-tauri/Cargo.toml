@@ -1,0 +1,17 @@
+[package]
+name = "vahren-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Vahren v0.1 Native Desktop Sanctuary (Tauri v2 + Rust vahren-vault + vahren-core, zero Node/npm)."
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+vahren-vault = { path = "../crates/vahren-vault" }
+directories = "6.0.0"
+rfd = "0.18.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2.13.0", features = [] }

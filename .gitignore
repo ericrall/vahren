@@ -1,6 +1,15 @@
 # Rust build artifacts
 vahren-core/target/
+vahren-app/target/
+vahren-app/Vahren.app/
 **/*.rs.bk
+
+# Never commit local user vaults or recovery shards
+*.db
+*.db-wal
+*.db-shm
+*.vtoken
+*.vahren-shard
 
 # OS & editor junk
 .DS_Store

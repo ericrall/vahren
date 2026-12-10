@@ -1,0 +1,23 @@
+[package]
+name = "vahren-vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-plaintext encrypted local-first sanctuary engine for Vahren v0.1 (Argon2id, dual real/decoy plausible deniability, XChaCha20-Poly1305, Tier-0 PBEE two-location disk split, 3-of-5 GF(256) Shamir Heirloom recovery, and strict 127.0.0.1 local AI)."
+
+[dependencies]
+vahren-core = { path = "../../../vahren-core" }
+argon2 = { version = "0.5.3", features = ["zeroize"] }
+blake3 = "1.8.9"
+chacha20poly1305 = "0.10.1"
+hex = "0.4.3"
+rand = "0.8.5"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
+rusqlite = { version = "0.38.0", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+subtle = "2.6.1"
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+[dev-dependencies]
+tempfile = "3.15"
