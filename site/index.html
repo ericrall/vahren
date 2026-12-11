@@ -3,27 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vahren — A Digital Sanctuary You Never Have to Trust Blindly</title>
-  <meta name="description" content="Open architectural blueprint, zero-tracker UX prototype, zero-RSA Rust cryptographic PoC, and pre-audit macOS/Linux local alpha for a presence-bound digital sanctuary." />
+  <title>Vahren — A Truly Private Journal &amp; Family Folder</title>
+  <meta name="description" content="A private journal for your eyes only — with a separate Family Folder that unlocks for the people you love if anything ever happens to you. Free, offline, zero trackers." />
   <link rel="canonical" href="https://vahren.rall.digital/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
-  <meta property="og:title" content="Vahren — A Digital Sanctuary You Never Have to Trust Blindly" />
-  <meta property="og:description" content="Open sanctuary architecture, zero-tracker UX prototype, zero-RSA post-quantum Rust PoC, and local-first v0.2.0-alpha desktop sanctuary + CLI verifier." />
+  <meta property="og:title" content="Vahren — A Truly Private Journal &amp; Family Folder" />
+  <meta property="og:description" content="Write freely in a private journal that never leaves your computer, and keep essential family documents ready for loved ones. Free, open-source, zero trackers." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Vahren — A Digital Sanctuary You Never Have to Trust Blindly" />
-  <meta name="twitter:description" content="Calm, offline sanctuary for your private thoughts and family estate — open blueprint, local alpha, and zero-RSA Rust PoC." />
+  <meta name="twitter:title" content="Vahren — A Truly Private Journal &amp; Family Folder" />
+  <meta name="twitter:description" content="Private journal for your eyes only + separate Family Folder for loved ones. Offline, open-source, zero trackers." />
   <style>
     :root {
       --bg-base: #0a0b0d;
       --bg-surface: #121418;
       --bg-elevated: #181b21;
       --bg-hover: #20252f;
-      --border: rgba(255, 250, 240, 0.08);
-      --border-strong: rgba(255, 250, 240, 0.16);
+      --border: rgba(255, 250, 240, 0.09);
+      --border-strong: rgba(255, 250, 240, 0.17);
       --surface-rim: inset 0 1px 0 rgba(255, 255, 255, 0.045);
-      --text-primary: #f2efe9;
-      --text-secondary: #adb5c2;
+      --text-primary: #f4f1ea;
+      --text-secondary: #b5bcc8;
       --text-muted: #8b95a7;
       --emerald: #10b981;
       --gold: #d9ab54;
@@ -46,7 +46,7 @@
       color: var(--text-primary);
       font-family: var(--font-sans);
       font-size: 16px;
-      line-height: 1.6;
+      line-height: 1.62;
       -webkit-font-smoothing: antialiased;
     }
 
@@ -72,15 +72,8 @@
     }
     .skip-link:focus { left: 16px; }
 
-    .container {
-      width: 100%;
-      max-width: 1120px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-    @media (max-width: 640px) {
-      .container { padding: 0 20px; }
-    }
+    .container { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+    @media (max-width: 640px) { .container { padding: 0 20px; } }
 
     /* Topbar */
     .topbar {
@@ -98,13 +91,7 @@
       gap: 12px;
       min-height: 70px;
     }
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 11px;
-      min-height: 44px;
-      padding: 4px 2px;
-    }
+    .brand { display: inline-flex; align-items: center; gap: 11px; min-height: 44px; padding: 4px 2px; }
     .brand-mark {
       width: 34px;
       height: 34px;
@@ -116,19 +103,9 @@
       color: var(--gold);
       flex-shrink: 0;
     }
-    .brand-name {
-      font-family: var(--font-serif);
-      font-size: 20px;
-      font-weight: 600;
-    }
+    .brand-name { font-family: var(--font-serif); font-size: 20px; font-weight: 600; }
 
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 14px;
-      color: var(--text-secondary);
-    }
+    .nav-links { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
     .nav-link {
       display: inline-flex;
       align-items: center;
@@ -139,9 +116,8 @@
     }
     .nav-link:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }
     @media (max-width: 900px) { .hide-md { display: none; } }
-    @media (max-width: 560px) { .hide-sm { display: none; } }
 
-    /* Segmented Calm | Proof Mode Toggle */
+    /* Segmented Everyday | Technical Mode Toggle */
     .mode-switch {
       display: inline-flex;
       align-items: center;
@@ -164,33 +140,13 @@
       transition: all var(--transition);
     }
     .mode-btn:hover { color: var(--text-primary); }
-    .mode-btn[aria-pressed="true"] {
-      background: var(--bg-elevated);
-      color: var(--text-primary);
-      box-shadow: var(--surface-rim);
-    }
-    body[data-mode="proof"] .mode-btn[data-set="proof"] {
-      background: rgba(217, 171, 84, 0.18);
-      color: #fde68a;
-    }
+    .mode-btn[aria-pressed="true"] { background: var(--bg-elevated); color: var(--text-primary); box-shadow: var(--surface-rim); }
+    body[data-mode="proof"] .mode-btn[data-set="proof"] { background: rgba(217, 171, 84, 0.18); color: #fde68a; }
 
     /* Mobile Quick-Jump Strip */
-    .mobile-jump {
-      display: none;
-      border-bottom: 1px solid var(--border);
-      background: rgba(18, 20, 24, 0.8);
-    }
-    @media (max-width: 900px) {
-      .mobile-jump { display: block; }
-    }
-    .mobile-jump-inner {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      overflow-x: auto;
-      padding: 6px 20px;
-      scrollbar-width: none;
-    }
+    .mobile-jump { display: none; border-bottom: 1px solid var(--border); background: rgba(18, 20, 24, 0.8); }
+    @media (max-width: 900px) { .mobile-jump { display: block; } }
+    .mobile-jump-inner { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 6px 20px; scrollbar-width: none; }
     .mobile-jump-inner::-webkit-scrollbar { display: none; }
     .jump-chip {
       display: inline-flex;
@@ -224,21 +180,13 @@
     }
     .btn:hover { background: var(--bg-hover); border-color: rgba(255, 250, 240, 0.28); }
     .btn:active { transform: scale(0.985); }
-    .btn-gold {
-      background: linear-gradient(135deg, #e2b45a, #c79335);
-      color: #090c11;
-      border-color: #f0c975;
-    }
-    .btn-gold:hover {
-      background: linear-gradient(135deg, #ecc26d, #d4a142);
-      color: #090c11;
-      border-color: #f6d58b;
-    }
+    .btn-gold { background: linear-gradient(135deg, #e2b45a, #c79335); color: #090c11; border-color: #f0c975; }
+    .btn-gold:hover { background: linear-gradient(135deg, #ecc26d, #d4a142); color: #090c11; border-color: #f6d58b; }
     .btn-nav { min-height: 44px; padding: 0 14px; font-size: 13.5px; border-radius: 10px; white-space: nowrap; flex-shrink: 0; }
     @media (max-width: 480px) {
       .topbar-inner { gap: 8px; }
       .brand-name { font-size: 18px; }
-      .mode-btn { padding: 0 10px; font-size: 12px; }
+      .mode-btn { padding: 0 9px; font-size: 12px; }
       .btn-nav { padding: 0 11px; font-size: 12.5px; }
     }
 
@@ -250,13 +198,8 @@
     body[data-mode="proof"] .calm-only { display: none; }
 
     /* Hero */
-    .hero {
-      padding: 72px 0 60px;
-      text-align: center;
-    }
-    @media (max-width: 640px) {
-      .hero { padding: 48px 0 44px; text-align: left; }
-    }
+    .hero { padding: 72px 0 58px; text-align: center; }
+    @media (max-width: 640px) { .hero { padding: 48px 0 44px; text-align: left; } }
     .eyebrow {
       display: inline-flex;
       align-items: center;
@@ -265,7 +208,7 @@
       border-radius: 999px;
       font-family: var(--font-mono);
       font-size: 11.5px;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: #fde68a;
       background: rgba(217, 171, 84, 0.12);
@@ -274,29 +217,18 @@
     }
     .hero h1 {
       margin: 0 auto 18px;
-      max-width: 18ch;
+      max-width: 19ch;
       font-family: var(--font-serif);
-      font-size: clamp(2.25rem, 5.2vw, 4rem);
+      font-size: clamp(2.15rem, 5vw, 3.8rem);
       font-weight: 600;
       line-height: 1.1;
       letter-spacing: -0.02em;
     }
     @media (max-width: 640px) { .hero h1 { margin-left: 0; } }
-    .hero p {
-      margin: 0 auto 28px;
-      max-width: 60ch;
-      font-size: 17px;
-      color: var(--text-secondary);
-    }
+    .hero p { margin: 0 auto 28px; max-width: 60ch; font-size: 17px; color: var(--text-secondary); }
     @media (max-width: 640px) { .hero p { margin-left: 0; font-size: 16px; } }
 
-    .hero-cta {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
-      margin-bottom: 26px;
-    }
+    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-bottom: 24px; }
     @media (max-width: 640px) {
       .hero-cta { justify-content: flex-start; }
       .hero-cta .btn { width: 100%; }
@@ -305,15 +237,28 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px 16px;
-      font-family: var(--font-mono);
-      font-size: 12px;
+      gap: 8px 14px;
+      font-size: 13px;
       color: var(--text-muted);
     }
     @media (max-width: 640px) { .trust-strip { justify-content: flex-start; } }
+    .inline-link { color: #fde68a; text-decoration: underline; text-underline-offset: 3px; }
+
+    .status-note {
+      margin: 24px auto 0;
+      padding: 14px 18px;
+      border-radius: 14px;
+      border: 1px solid rgba(217, 171, 84, 0.34);
+      background: rgba(217, 171, 84, 0.06);
+      max-width: 760px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      text-align: left;
+    }
+    .status-note strong { color: #fde68a; }
 
     /* Sections */
-    section { padding: 60px 0; border-top: 1px solid var(--border); }
+    section { padding: 58px 0; border-top: 1px solid var(--border); }
     @media (max-width: 640px) { section { padding: 44px 0; } }
     .sec-eyebrow {
       font-family: var(--font-mono);
@@ -330,11 +275,7 @@
       font-weight: 600;
       letter-spacing: -0.015em;
     }
-    .sec-sub {
-      margin: 0 0 28px;
-      color: var(--text-secondary);
-      max-width: 62ch;
-    }
+    .sec-sub { margin: 0 0 28px; color: var(--text-secondary); max-width: 62ch; }
 
     /* Grids & Cards */
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
@@ -349,16 +290,10 @@
       box-shadow: var(--surface-rim);
     }
     @media (max-width: 640px) { .card { padding: 22px; } }
-    .card h3 {
-      margin: 12px 0 8px;
-      font-size: 17.5px;
-      font-weight: 600;
-    }
-    .card p {
-      margin: 0;
-      font-size: 14.5px;
-      color: var(--text-secondary);
-    }
+    .card h3 { margin: 12px 0 8px; font-size: 18px; font-weight: 600; }
+    .card p { margin: 0; font-size: 14.5px; color: var(--text-secondary); }
+    .card ul { margin: 12px 0 0; padding-left: 18px; color: var(--text-secondary); font-size: 14.5px; }
+    .card li { margin-bottom: 6px; }
     .proof-detail {
       margin-top: 12px;
       padding-top: 12px;
@@ -382,28 +317,36 @@
     .tag.gold { color: #fde68a; border-color: rgba(217, 171, 84, 0.4); background: rgba(217, 171, 84, 0.1); }
     .tag.emerald { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1); }
     .tag.blue { color: #93c5fd; border-color: rgba(79, 143, 247, 0.4); background: rgba(79, 143, 247, 0.1); }
-    .tag.rose { color: #fda4af; border-color: rgba(244, 63, 94, 0.4); background: rgba(244, 63, 94, 0.1); }
 
-    /* Benchmark Table (Desktop) -> Stacked Cards (Mobile < 720px) */
-    .bench-wrap {
+    .price-big { font-family: var(--font-serif); font-size: 32px; font-weight: 600; margin: 10px 0 4px; color: var(--text-primary); }
+    .price-sub { font-size: 13px; color: var(--text-muted); margin-bottom: 14px; }
+
+    /* Expandable Technical Proof Box */
+    .tech-details {
       background: #07080a;
       border: 1px solid var(--border-strong);
       border-radius: 18px;
-      padding: 24px;
-      box-shadow: var(--surface-rim);
+      padding: 20px 24px;
+      margin-top: 24px;
     }
-    @media (max-width: 720px) { .bench-wrap { padding: 16px; } }
+    .tech-details > summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 16px;
+      color: var(--text-primary);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+    }
+    .tech-details > summary::after { content: "Expand technical proof ▾"; font-size: 13px; color: var(--gold); }
+    .tech-details[open] > summary::after { content: "Hide technical proof ▴"; }
+    .tech-details[open] > summary { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
 
-    .bench-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 14px;
-    }
-    .bench-table th, .bench-table td {
-      text-align: left;
-      padding: 13px 14px;
-      border-bottom: 1px solid var(--border);
-    }
+    /* Benchmark Table (Desktop) -> Stacked Cards (Mobile < 720px) */
+    .bench-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .bench-table th, .bench-table td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--border); }
     .bench-table th {
       font-family: var(--font-mono);
       font-size: 11.5px;
@@ -411,31 +354,13 @@
       letter-spacing: 0.06em;
       color: var(--text-muted);
     }
-    .bench-table td.num {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-      font-weight: 600;
-      color: #6ee7b7;
-      white-space: nowrap;
-    }
+    .bench-table td.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; color: #6ee7b7; white-space: nowrap; }
     @media (max-width: 720px) {
       .bench-table thead { display: none; }
-      .bench-table, .bench-table tbody, .bench-table tr, .bench-table td {
-        display: block;
-        width: 100%;
-      }
-      .bench-table tr {
-        padding: 14px;
-        margin-bottom: 12px;
-        border: 1px solid var(--border);
-        border-radius: 14px;
-        background: var(--bg-surface);
-      }
+      .bench-table, .bench-table tbody, .bench-table tr, .bench-table td { display: block; width: 100%; }
+      .bench-table tr { padding: 14px; margin-bottom: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-surface); }
       .bench-table tr:last-child { margin-bottom: 0; }
-      .bench-table td {
-        border: none;
-        padding: 4px 0;
-      }
+      .bench-table td { border: none; padding: 4px 0; }
       .bench-table td::before {
         content: attr(data-label);
         display: block;
@@ -463,9 +388,7 @@
       font-size: 13px;
       color: #e2e8f0;
     }
-    .cmd-box code {
-      overflow-wrap: anywhere;
-    }
+    .cmd-box code { overflow-wrap: anywhere; }
     .copy-btn {
       display: inline-flex;
       align-items: center;
@@ -493,12 +416,7 @@
       justify-content: space-between;
       gap: 12px;
     }
-    .footer-links {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
+    .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .footer-link {
       display: inline-flex;
       align-items: center;
@@ -526,24 +444,24 @@
         <span class="brand-name">Vahren</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link hide-md" href="#layers">5 Shields</a>
-        <a class="nav-link hide-md" href="#wedge">v0.2.0 Alpha</a>
-        <a class="nav-link hide-md" href="#benchmarks">Rust Proof</a>
-        <a class="nav-link hide-md" href="#honesty">Limits</a>
+        <a class="nav-link hide-md" href="#how">How It Works</a>
+        <a class="nav-link hide-md" href="#pricing">Pricing</a>
+        <a class="nav-link hide-md" href="#download">Download</a>
+        <a class="nav-link hide-md" href="#security">Security</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
-          <button type="button" class="mode-btn" data-set="calm" aria-pressed="true" onclick="setMode('calm')">Calm</button>
-          <button type="button" class="mode-btn" data-set="proof" aria-pressed="false" onclick="setMode('proof')">Proof</button>
+          <button type="button" class="mode-btn" data-set="calm" aria-pressed="true" onclick="setMode('calm')">Everyday</button>
+          <button type="button" class="mode-btn" data-set="proof" aria-pressed="false" onclick="setMode('proof')">Technical</button>
         </div>
-        <a class="btn btn-gold btn-nav" href="./prototype/vahren-prototype.html">Try Prototype</a>
+        <a class="btn btn-gold btn-nav" href="#download">Get Vahren</a>
       </nav>
     </div>
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
-        <a class="jump-chip" href="#layers">5 Shields</a>
-        <a class="jump-chip" href="#wedge">v0.2.0 Alpha</a>
-        <a class="jump-chip" href="#benchmarks">Rust Proof</a>
-        <a class="jump-chip" href="#honesty">Honest Limits</a>
-        <a class="jump-chip" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
+        <a class="jump-chip" href="#how">How It Works</a>
+        <a class="jump-chip" href="#pricing">Pricing</a>
+        <a class="jump-chip" href="#download">Download</a>
+        <a class="jump-chip" href="#security">Security</a>
+        <a class="jump-chip" href="./prototype/vahren-prototype.html">Try Preview</a>
       </div>
     </nav>
   </header>
@@ -551,141 +469,197 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">v0.2.0-alpha · Local Desktop + CLI · Zero External Requests · Zero Trackers</span>
-        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Proptest Fuzzed · Zero-RSA Rust (NIST FIPS 203 / 205)</span>
+        <span class="calm-only">Private Journal &amp; Family Folder · Free for Mac · No Account Needed</span>
+        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Zero-RSA Rust (NIST FIPS 203 / 205) · Proptest Fuzzed</span>
       </div>
-      <h1>A digital sanctuary you never have to trust blindly.</h1>
+      <h1>
+        <span class="calm-only">A truly private journal — and a clear handoff for the people you love.</span>
+        <span class="proof-block">A digital sanctuary you never have to trust blindly.</span>
+      </h1>
       <p class="calm-only">
-        Consumer AI chats can be subpoenaed and cloud companies can be sold.
-        <strong>Vahren</strong> is an open-source architectural blueprint and local-first desktop alpha for your private journal and family estate — designed so your rawest thoughts stay strictly on your hardware and die with you, while essential records pass smoothly to loved ones.
+        Write your most honest thoughts in a quiet space that lives strictly on your own computer — never uploaded, never scanned for ads, never used to train AI. Keep essential life documents in a separate <strong>Family Folder</strong> that unlocks cleanly for loved ones if anything ever happens to you.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026) and late-2026 AI cryptanalysis pressures, terms-of-service privacy and RSA/P-256 roots fall short.
-        <strong>Vahren</strong> pairs a planned steward-owned Swiss <em>Stiftung</em> + Wyoming PPT legal blueprint with <strong>Presence-Bound Ephemeral Existence (PBEE)</strong>, zero-RSA post-quantum Rust cryptography, and a runnable local-first Tauri desktop alpha (<code>vahren-app</code>).
+        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy and RSA/P-256 roots fall short. <strong>Vahren</strong> pairs an open steward-ownership blueprint with zero-plaintext local SQLite, two-location PBEE splitting, zero-RSA post-quantum Rust cryptography (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>), and a native macOS desktop app.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="./prototype/vahren-prototype.html">
+        <a class="btn btn-gold" href="#download">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Download Vahren for Mac (Free)
+        </a>
+        <a class="btn" href="./prototype/vahren-prototype.html">
           <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          Try Interactive Prototype
-        </a>
-        <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">
-          <svg class="ic" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          Download v0.2.0-alpha + CLI
-        </a>
-        <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">
-          Read Open Blueprint &rarr;
+          Try Interactive Preview in Browser
         </a>
       </div>
       <div class="trust-strip">
-        <span>Zero third-party requests</span>
+        <span>100% offline on your Mac</span>
         <span>·</span>
-        <span>Zero cookies or analytics</span>
+        <span>No account or sign-up</span>
         <span>·</span>
-        <span>Apache-2.0 &amp; CC-BY-SA 4.0</span>
+        <span>Zero cookies or trackers</span>
         <span>·</span>
-        <span>Press <code>⌘I</code> or click Proof for crypto detail</span>
+        <span>Open-source (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
       </div>
-      <div class="card" style="margin-top:26px;padding:16px 20px;border-color:rgba(217,171,84,0.38);background:rgba(217,171,84,0.06);max-width:780px;">
-        <div style="font-size:13px;color:var(--text-secondary);">
-          <strong style="color:#fde68a;">Honest Project Status (v0.2.0 Pre-Audit Alpha · Pre-Incorporation):</strong>
-          <code>vahren-core</code>, the native desktop app (<code>Vahren.app</code>), and the standalone verifier (<code>vahren-cli</code>) compile and pass automated integration + <code>proptest</code> cryptographic invariant suites today, but have <strong>not yet undergone an independent external security audit</strong> (funding proposal ready for NLnet NGI0 Commons + Radically Open Security). The Swiss <em>Stiftung</em>, Wyoming PPT, cloud sync relays, Swiss HSM, and <em>Kovel</em> chambers described below are <strong>open architectural targets not yet incorporated or deployed</strong>. Do not rely on alpha software for life-critical secrets prior to Audit #1.
-        </div>
+
+      <div class="status-note calm-only">
+        <strong>Early Preview (v0.2):</strong> Vahren is open-source and runs privately on your Mac today, with an independent third-party security audit planned before v1.0. Please keep regular backups and avoid relying on early preview software for life-critical secrets until the public audit is complete.
+      </div>
+      <div class="status-note proof-block">
+        <strong>Honest Technical Status (v0.2.0-alpha · Pre-Audit · Pre-Incorporation):</strong>
+        <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, and <code>Vahren.app</code> compile and pass automated integration + <code>proptest</code> suites today (0 RSA crates, 0 <code>unsafe</code>), but have <strong>not yet completed Audit #1</strong> (<a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet €50k Proposal</a>). Swiss <em>Stiftung</em>, Wyoming PPT, Swiss HSM, and cloud sync relays are architectural targets not yet deployed.
       </div>
     </div>
 
-    <section id="layers">
+    <section id="how">
       <div class="container">
-        <div class="sec-eyebrow">Concentric Defense in Depth · Architectural Blueprint</div>
-        <h2 class="sec-title">Five planned shields — no single layer trusted alone.</h2>
+        <div class="sec-eyebrow">Simple On The Surface · Unbreakable Underneath</div>
+        <h2 class="sec-title">Two quiet spaces. One clear promise.</h2>
         <p class="sec-sub">
-          Neither Big Tech convenience, nor fragile DIY self-hosting, nor privacy-policy promises can protect a human life. Vahren's open blueprint aligns steward ownership, physical presence, honest law, mortality dignity, and non-coercive economics.
+          Everything you need for private reflection and family preparedness — without accounts, subscriptions, or technical jargon.
         </p>
 
         <div class="grid-3">
           <article class="card">
-            <span class="tag gold">Shield 1 · Planned Ownership</span>
-            <h3>Designed to Be Unsellable</h3>
-            <p>Target governance separates control from profit: a planned Swiss non-profit foundation and Perpetual Purpose Trust hold voting control permanently — blocking buyouts, ad pivots, and bankruptcy data sales once incorporated.</p>
-            <div class="proof-block proof-detail">Target Blueprint: Swiss Civil Code Art. 80 Stiftung + Wyoming § 4-10-410 PPT + Class G Golden Share Veto + custodial-trust / 11 U.S.C. § 541(d) terms (not yet incorporated).</div>
+            <span class="tag gold">Space 1 · Private Forever</span>
+            <h3>My Journal</h3>
+            <p>
+              A calm Warm Paper or Dark Mode notebook for your unfiltered thoughts, offline voice notes, and gentle guided reflection prompts. Locked strictly on your computer and permanently excluded from family handoff.
+            </p>
+            <div class="proof-block proof-detail">Keyed under isolated <code>InnerHearthRoot</code> (<code>INCINERATE</code>); 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>; optional two-location USB PBEE splitting &amp; loopback <code>127.0.0.1</code> local AI streaming.</div>
           </article>
 
           <article class="card">
-            <span class="tag blue">Shield 2 · Legal Honesty</span>
-            <h3>Real Privilege, Not Theater</h3>
-            <p>We never claim software or a privacy policy creates courtroom privilege. Today's alpha stores zero data on servers and includes a zero-tell Travel Decoy; future <em>Kovel</em> rooms are designed for counsel-directed legal workflows.</p>
-            <div class="proof-block proof-detail">Shipped in v0.2.0-alpha: forensically hardened zero-plaintext SQLite + 3-slot uniform headers (Real, Travel Decoy, 24-word Recovery Sheet) + macOS Touch ID hardware-purged on <code>⌘⇧L</code> Constitutional Lockdown. Planned (v1.0): counsel co-signed <em>Kovel</em> enclaves.</div>
+            <span class="tag emerald">Space 2 · Shared When Needed</span>
+            <h3>Family Folder &amp; Envelopes</h3>
+            <p>
+              Keep wills, home deeds, insurance PDFs, key contacts, and farewell letters in one organized folder. Print 5 <strong>Family Envelopes</strong> with paper codes: no single envelope opens anything alone, and any 3 unlock a clean printable <strong>Family Binder</strong>.
+            </p>
+            <div class="proof-block proof-detail">Keyed under isolated <code>EstateRoot</code> (<code>BEQUEATH</code>); 3-of-5 <code>GF(256)</code> Shamir split + Crockford Base32 paper codes + standalone zero-GUI <code>vahren-cli</code> verifier.</div>
           </article>
 
           <article class="card">
-            <span class="tag emerald">Shield 3 · Presence</span>
-            <h3>Facts Only Exist With You</h3>
-            <p>Split your private journal across your computer and a physical USB drive or Home Box. Unplug the drive and your local database holds uniform random noise until your physical token returns.</p>
-            <div class="proof-block proof-detail">Shipped in v0.1 alpha: two-location XOR PBEE split (<code>S_node</code> in SQLite, <code>S_token</code> on USB/folder; <code>I(M;S)=0</code> with TRNG pads, OS CSPRNG in software PoC) + <code>vahren-core</code> <code>X-Wing</code> (<code>X25519+ML-KEM-1024+PSK</code>).</div>
-          </article>
-
-          <article class="card">
-            <span class="tag gold">Shield 4 · Life &amp; Death</span>
-            <h3>Dignity Across Mortality</h3>
-            <p>Your rawest private journal dies cleanly with you, while essential family documents pass smoothly to loved ones via 3-of-5 recovery shards — testable today with a live recovery fire drill.</p>
-            <div class="proof-block proof-detail">Shipped in v0.2.0-alpha: real 3-of-5 <code>GF(256)</code> Shamir personalized guardian packets (<code>.vahren-shard</code> + printable instructions) + standalone zero-GUI <code>vahren-cli</code> verifier proving <code>INCINERATE</code> vs. <code>BEQUEATH</code> isolation. Planned (v0.2a): Swiss HSM 30-day abortable liveness gate.</div>
-          </article>
-
-          <article class="card">
-            <span class="tag blue">Shield 5 · Economics</span>
-            <h3>Anonymous, Non-Coercive Billing</h3>
-            <p>Core local sovereignty, lockdown, Travel Decoy, Heirloom shards, and open export remain $0 forever. Planned paid tiers for Swiss sync and metered private cloud AI sever billing identity from vault use.</p>
-            <div class="proof-block proof-detail">PoC in <code>vahren-core</code>: Zero-RSA Split PQ-KVAC inspired by IETF RFC 9576 (<code>ML-KEM-1024</code> + <code>SLH-DSA</code> epoch Merkle root + <code>BLAKE3</code> KVAC + <code>SHA3-256</code> nullifier). Planned for v0.2b+.</div>
-          </article>
-
-          <article class="card">
-            <span class="tag rose">Shield 6 · Verification</span>
-            <h3>Verify Every Line Yourself</h3>
-            <p>Open-source Rust code with automated CI tests today; planned reproducible builds, monthly human-signed transparency reports, and independent external security audits funded before production launch.</p>
-            <div class="proof-block proof-detail">Shipped today: zero-<code>unsafe</code>, zero-RSA Rust workspace + <code>proptest</code> invariant fuzzing + read-only <code>vahren-cli inspect</code> auditor + GitHub Actions CI + <code>FIPS 205 SLH-DSA</code> Merkle proof PoC. Planned: Audit #1 (NLnet / ROS / Least Authority).</div>
+            <span class="tag blue">Built For Peace of Mind</span>
+            <h3>Yours Forever — Zero Lock-In</h3>
+            <p>
+              Unlock in 1 second with Touch ID, print a 1-page <strong>Backup Key</strong> so you never get locked out, export a readable copy in one click anytime, and rest easy knowing Vahren is designed never to be sold or mined for ads.
+            </p>
+            <div class="proof-block proof-detail">Uniform 3-slot Argon2id/XChaCha20 headers (Real, Travel Decoy, 24-word Recovery), <code>⌘⇧L</code> Touch ID Keychain purge, <code>VACUUM INTO</code> snapshots, and planned Swiss <em>Stiftung</em> + Wyoming PPT steward lock.</div>
           </article>
         </div>
       </div>
     </section>
 
-    <section id="wedge">
+    <section id="pricing">
       <div class="container">
-        <div class="sec-eyebrow">Disciplined Sequencing · No "Everything App" Trap</div>
-        <h2 class="sec-title">Shipped Today: <code>v0.2.0-alpha</code> ("The Daily Sanctuary Habit").</h2>
+        <div class="sec-eyebrow">Honest, Non-Coercive Economics</div>
+        <h2 class="sec-title">Free forever on your computer. Optional sync later.</h2>
         <p class="sec-sub">
-          The shields above map a multi-year sanctuary. To deliver real daily value to User #1 with zero network effects, <strong><code>v0.2.0-alpha</code> ships one calm single-player desktop sanctuary + a zero-GUI standalone CLI verifier</strong> first.
+          Core privacy should never be behind a paywall. When multi-device sync launches after our public security audit, you only pay if you want effortless convenience across your devices.
         </p>
 
         <div class="grid-2">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">Shipped Today · v0.2.0-alpha (Desktop + CLI)</span>
-            <h3>Inner Hearth + Heirloom Vault + <code>vahren-cli</code></h3>
-            <p>
-              A real, zero-account macOS/Linux Tauri desktop app (<code>vahren-app/</code>) delivering: (1) <strong>Markdown preview, `#tags`, backdating, `⌘K` search, and in-RAM encrypted voice memos</strong>; (2) <strong>streaming <code>127.0.0.1</code> local AI</strong> (3 lenses + Sunday Weekly Thread) with optional USB PBEE splitting; (3) <strong>native macOS Touch ID</strong> hardware-purged on <code>⌘⇧L</code> Lockdown + zero-tell Travel Decoy; (4) <strong>24-word printable Recovery Sheet</strong> + atomic <code>VACUUM INTO</code> backups; (5) <strong>personalized 3-of-5 guardian packets</strong> &amp; encrypted PDF/photo attachments; and (6) <strong><code>vahren-cli</code></strong> for zero-GUI heir recovery and passphrase-free forensic inspection 30 years from now.
-            </p>
+            <span class="tag gold">Available Today (Early Preview)</span>
+            <div class="price-big">$0 forever</div>
+            <div class="price-sub">Vahren Free — Local Sanctuary</div>
+            <ul>
+              <li>Unlimited private journal entries &amp; offline voice notes</li>
+              <li>Family Folder with encrypted PDFs, deeds &amp; photos</li>
+              <li>Warm Paper &amp; Dark Mode + Touch ID unlock</li>
+              <li>Built-in Guided Reflection prompts (+ optional local AI)</li>
+              <li>1-page printable Backup Key &amp; 5 printable Family Envelopes</li>
+              <li>1-click Markdown export &amp; offline encrypted backups</li>
+            </ul>
           </div>
+
           <div class="card">
-            <span class="tag emerald">Disciplined Post-Audit Milestones · v0.2a &rarr; v1.0</span>
-            <h3>Audit First, Cloud Second</h3>
-            <p>
-              <strong>Now (Days 1–60)</strong>: First-100 Design Partners validation + €50k NLnet NGI0 Commons grant &amp; Radically Open Security Audit #1 (<a href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">proposal</a> · <a href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">audit scope</a> · <a href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">reproducible builds</a>).<br/>
-              <strong><code>v0.2a</code></strong>: iOS Companion + 25 GB Swiss/Icelandic E2EE Sync + Swiss HSM Shard 5 ($6/mo) after Audit #1 &amp; <em>Stiftung</em> incorporation (protocol already proven offline in <code>vahren-sync</code>).<br/>
-              <strong><code>v0.2b</code></strong>: Metered OHTTP Confidential Frontier AI ($19/mo) + Split PQ-KVAC.<br/>
-              <strong><code>v0.3 &rarr; v1.0</code></strong>: Asynchronous Household Estate Vaults, $69 Presence Key + Vahren Home OS, then bar-backed <em>Kovel</em> pilots &amp; OpenTitan Cube.
-            </p>
+            <span class="tag emerald">Planned After Public Audit #1</span>
+            <div class="price-big">$6 / month</div>
+            <div class="price-sub">Vahren Plus ($59/year) — Sync &amp; Automatic Backup</div>
+            <ul>
+              <li><strong>Encrypted Sync Across Devices:</strong> Write on your iPhone in bed, organize on your Mac at home (even Vahren can't read it)</li>
+              <li><strong>Automatic Encrypted Backup:</strong> Stay protected even if your laptop is stolen or breaks</li>
+              <li><strong>Automatic 30-Day Family Check-In:</strong> If loved ones ever request your Family Folder, Vahren checks in with you for 30 days first before helping unlock <em>only</em> your Family Folder</li>
+              <li>Standard Card / Apple Pay checkout (plus optional anonymous voucher payment)</li>
+            </ul>
+            <div class="proof-block proof-detail">Protocol already prototyped offline in <code>vahren-sync</code>: 4 KiB hash-chained frames, fork-preserving merge, Decoy sync ban, and <code>FIPS 205 SLH-DSA</code> authenticated Swiss HSM gate.</div>
           </div>
         </div>
       </div>
     </section>
 
-    <section id="benchmarks">
+    <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">Executable Cryptographic Proof</div>
-        <h2 class="sec-title">Don't read claims — run <code>vahren-core</code> yourself.</h2>
+        <div class="sec-eyebrow">Early Preview · v0.2.0-alpha</div>
+        <h2 class="sec-title">Try Vahren on your Mac today.</h2>
         <p class="sec-sub">
-          Zero <code>unsafe</code> code, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, automated <code>proptest</code> cryptographic fuzzing, and standalone <code>vahren-cli</code> forensic verification using pure-Rust NIST <code>FIPS 203</code>, <code>FIPS 205</code>, and <code>RFC 9576</code> Split PQ-KVAC (Apple Silicon release build):
+          Free, open-source, zero account required. Direct notarized <code>.dmg</code> installer, Windows, and iPhone companion app are next on our roadmap.
         </p>
 
-        <div class="bench-wrap">
+        <div class="grid-2">
+          <div class="card" style="border-color:rgba(217,171,84,0.4);">
+            <span class="tag gold">Mac App (Apple Silicon)</span>
+            <h3>Vahren for macOS</h3>
+            <p style="margin-bottom:14px;">
+              Download the Early Preview Mac app, unzip it, and drag <strong>Vahren.app</strong> to Applications. Because this preview isn't Apple-notarized yet, macOS may ask you to approve it once in <em>System Settings &rarr; Privacy &amp; Security</em>.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">
+                Download v0.2.0-alpha for Mac &rarr;
+              </a>
+              <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser First</a>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="tag blue">Auditors, Linux &amp; Open Verification</span>
+            <h3>Verify Source &amp; Standalone CLI</h3>
+            <p style="margin-bottom:14px;">
+              Inspect every line of zero-RSA Rust code, download deterministic Linux (<code>x86_64</code> / <code>aarch64</code>) or macOS <code>vahren-cli</code> binaries with SHA-256 checksums, or review our Audit #1 brief.
+            </p>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit #1 Scope</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener">Reproducible Builds</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet Proposal</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="container">
+        <div class="sec-eyebrow">Honest Boundaries · Zero Hype</div>
+        <h2 class="sec-title">Clear promises — and honest limits.</h2>
+        <p class="sec-sub">
+          Real trust starts by telling you plainly what software can protect, and where simple human habits still matter.
+        </p>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>1. Print Your 1-Page Backup Key</h3>
+            <p>Because Vahren never knows or stores your password on a server, we cannot email you a password reset link. Printing your 1-page Backup Key during setup ensures you never get locked out.</p>
+          </div>
+          <div class="card">
+            <h3>2. Keep a Copy of Your Backup File</h3>
+            <p>Everything stays on your computer by default. Use <em>Settings &rarr; Back Up Everything</em> occasionally (or future Vahren Plus backup) so your Family Folder stays safe even if your laptop is lost or damaged.</p>
+          </div>
+          <div class="card">
+            <h3>3. Keep Your Computer Itself Healthy</h3>
+            <p>Vahren locks your data tightly while closed, and auto-locks when you step away. Like any private app, it relies on your computer not already having spyware installed while unlocked.</p>
+          </div>
+          <div class="card">
+            <h3>4. Choose 5 People or Safe Places You Trust</h3>
+            <p>No 1 or 2 Family Envelopes can open anything alone, and even all 5 can never open your personal journal — but any 3 envelopes together will unlock your Family Folder.</p>
+          </div>
+        </div>
+
+        <details class="tech-details" id="techProofDetails">
+          <summary>Under the Hood: Zero-RSA Post-Quantum Rust Benchmarks &amp; Automated Tests</summary>
+          <p style="margin:0 0 18px;color:var(--text-secondary);font-size:14.5px;">
+            Zero <code>unsafe</code> in vault/CLI/sync, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, automated <code>proptest</code> fuzzing, and standalone <code>vahren-cli</code> verification (Apple Silicon release build):
+          </p>
           <table class="bench-table">
             <thead>
               <tr>
@@ -703,26 +677,26 @@
                 <td data-label="Key Guarantee">Survives simultaneous ECC &amp; lattice break; pluggable <code>HQC-256</code> slot</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Heirloom 3-of-5 Recovery</strong></td>
-                <td data-label="Verified Primitive"><code>GF(256)</code> Shamir + HSM Gate + <code>INCINERATE</code></td>
+                <td data-label="Vahren Layer"><strong>Family Envelopes (3-of-5)</strong></td>
+                <td data-label="Verified Primitive"><code>GF(256)</code> Shamir + Paper Codes + <code>INCINERATE</code></td>
                 <td data-label="Latency" class="num">0.04 ms</td>
-                <td data-label="Key Guarantee">2/5 shards leak 0 bits; Estate Root cannot derive private journals</td>
+                <td data-label="Key Guarantee">2/5 envelopes leak 0 bits; Estate Root cannot derive My Journal</td>
               </tr>
               <tr>
                 <td data-label="Vahren Layer"><strong>Tier-0 PBEE + Tier-1 AEAD</strong></td>
-                <td data-label="Verified Primitive">1 MiB XOR Split + <code>ZeroizeOnDrop</code> + <code>XChaCha20</code></td>
+                <td data-label="Verified Primitive">XOR Split + <code>ZeroizeOnDrop</code> + <code>XChaCha20</code></td>
                 <td data-label="Latency" class="num">124.96 ms</td>
-                <td data-label="Key Guarantee"><code>I(M; S_node) = 0</code>; fresh-pad MAC catches bitflips; <code>SLH-DSA</code> receipt</td>
+                <td data-label="Key Guarantee">Two-location split + fresh-pad MAC catches bitflips; <code>SLH-DSA</code> receipt</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Hash-Only Root &amp; MTC Log</strong></td>
-                <td data-label="Verified Primitive"><code>FIPS 205 SLH-DSA-SHAKE-256f</code> + Merkle Proof</td>
+                <td data-label="Vahren Layer"><strong>Hash-Only Root &amp; HSM Gate</strong></td>
+                <td data-label="Verified Primitive"><code>FIPS 205 SLH-DSA-SHAKE-256f</code> + Merkle Log</td>
                 <td data-label="Latency" class="num">241.58 ms</td>
-                <td data-label="Key Guarantee">Zero elliptic curves or lattices; 4-step proof across 16 enclave images</td>
+                <td data-label="Key Guarantee">Zero elliptic curves or lattices; authenticates 30-day HSM abort/heartbeat</td>
               </tr>
               <tr>
                 <td data-label="Vahren Layer"><strong>Zero-RSA Unlinkable Billing</strong></td>
-                <td data-label="Verified Primitive"><code>RFC 9576</code> Split PQ-KVAC (<code>ML-KEM-1024</code> + <code>SLH-DSA</code> + <code>BLAKE3</code>)</td>
+                <td data-label="Verified Primitive"><code>RFC 9576</code> Split PQ-KVAC (<code>ML-KEM-1024</code> + <code>BLAKE3</code>)</td>
                 <td data-label="Latency" class="num">249.69 ms</td>
                 <td data-label="Key Guarantee">Zero RSA anywhere; lexicographic epoch mix; <code>SHA3-256</code> nullifier</td>
               </tr>
@@ -736,46 +710,17 @@
               <button type="button" class="copy-btn" id="copyCmdBtn" onclick="copyCargoCmd()">Copy</button>
             </div>
           </div>
-        </div>
-      </div>
-    </section>
-
-    <section id="honesty">
-      <div class="container">
-        <div class="sec-eyebrow">Axiom 3 · Radical Honesty</div>
-        <h2 class="sec-title">What even Vahren cannot magically solve.</h2>
-        <p class="sec-sub">
-          Real trust starts by stating hard physical boundaries plainly instead of promising invincibility.
-        </p>
-
-        <div class="grid-2">
-          <div class="card">
-            <h3>1. Spyware on an Unlocked Phone</h3>
-            <p>Once words appear on your screen, malware already inside an unlocked operating system can observe pixels. Mitigated via hardened OS support, short presence windows, and future dedicated reading hardware.</p>
-          </div>
-          <div class="card">
-            <h3>2. Physical Violence While Co-Present</h3>
-            <p>No software can stop armed coercion inside your home while your devices are unlocked. Mitigated via a zero-tell Travel Decoy sanctuary and uniform random disk noise.</p>
-          </div>
-          <div class="card">
-            <h3>3. Three Guardians Colluding Together</h3>
-            <p>Threshold recovery prevents permanent family lockouts at the boundary of three colluding shards. Mitigated by hiding guardians from each other and a 30-day abortable Swiss check-in.</p>
-          </div>
-          <div class="card">
-            <h3>4. Cloud Chip Foundries (Optional Boost Only)</h3>
-            <p>Optional cloud AI boosts still rely on CPU/GPU chip makers. Mitigated by keeping ~95% of life data strictly offline on your own device and Home Box.</p>
-          </div>
-        </div>
+        </details>
       </div>
     </section>
   </main>
 
   <footer class="container">
-    <div><strong>Vahren</strong> — Open Digital Sanctuary Specification &amp; Reference Cryptography (Dec 2026)</div>
+    <div><strong>Vahren</strong> — Private Journal &amp; Family Folder · Built to never be sold, mined for ads, or used to train AI.</div>
     <div class="footer-links">
       <a class="footer-link" href="https://vahren.rall.digital/">vahren.rall.digital</a>
-      <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">github.com/ericrall/vahren</a>
-      <span style="padding:0 6px;">Zero cookies · Zero analytics · Apache-2.0 &amp; CC-BY-SA 4.0</span>
+      <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
+      <span style="padding:0 6px;">Zero cookies · Zero trackers · Apache-2.0</span>
     </div>
   </footer>
 
@@ -785,6 +730,8 @@
       document.querySelectorAll('.mode-btn').forEach((btn) => {
         btn.setAttribute('aria-pressed', String(btn.dataset.set === mode));
       });
+      const tech = document.getElementById('techProofDetails');
+      if (tech) tech.open = (mode === 'proof');
     }
 
     document.addEventListener('keydown', (e) => {
@@ -798,26 +745,11 @@
     function copyCargoCmd() {
       const cmd = document.getElementById('cargoCmd').textContent;
       const btn = document.getElementById('copyCmdBtn');
-      const showCopied = () => {
-        btn.textContent = 'Copied ✓';
-        setTimeout(() => { btn.textContent = 'Copy'; }, 2000);
-      };
-      const fallbackCopy = () => {
-        const ta = document.createElement('textarea');
-        ta.value = cmd;
-        ta.setAttribute('readonly', '');
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        try { document.execCommand('copy'); } catch (_) {}
-        document.body.removeChild(ta);
-        showCopied();
-      };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(cmd).then(showCopied).catch(fallbackCopy);
-      } else {
-        fallbackCopy();
+        navigator.clipboard.writeText(cmd).then(() => {
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+        }).catch(() => {});
       }
     }
   </script>

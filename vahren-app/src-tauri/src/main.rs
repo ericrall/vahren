@@ -17,7 +17,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
-use vahren_vault::heirloom::{ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport};
+use vahren_vault::heirloom::{
+    ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport, ShardInput,
+    ShardVerificationReport, verify_paper_envelope_code, verify_shard_file,
+};
 use vahren_vault::import::ImportSummary;
 use vahren_vault::local_ai::{LocalAiStatus, ReflectionLens, WeeklyThreadSummary};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
@@ -29,6 +32,33 @@ use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
 struct AppState {
     vault: Arc<Mutex<SanctuaryVault>>,
     ai_cancel: Arc<AtomicBool>,
+}
+
+#[derive(Debug, Serialize)]
+struct VerifiedEnvelopeSlot {
+    kind: String,
+    index: u8,
+    label: String,
+    value: String,
+    checksum_short: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct EnvelopeInputArg {
+    kind: String,
+    value: String,
+}
+
+impl EnvelopeInputArg {
+    fn into_shard_input(self) -> Result<ShardInput, String> {
+        match self.kind.as_str() {
+            "file" => Ok(ShardInput::FilePath {
+                path: PathBuf::from(self.value),
+            }),
+            "paper_code" => Ok(ShardInput::PaperCode { code: self.value }),
+            other => Err(format!("Unknown envelope input kind: {other}")),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -337,6 +367,17 @@ async fn change_passphrase(
     // Purge stale Touch ID Keychain entry after rotating passphrase
     purge_touchid_keychain(&account);
     Ok(())
+}
+
+#[tauri::command]
+async fn generate_recovery_kit_inline(
+    state: State<'_, AppState>,
+) -> Result<GeneratedRecoveryKit, String> {
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.generate_recovery_kit(None)
 }
 
 #[tauri::command]
@@ -829,6 +870,88 @@ async fn export_heirloom_shards_dialog(
 }
 
 #[tauri::command]
+async fn pick_single_shard_file(
+    app: AppHandle,
+) -> Result<Option<VerifiedEnvelopeSlot>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Choose One Family Envelope File (.vahren-shard)")
+            .add_filter("Vahren Family Envelope", &["vahren-shard"])
+            .pick_file()
+    })
+    .await?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let report: ShardVerificationReport = verify_shard_file(&path)?;
+    Ok(Some(VerifiedEnvelopeSlot {
+        kind: "file".into(),
+        index: report.index,
+        label: report.label,
+        value: report.path,
+        checksum_short: report.checksum_blake3[..12.min(report.checksum_blake3.len())].to_string(),
+    }))
+}
+
+#[tauri::command]
+async fn validate_paper_envelope_code(code: String) -> Result<VerifiedEnvelopeSlot, String> {
+    let (index, label, checksum_short) = verify_paper_envelope_code(&code)?;
+    Ok(VerifiedEnvelopeSlot {
+        kind: "paper_code".into(),
+        index,
+        label,
+        value: code.trim().to_string(),
+        checksum_short,
+    })
+}
+
+#[tauri::command]
+async fn verify_heir_recovery_inputs(
+    state: State<'_, AppState>,
+    inputs: Vec<EnvelopeInputArg>,
+) -> Result<HeirRecoveryReport, String> {
+    let parsed: Vec<ShardInput> = inputs
+        .into_iter()
+        .map(EnvelopeInputArg::into_shard_input)
+        .collect::<Result<_, _>>()?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.verify_heir_recovery_inputs(&parsed)
+}
+
+#[tauri::command]
+async fn export_heir_recovery_pack_inputs_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    inputs: Vec<EnvelopeInputArg>,
+) -> Result<Option<HeirPackExportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Choose Folder to Save Family Folder Binder")
+            .pick_folder()
+    })
+    .await?;
+
+    let Some(dest_dir) = picked else {
+        return Ok(None);
+    };
+
+    let parsed: Vec<ShardInput> = inputs
+        .into_iter()
+        .map(EnvelopeInputArg::into_shard_input)
+        .collect::<Result<_, _>>()?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let summary = guard.export_heir_recovery_pack_inputs(&parsed, dest_dir)?;
+    Ok(Some(summary))
+}
+
+#[tauri::command]
 async fn verify_heir_recovery_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1059,6 +1182,7 @@ fn main() {
             unlock_sanctuary,
             lock_sanctuary,
             change_passphrase,
+            generate_recovery_kit_inline,
             generate_recovery_kit_dialog,
             recover_with_mnemonic,
             backup_encrypted_vault_dialog,
@@ -1087,6 +1211,10 @@ fn main() {
             reflect_on_entry,
             generate_weekly_thread,
             export_heirloom_shards_dialog,
+            pick_single_shard_file,
+            validate_paper_envelope_code,
+            verify_heir_recovery_inputs,
+            export_heir_recovery_pack_inputs_dialog,
             verify_heir_recovery_dialog,
             export_heir_recovery_pack_dialog,
             export_sanctuary_dialog,

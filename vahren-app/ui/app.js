@@ -3,7 +3,7 @@
 // Real Tauri v2 IPC bridge (CSP enforces connect-src 'none'; zero outbound network).
 const invoke = (cmd, args = {}) => {
   if (!window.__TAURI__ || !window.__TAURI__.core || !window.__TAURI__.core.invoke) {
-    return Promise.reject(new Error("Vahren desktop IPC runtime unavailable."));
+    return Promise.reject(new Error("Vahren desktop runtime unavailable."));
   }
   return window.__TAURI__.core.invoke(cmd, args);
 };
@@ -15,13 +15,30 @@ const listenEvent = (name, handler) => {
   return Promise.resolve(() => {});
 };
 
+function detectInitialTheme() {
+  try {
+    const saved = window.localStorage.getItem("vahren_theme");
+    if (saved === "paper" || saved === "dark") return saved;
+  } catch {}
+  if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+    return "paper";
+  }
+  return "paper"; // Warm Linen Paper default for calm everyday clarity
+}
+
 const state = {
   status: null,
   touchId: { supported: false, enrolled: false, enabled: false, detail: "" },
-  uiMode: "calm", // "calm" | "proof"
+  theme: detectInitialTheme(), // "paper" | "dark"
+  uiMode: "calm", // "calm" | "proof" (Proof Mode toggled in Settings -> Advanced Protection or ⌘I)
   editorMode: "write", // "write" | "preview"
-  activeTab: "inner-hearth",
+  activeTab: "inner-hearth", // "inner-hearth" | "family-estate" | "settings" | decoy tabs
+  familySubTab: "notes", // "notes" | "envelopes"
   listSubView: "active", // "active" | "trash"
+  onboardingStep: null, // null | 2 | 3
+  onboardingPassphrase: null, // held transiently ONLY between Step 1 -> Step 2 for 1-click Touch ID
+  onboardingKit: null,
+  inlineRecoveryKit: null,
   records: [],
   trashedRecords: [],
   detachedPbee: [],
@@ -41,15 +58,15 @@ const state = {
   aiLens: "quiet_mirror",
   streamingText: "",
   isStreamingAi: false,
-  weeklyThread: null,
   guardianNames: [
-    "Personal Backup Drive",
     "Home Fireproof Safe",
-    "Trusted Guardian A",
-    "Trusted Guardian B",
-    "Offsite Safe",
+    "Partner / Spouse",
+    "Sibling or Close Friend",
+    "Trusted Parent or Advisor",
+    "Offsite Backup / Bank Box",
   ],
   exportedShards: [],
+  envelopeSlots: [null, null, null], // 3-slot collector for Family Envelope recovery
   pulse: null,
   recordingVoice: false,
   activeAudioUrl: null,
@@ -68,19 +85,44 @@ let mediaRecorder = null;
 let recordedChunks = [];
 let activeMicStream = null;
 
+// Everyday 3-space navigation (Power-user tools live cleanly inside Settings -> Advanced Protection)
 const REAL_TABS = [
-  { id: "inner-hearth", calm: "Inner Hearth", proof: "Inner Hearth", calmTag: "Private", proofTag: "INCINERATE", tagClass: "gold" },
-  { id: "family-estate", calm: "Family & Life", proof: "Family & Life", calmTag: "Family", proofTag: "BEQUEATH", tagClass: "emerald" },
-  { id: "home-box", calm: "USB Safety Key", proof: "Home Box (PBEE)", calmTag: "", proofTag: "Tier-0", tagClass: "" },
-  { id: "heirloom", calm: "Family Handoff", proof: "Heirloom Plan", calmTag: "", proofTag: "3-of-5", tagClass: "" },
-  { id: "local-ai", calm: "Private Reflection", proof: "Local AI", calmTag: "", proofTag: "127.0.0.1", tagClass: "" },
-  { id: "security", calm: "Security & Backup", proof: "Vault & Decoy", calmTag: "", proofTag: "Argon2id", tagClass: "" },
+  { id: "inner-hearth", calm: "My Journal", proof: "Inner Hearth", calmTag: "Private", proofTag: "INCINERATE", tagClass: "gold" },
+  { id: "family-estate", calm: "Family Folder", proof: "Family & Life", calmTag: "Family", proofTag: "BEQUEATH", tagClass: "emerald" },
+  { id: "settings", calm: "Settings", proof: "Settings & Proof", calmTag: "", proofTag: "Vault", tagClass: "" },
 ];
 
 const DECOY_TABS = [
   { id: "decoy-notes", label: "Notes" },
   { id: "decoy-packing", label: "Packing" },
   { id: "decoy-recipes", label: "Recipes" },
+];
+
+const JOURNAL_STARTERS = [
+  {
+    id: "unwind",
+    title: "Unwind Your Day",
+    sub: "What felt heavy today, and what gave you a moment of relief?",
+    entryTitle: "Evening Check-In",
+    body: "What felt heavy today:\n\nWhat gave me a breath of relief:\n\nOne thing I can set down tonight:\n",
+    tags: "#daily #unwind",
+  },
+  {
+    id: "decision",
+    title: "Untangle a Decision",
+    sub: "Work through a tough choice privately with zero pressure.",
+    entryTitle: "Thinking Through a Decision",
+    body: "The choice sitting on my mind:\n\nWhat I'm hoping for:\n\nWhat I'm worried about:\n\nOne small step I could test this week:\n",
+    tags: "#decision #clarity",
+  },
+  {
+    id: "grateful",
+    title: "Something Worth Keeping",
+    sub: "Capture a quiet memory, conversation, or small bright spot.",
+    entryTitle: "Worth Remembering",
+    body: "A small moment from today I don't want to forget:\n\n",
+    tags: "#memory",
+  },
 ];
 
 function esc(str) {
@@ -92,10 +134,28 @@ function esc(str) {
     .replace(/'/g, "&#39;");
 }
 
+function chamberDisplayName(ch) {
+  if (ch === "inner-hearth") return state.uiMode === "proof" ? "Inner Hearth" : "My Journal";
+  if (ch === "family-estate") return state.uiMode === "proof" ? "Family & Life" : "Family Folder";
+  const decoy = DECOY_TABS.find((t) => t.id === ch);
+  return decoy ? decoy.label : ch;
+}
+
+function timeGreeting() {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good morning.";
+  if (hr < 17) return "Good afternoon.";
+  return "Welcome back.";
+}
+
 function fmtDate(epochSecs) {
   if (!epochSecs) return "Just now";
   const d = new Date(epochSecs * 1000);
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function fmtShortDay() {
+  return new Date().toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function epochToDateInput(epochSecs) {
@@ -127,7 +187,16 @@ function parseTagsInput(str) {
     .filter(Boolean);
 }
 
-// Clean XSS-safe lightweight Markdown renderer for calm Write | Preview mode
+function setTheme(theme) {
+  state.theme = theme === "dark" ? "dark" : "paper";
+  try {
+    window.localStorage.setItem("vahren_theme", state.theme);
+  } catch {}
+  syncBodyAura();
+  render();
+}
+
+// Clean XSS-safe lightweight Markdown renderer for Write | Preview mode
 function renderSafeMarkdown(md) {
   const lines = String(md || "").split("\n");
   let html = "";
@@ -187,9 +256,9 @@ function measureStrength(pw) {
   if (pw.length >= 18) score += 20;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 15;
   if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 20;
-  if (score < 40) return { pct: Math.max(15, score), label: "Weak — use a longer memorable phrase", color: "#f43f5e" };
-  if (score < 75) return { pct: score, label: "Good — adding another word makes it stronger", color: "#d9ab54" };
-  return { pct: 100, label: "Strong passphrase", color: "#10b981" };
+  if (score < 40) return { pct: Math.max(15, score), label: "A bit short — try 3 or 4 everyday words together", color: "var(--rose)" };
+  if (score < 75) return { pct: score, label: "Good — adding one more word makes it even stronger", color: "var(--gold)" };
+  return { pct: 100, label: "Strong, memorable password", color: "var(--emerald)" };
 }
 
 function showToast(message, kind = "info", action = null) {
@@ -227,6 +296,7 @@ function revokeAudioBlob() {
 }
 
 function syncBodyAura() {
+  document.body.setAttribute("data-theme", state.theme);
   const s = state.status;
   if (!s || !s.unlocked) {
     document.body.setAttribute("data-aura", "local");
@@ -258,6 +328,11 @@ function isJournalTab(tabId) {
   );
 }
 
+function isEditingNotesView() {
+  if (state.activeTab === "family-estate" && state.familySubTab === "envelopes") return false;
+  return isJournalTab(state.activeTab);
+}
+
 function updateSaveIndicator(text, cls = "") {
   state.saveStatusText = text;
   const el = document.getElementById("saveStatus");
@@ -277,11 +352,11 @@ function updateWordCountOnly() {
 
 function scheduleAutoSave() {
   state.dirty = true;
-  updateSaveIndicator("Unsaved changes…", "dirty");
+  updateSaveIndicator("Saving…", "dirty");
   updateWordCountOnly();
   if (autoSaveTimer) clearTimeout(autoSaveTimer);
   autoSaveTimer = setTimeout(() => {
-    if (state.dirty && state.status && state.status.unlocked && isJournalTab(state.activeTab)) {
+    if (state.dirty && state.status && state.status.unlocked && isEditingNotesView()) {
       if (state.draftTitle.trim() || state.draftBody.trim()) {
         flushSaveSilent();
       }
@@ -294,7 +369,7 @@ async function flushSaveSilent() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = null;
   }
-  if (!state.dirty || !state.status || !state.status.unlocked || !isJournalTab(state.activeTab)) {
+  if (!state.dirty || !state.status || !state.status.unlocked || !isEditingNotesView()) {
     return true;
   }
   if (!state.draftTitle.trim() && !state.draftBody.trim()) {
@@ -306,7 +381,7 @@ async function flushSaveSilent() {
     state.dirty = false;
     return true;
   }
-  updateSaveIndicator("Encrypting to disk…", "dirty");
+  updateSaveIndicator("Saving privately…", "dirty");
   try {
     const saved = await invoke("save_entry", {
       chamber: state.activeTab,
@@ -324,14 +399,14 @@ async function flushSaveSilent() {
     state.trashedRecords = res.trashed_records || [];
     state.detachedPbee = res.detached_pbee_records || [];
     updateListScrollOnly();
-    updateSaveIndicator("Encrypted on disk", "saved");
+    updateSaveIndicator("Saved privately", "saved");
     if (state.uiMode === "proof") {
       await refreshDiskProof();
       renderProofBoxOnly();
     }
     return true;
   } catch (err) {
-    updateSaveIndicator("Auto-save failed", "dirty");
+    updateSaveIndicator("Could not save", "dirty");
     showToast(String(err), "error");
     return false;
   }
@@ -347,6 +422,8 @@ async function refreshStatusAndView() {
 
   if (state.status.unlocked) {
     if (state.status.mode === "decoy") {
+      state.onboardingStep = null;
+      state.onboardingPassphrase = null;
       if (!DECOY_TABS.some((t) => t.id === state.activeTab)) {
         state.activeTab = "decoy-notes";
       }
@@ -360,7 +437,7 @@ async function refreshStatusAndView() {
       invoke("probe_local_ai")
         .then((res) => {
           state.aiStatus = res;
-          if (state.activeTab === "local-ai") render();
+          if (state.activeTab === "settings") render();
         })
         .catch(() => {});
     }
@@ -403,7 +480,7 @@ function loadRecordIntoEditor(rec) {
   state.draftDateStr = epochToDateInput(rec.created_at);
   state.draftUsePbee = Boolean(rec.pbee_sealed);
   state.dirty = false;
-  state.saveStatusText = "Encrypted on disk";
+  state.saveStatusText = "Saved privately";
 }
 
 function startNewDraft() {
@@ -465,12 +542,18 @@ function render() {
   syncBodyAura();
   const root = document.getElementById("app");
   if (!state.status) {
-    root.innerHTML = `<div class="boot-state">Opening local sanctuary…</div>`;
+    root.innerHTML = `<div class="boot-state">Opening Vahren…</div>`;
     return;
   }
   if (!state.status.unlocked) {
     root.innerHTML = renderAuthScreen();
     bindAuthEvents();
+    renderModal();
+    return;
+  }
+  if (state.status.mode === "real" && state.onboardingStep) {
+    root.innerHTML = renderOnboardingWizardStep();
+    bindOnboardingWizardEvents();
     renderModal();
     return;
   }
@@ -485,6 +568,15 @@ function render() {
   renderModal();
 }
 
+function renderThemeSwitchHtml() {
+  return `
+    <div class="mode-switch" role="group" aria-label="Appearance">
+      <button type="button" class="mode-btn" data-theme-val="paper" aria-pressed="${state.theme === "paper"}">Paper</button>
+      <button type="button" class="mode-btn" data-theme-val="dark" aria-pressed="${state.theme === "dark"}">Dark</button>
+    </div>
+  `;
+}
+
 function renderAuthScreen() {
   const s = state.status;
   const errHtml = state.authError
@@ -494,7 +586,14 @@ function renderAuthScreen() {
   if (!s.initialized) {
     return `
       <div class="auth-shell">
+        <div style="position:fixed;top:16px;right:20px;">${renderThemeSwitchHtml()}</div>
         <div class="auth-card">
+          <div class="wizard-steps" aria-label="Setup step 1 of 3">
+            <div class="wizard-step-pill active"></div>
+            <div class="wizard-step-pill"></div>
+            <div class="wizard-step-pill"></div>
+          </div>
+
           <div class="crest-row">
             <div class="crest-badge" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
@@ -503,67 +602,51 @@ function renderAuthScreen() {
             </div>
             <div>
               <h1 class="crest-title">Vahren</h1>
-              <p class="crest-sub">v0.2.0 Local-First Encrypted Sanctuary</p>
+              <p class="crest-sub">Private Journal &amp; Family Folder</p>
             </div>
           </div>
 
-          <div class="alpha-banner">
-            <strong>Pre-Audit Local Alpha:</strong> Real encryption runs locally on disk today, but this build has not yet completed an external security audit. Do not rely on alpha software for life-critical secrets prior to Audit #1.
-          </div>
-
-          <h2 class="auth-heading">Create your sanctuary.</h2>
+          <h2 class="auth-heading">Welcome to Vahren.</h2>
           <p class="auth-copy">
-            Everything stays encrypted on your own hardware. Zero accounts, zero cloud servers, zero trackers.
+            Your writing stays locked right on this computer. No account, no cloud, and no one reading over your shoulder.
           </p>
 
           <form id="createForm">
             <div class="field">
-              <label for="realPw">Sanctuary Passphrase</label>
+              <label for="realPw">Create a password</label>
               <div class="pw-wrap">
-                <input id="realPw" class="input" type="password" autocomplete="new-password" placeholder="Choose a strong memorable phrase (6+ characters)" required />
+                <input id="realPw" class="input" type="password" autocomplete="new-password" placeholder='Try 3 or 4 words, like "blue garden coffee Tuesday"' required />
                 <button type="button" class="pw-toggle" data-toggle-pw="realPw">Show</button>
               </div>
               <div class="strength-meter" id="strengthMeter" aria-live="polite">
                 <div class="strength-track"><div class="strength-fill" id="strengthFill" style="width:0%;"></div></div>
-                <span id="strengthLabel">Use 3–4 unrelated words for best security</span>
+                <span id="strengthLabel">Choose something easy for you to remember</span>
               </div>
             </div>
             <div class="field">
-              <label for="realPwConfirm">Confirm Passphrase</label>
+              <label for="realPwConfirm">Type it once more</label>
               <div class="pw-wrap">
-                <input id="realPwConfirm" class="input" type="password" autocomplete="new-password" placeholder="Repeat passphrase" required />
+                <input id="realPwConfirm" class="input" type="password" autocomplete="new-password" placeholder="Repeat your password" required />
                 <button type="button" class="pw-toggle" data-toggle-pw="realPwConfirm">Show</button>
               </div>
             </div>
 
-            <details class="decoy-details">
-              <summary>+ Optional: Add Travel Decoy Passphrase (Border Protection)</summary>
-              <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-muted);">
-                Entering this separate passphrase opens an ordinary Personal Notes / Packing / Recipes notebook with zero indication that a deeper sanctuary exists.
-              </p>
-              <div class="field" style="margin-bottom:0;">
-                <label for="decoyPw">Travel Decoy Passphrase (Optional)</label>
-                <div class="pw-wrap">
-                  <input id="decoyPw" class="input" type="password" autocomplete="new-password" placeholder="Leave blank to fill Slot 1 with random noise" />
-                  <button type="button" class="pw-toggle" data-toggle-pw="decoyPw">Show</button>
-                </div>
-              </div>
-            </details>
+            <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+              Because only you hold the key, we'll create a 1-page printable Backup Key on the next step in case you ever forget your password.
+            </p>
 
             ${errHtml}
 
             <button type="submit" class="btn btn-gold btn-full" ${state.busy ? "disabled" : ""}>
-              ${state.busy ? "Deriving Argon2id Keys…" : "Create Encrypted Sanctuary"}
+              ${state.busy ? "Securing your journal…" : "Continue"}
             </button>
           </form>
 
-          <div class="auth-footer-actions">
-            <button type="button" class="btn btn-sm" id="btnOpenVault">Open Existing Vault File…</button>
+          <div class="auth-quiet-links">
+            <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
-
-          <div class="vault-meta-line">
-            Vault location: ${esc(s.db_path)}<br/>
-            Cipher: ${esc(s.kdf_summary)}
+          <div class="auth-footnote">
+            Early Preview (v0.2) · Local encryption active · Independent external security audit planned before v1.0
           </div>
         </div>
       </div>
@@ -571,11 +654,12 @@ function renderAuthScreen() {
   }
 
   const touchIdBtnHtml = state.touchId && state.touchId.enabled
-    ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:12px;">Unlock with Touch ID</button>`
+    ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:14px;">Unlock with Touch ID</button>`
     : "";
 
   return `
     <div class="auth-shell">
+      <div style="position:fixed;top:16px;right:20px;">${renderThemeSwitchHtml()}</div>
       <div class="auth-card">
         <div class="crest-row">
           <div class="crest-badge" aria-hidden="true">
@@ -585,57 +669,266 @@ function renderAuthScreen() {
           </div>
           <div>
             <h1 class="crest-title">Vahren</h1>
-            <p class="crest-sub">Offline Encrypted Sanctuary</p>
+            <p class="crest-sub">Private &amp; Offline</p>
           </div>
         </div>
 
-        <h2 class="auth-heading">Enter your passphrase.</h2>
+        <h2 class="auth-heading">${esc(timeGreeting())}</h2>
         <p class="auth-copy">
-          Keys live strictly in memory while unlocked and are scrubbed immediately when locked.
+          Your private journal is locked.
         </p>
 
         ${touchIdBtnHtml}
 
         <form id="unlockForm">
           <div class="field">
-            <label for="unlockPw">Passphrase</label>
+            <label for="unlockPw">Password</label>
             <div class="pw-wrap">
-              <input id="unlockPw" class="input" type="password" autocomplete="current-password" placeholder="Enter passphrase" autofocus required />
+              <input id="unlockPw" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" autofocus required />
               <button type="button" class="pw-toggle" data-toggle-pw="unlockPw">Show</button>
             </div>
           </div>
           ${errHtml}
           <button type="submit" class="btn btn-primary btn-full" ${state.busy ? "disabled" : ""}>
-            ${state.busy ? "Unlocking with Argon2id…" : "Unlock"}
+            ${state.busy ? "Unlocking…" : "Unlock"}
           </button>
         </form>
 
-        <div class="auth-footer-actions">
-          <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault…</button>
-          <button type="button" class="btn btn-sm" id="btnNewVault">New Vault…</button>
-          <button type="button" class="btn btn-sm" id="btnMnemonicRecover">24-Word Recovery…</button>
-          <button type="button" class="btn btn-sm" id="btnHeirRecoveryLocked">Recover with 3 Shards…</button>
-        </div>
-
-        <div class="vault-meta-line">
-          Vault: ${esc(s.db_path)}
+        <div class="auth-quiet-links">
+          <button type="button" class="text-link-btn" id="btnMnemonicRecover">Forgot password? Use Backup Key</button>
+          <button type="button" class="text-link-btn" id="btnHeirRecoveryLocked">Family member opening a Family Folder?</button>
+          <details style="margin-top:6px;text-align:center;">
+            <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);list-style:none;">More options ▾</summary>
+            <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="btnOpenVault">Open Another Vault…</button>
+              <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
+            </div>
+          </details>
         </div>
       </div>
     </div>
   `;
 }
 
+function renderBackupWordsGridHtml(words) {
+  return `
+    <div class="backup-words-grid">
+      ${words
+        .map(
+          (w, i) => `
+        <div class="backup-word-cell">
+          <span>${i + 1}</span>
+          <strong>${esc(w)}</strong>
+        </div>
+      `
+        )
+        .join("")}
+    </div>
+  `;
+}
+
+function renderOnboardingWizardStep() {
+  if (state.onboardingStep === 2) {
+    const tid = state.touchId || {};
+    const kit = state.onboardingKit;
+    const touchIdCard = tid.enrolled
+      ? `<div class="card" style="margin-bottom:14px;">
+           <h3 style="margin:0 0 6px;">Unlock in 1 second with Touch ID</h3>
+           <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
+             Use your fingerprint instead of typing your password every time you open Vahren.
+           </p>
+           ${
+             tid.enabled
+               ? `<span class="nav-tag emerald">✓ Touch ID Enabled</span>`
+               : `<button type="button" class="btn btn-primary" id="btnWizEnableTouchId">Turn On Touch ID</button>`
+           }
+         </div>`
+      : "";
+
+    const backupKeyBlock = kit
+      ? `<div class="print-backup-sheet">
+           <h3 style="margin:0 0 4px;">Vahren — Your Personal Backup Key</h3>
+           <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);">
+             Keep this printed page in a safe place. These 24 words unlock your journal if you ever forget your password.
+           </p>
+           ${renderBackupWordsGridHtml(kit.words)}
+           <div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;">
+             <button type="button" class="btn btn-gold" id="btnWizPrintKit">Print Backup Key</button>
+             <button type="button" class="btn" id="btnWizSaveKitFile">Save Printable Copy…</button>
+           </div>
+         </div>`
+      : `<div style="display:flex;flex-wrap:wrap;gap:10px;">
+           <button type="button" class="btn btn-gold" id="btnWizGenKit">Create My 1-Page Backup Key</button>
+         </div>`;
+
+    return `
+      <div class="auth-shell">
+        <div class="auth-card" style="max-width:600px;">
+          <div class="wizard-steps" aria-label="Setup step 2 of 3">
+            <div class="wizard-step-pill done"></div>
+            <div class="wizard-step-pill active"></div>
+            <div class="wizard-step-pill"></div>
+          </div>
+
+          <h2 class="auth-heading">Never get locked out.</h2>
+          <p class="auth-copy">
+            Two quick steps so your journal stays effortless every day and safe even if you forget your password.
+          </p>
+
+          ${touchIdCard}
+
+          <div class="card" style="margin-bottom:16px;border-color:rgba(180,120,24,0.35);">
+            <h3 style="margin:0 0 6px;">Save Your 1-Page Backup Key</h3>
+            <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
+              Since Vahren never stores your password on any server, printing this 1-page key lets you reset a forgotten password anytime.
+            </p>
+            ${backupKeyBlock}
+          </div>
+
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <button type="button" class="text-link-btn" id="btnWizSkipTo3">I'll do this later</button>
+            <button type="button" class="btn btn-primary" id="btnWizNext3">Continue →</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Step 3: Warm First-Entry Invitation
+  return `
+    <div class="auth-shell">
+      <div class="auth-card" style="max-width:620px;">
+        <div class="wizard-steps" aria-label="Setup step 3 of 3">
+          <div class="wizard-step-pill done"></div>
+          <div class="wizard-step-pill done"></div>
+          <div class="wizard-step-pill active"></div>
+        </div>
+
+        <h2 class="auth-heading">What's on your mind today?</h2>
+        <p class="auth-copy">
+          Pick a gentle starting point, or open straight to a blank page. Everything you write stays strictly on your computer.
+        </p>
+
+        <div class="starter-grid">
+          ${JOURNAL_STARTERS.map(
+            (st) => `
+            <button type="button" class="starter-card" data-wiz-starter="${st.id}">
+              <strong>${esc(st.title)}</strong>
+              <span>${esc(st.sub)}</span>
+            </button>
+          `
+          ).join("")}
+          <button type="button" class="starter-card" id="btnWizStartFamily">
+            <strong>Start My Family Folder</strong>
+            <span>Save one essential contact, account, or letter for loved ones.</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn btn-gold btn-full" id="btnWizBlankPage">
+          Start with a Blank Page
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function bindOnboardingWizardEvents() {
+  document.getElementById("btnWizEnableTouchId")?.addEventListener("click", async () => {
+    if (!state.onboardingPassphrase) return;
+    try {
+      state.touchId = await invoke("touchid_enable", { passphrase: state.onboardingPassphrase });
+      showToast("Touch ID turned on.", "success");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("btnWizGenKit")?.addEventListener("click", async () => {
+    try {
+      state.onboardingKit = await invoke("generate_recovery_kit_inline");
+      state.status = await invoke("vault_status");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("btnWizPrintKit")?.addEventListener("click", () => {
+    window.print();
+  });
+
+  document.getElementById("btnWizSaveKitFile")?.addEventListener("click", async () => {
+    try {
+      const kit = await invoke("generate_recovery_kit_dialog");
+      if (kit) {
+        state.onboardingKit = kit;
+        state.status = await invoke("vault_status");
+        showToast("Backup Key saved. Print it and store it in a safe place.", "success");
+        render();
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  const advanceToStep3 = () => {
+    state.onboardingPassphrase = null; // Scrub transient password immediately!
+    state.onboardingKit = null;
+    state.onboardingStep = 3;
+    render();
+  };
+  document.getElementById("btnWizSkipTo3")?.addEventListener("click", advanceToStep3);
+  document.getElementById("btnWizNext3")?.addEventListener("click", advanceToStep3);
+
+  document.querySelectorAll("[data-wiz-starter]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-wiz-starter");
+      const starter = JOURNAL_STARTERS.find((s) => s.id === id);
+      state.onboardingStep = null;
+      state.activeTab = "inner-hearth";
+      await loadActiveChamber();
+      if (starter) {
+        startNewDraft();
+        state.draftTitle = starter.entryTitle;
+        state.draftBody = starter.body;
+        state.draftTags = starter.tags;
+        state.dirty = true;
+      }
+      render();
+      document.getElementById("entryBody")?.focus();
+    });
+  });
+
+  document.getElementById("btnWizStartFamily")?.addEventListener("click", async () => {
+    state.onboardingStep = null;
+    state.activeTab = "family-estate";
+    state.familySubTab = "notes";
+    await loadActiveChamber();
+    render();
+  });
+
+  document.getElementById("btnWizBlankPage")?.addEventListener("click", async () => {
+    state.onboardingStep = null;
+    state.activeTab = "inner-hearth";
+    await loadActiveChamber();
+    startNewDraft();
+    render();
+    document.getElementById("entryTitle")?.focus();
+  });
+}
+
 function renderRealWorkspace() {
   const s = state.status;
   const isProof = state.uiMode === "proof";
   let auraClass = "local";
-  let auraLabel = isProof ? "Offline · Tier-1 XChaCha20" : "Offline & Private";
+  let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Private & Offline";
   if (s.paired_token_dir && s.token_dir_connected) {
     auraClass = "pbee";
-    auraLabel = isProof ? "Home Box Connected · Tier-0 PBEE" : "USB Safety Key Connected";
+    auraLabel = isProof ? "Home Box Connected · Tier-0 PBEE" : "USB Key Connected";
   } else if (s.paired_token_dir && !s.token_dir_connected) {
     auraClass = "detached";
-    auraLabel = isProof ? "Token Disconnected · Tier-0 Sealed" : "USB Safety Key Unplugged";
+    auraLabel = isProof ? "Token Disconnected · Tier-0 Sealed" : "USB Key Unplugged";
   }
 
   const navHtml = REAL_TABS.map((t) => {
@@ -649,6 +942,10 @@ function renderRealWorkspace() {
     </button>`;
   }).join("");
 
+  const proofIndicator = isProof
+    ? `<button type="button" class="btn btn-sm" id="btnExitProof" style="border-color:var(--gold);color:var(--badge-gold-text);">Proof Mode On · Exit</button>`
+    : "";
+
   return `
     <div class="workspace-shell">
       <aside class="sidebar">
@@ -660,22 +957,20 @@ function renderRealWorkspace() {
           </div>
           <div>
             <h1>Vahren</h1>
-            <p>v0.2.0 Local Alpha</p>
+            <p>Private Sanctuary</p>
           </div>
         </div>
 
-        <button type="button" class="btn btn-sm" id="btnOpenCmdPalette" style="justify-content:space-between;margin-bottom:6px;">
-          <span>Quick Jump &amp; Search…</span>
+        <button type="button" class="btn btn-sm" id="btnOpenCmdPalette" style="justify-content:space-between;margin-bottom:8px;">
+          <span>Search notes…</span>
           <span class="nav-tag">⌘K</span>
         </button>
 
-        <div class="nav-group-label">Sanctuary</div>
+        <div class="nav-group-label">Spaces</div>
         ${navHtml}
 
         <div class="sidebar-footer">
-          <button type="button" class="btn btn-sm" id="btnExportMd">Export Markdown (.md)</button>
-          <button type="button" class="btn btn-sm" id="btnExportJson">Export JSON (.json)</button>
-          <button type="button" class="btn btn-danger btn-sm" id="btnLockSidebar">Lockdown (⌘⇧L)</button>
+          <button type="button" class="btn btn-sm" id="btnLockSidebar">Lock Journal</button>
         </div>
       </aside>
 
@@ -686,11 +981,8 @@ function renderRealWorkspace() {
             <span>${esc(auraLabel)}</span>
           </div>
           <div class="bar-right">
-            <div class="mode-switch" role="group" aria-label="View mode">
-              <button type="button" class="mode-btn" data-mode-val="calm" aria-pressed="${state.uiMode === "calm"}">Calm</button>
-              <button type="button" class="mode-btn" data-mode-val="proof" aria-pressed="${state.uiMode === "proof"}">Proof</button>
-            </div>
-            <button type="button" class="btn btn-danger btn-sm" id="btnLockTop">Lock</button>
+            ${proofIndicator}
+            ${renderThemeSwitchHtml()}
           </div>
         </header>
 
@@ -728,7 +1020,7 @@ function renderDecoyWorkspace() {
         <header class="aura-bar">
           <div style="font-weight:600;color:var(--text-secondary);font-size:13.5px;">Local Notebook</div>
           <div class="bar-right">
-            <button type="button" class="btn btn-sm" id="btnLockTop">Lock</button>
+            ${renderThemeSwitchHtml()}
           </div>
         </header>
         ${renderJournalSplit()}
@@ -738,11 +1030,20 @@ function renderDecoyWorkspace() {
 }
 
 function renderRealMainPanel() {
-  if (isJournalTab(state.activeTab)) return renderJournalSplit();
-  if (state.activeTab === "home-box") return renderHomeBoxPanel();
-  if (state.activeTab === "heirloom") return renderHeirloomPanel();
-  if (state.activeTab === "local-ai") return renderLocalAiPanel();
-  return renderSecurityPanel();
+  if (state.activeTab === "inner-hearth") return renderJournalSplit();
+  if (state.activeTab === "family-estate") {
+    return `
+      <div class="family-subbar">
+        <div class="family-subtabs" role="tablist">
+          <button type="button" class="family-subtab ${state.familySubTab === "notes" ? "active" : ""}" data-family-sub="notes">Notes &amp; Documents</button>
+          <button type="button" class="family-subtab ${state.familySubTab === "envelopes" ? "active" : ""}" data-family-sub="envelopes">Family Envelopes (Handoff)</button>
+        </div>
+        <span style="font-size:12.5px;color:var(--text-muted);">Only this folder is shared with loved ones</span>
+      </div>
+      ${state.familySubTab === "envelopes" ? renderFamilyEnvelopesPanel() : renderJournalSplit()}
+    `;
+  }
+  return renderSettingsPanel();
 }
 
 function buildEntryListInnerHtml() {
@@ -762,7 +1063,7 @@ function buildEntryListInnerHtml() {
     .map((r) => {
       const active = r.id === state.selectedId ? "active" : "";
       const pbeeBadge = r.pbee_sealed
-        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : "USB Sealed"}</span>`
+        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : "USB Key"}</span>`
         : "";
       const tagsHtml = (r.tags || [])
         .slice(0, 2)
@@ -771,7 +1072,7 @@ function buildEntryListInnerHtml() {
       return `
         <button type="button" class="entry-card ${active}" data-entry-id="${esc(r.id)}">
           <div class="entry-card-title">${esc(r.title)}</div>
-          <div class="entry-card-preview">${esc(r.body || "Empty entry")}</div>
+          <div class="entry-card-preview">${esc(r.body || "Empty note")}</div>
           <div class="entry-card-meta">
             <span>${esc(fmtDate(r.created_at))}</span>
             ${pbeeBadge}
@@ -788,9 +1089,9 @@ function buildEntryListInnerHtml() {
           .map(
             (stub) => `
           <div class="detached-card">
-            <strong>${isProof ? "Tier-0 Sealed · Token Disconnected" : "Locked on USB Safety Key"}</strong>
+            <strong>${isProof ? "Tier-0 Sealed · Token Disconnected" : "Locked on USB Key"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
-              Reconnect your paired USB folder to read this entry (${stub.ciphertext_bytes} B).
+              Plug in your paired USB drive to view this entry.
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </div>
@@ -805,7 +1106,7 @@ function buildEntryListInnerHtml() {
       `<div class="empty-state">${
         state.listSubView === "trash"
           ? "Trash is empty."
-          : "No entries yet. Write freely on the right."
+          : "Your first note is waiting on the right."
       }</div>`)
   );
 }
@@ -846,15 +1147,15 @@ function renderJournalSplit() {
   const inTrash = state.listSubView === "trash";
 
   const heading = isHearth
-    ? "Inner Hearth"
+    ? isProof ? "Inner Hearth" : "My Journal"
     : isFamily
-      ? "Family & Life"
+      ? isProof ? "Family & Life" : "Family Folder"
       : DECOY_TABS.find((t) => t.id === state.activeTab)?.label || "Notes";
 
   const eyebrow = isHearth
-    ? `<div class="eyebrow">${isProof ? "INNER HEARTH · INCINERATE ROOT (NEVER SPLIT)" : "INNER HEARTH · PRIVATE TO YOU FOREVER"}</div>`
+    ? `<div class="eyebrow">${isProof ? "INNER HEARTH · INCINERATE ROOT (NEVER SPLIT)" : "FOR YOUR EYES ONLY"}</div>`
     : isFamily
-      ? `<div class="eyebrow emerald">${isProof ? "FAMILY & LIFE · BEQUEATH ROOT (3-OF-5 SHAMIR)" : "FAMILY & LIFE · PASSES CLEANLY TO LOVED ONES"}</div>`
+      ? `<div class="eyebrow emerald">${isProof ? "FAMILY & LIFE · BEQUEATH ROOT (3-OF-5 SHAMIR)" : "SHARED WITH FAMILY WHEN NEEDED"}</div>`
       : "";
 
   const pool = inTrash ? state.trashedRecords : state.records;
@@ -862,29 +1163,50 @@ function renderJournalSplit() {
   const words = state.draftBody.trim() ? state.draftBody.trim().split(/\s+/).length : 0;
   const mins = Math.max(1, Math.round(words / 200));
 
-  const starterTemplatesHtml =
+  const journalStartersHtml =
+    !isDecoy && isHearth && !inTrash && state.records.length === 0 && !state.selectedId && !state.draftBody.trim()
+      ? `
+        <div style="margin-bottom:14px;">
+          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">
+            Not sure where to begin? Pick a gentle prompt or start typing below:
+          </div>
+          <div class="starter-grid">
+            ${JOURNAL_STARTERS.map(
+              (st) => `
+              <button type="button" class="starter-card" data-journal-starter="${st.id}">
+                <strong>${esc(st.title)}</strong>
+                <span>${esc(st.sub)}</span>
+              </button>
+            `
+            ).join("")}
+          </div>
+        </div>
+      `
+      : "";
+
+  const familyStarterHtml =
     !isDecoy && isFamily && !inTrash && state.records.length === 0 && !state.selectedId
       ? `
         <div style="margin-bottom:14px;">
           <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">
-            Start quickly with a guided family card (or write your own below):
+            Start your Family Folder with one helpful card (you can add more anytime):
           </div>
           <div class="template-grid">
             <button type="button" class="template-btn" data-template="financial-map">
-              <strong>Household Financial Map</strong>
-              <span>Banks, mortgage, CPA &amp; auto-pays</span>
+              <strong>Household Finances</strong>
+              <span>Banks, mortgage, bills &amp; advisor</span>
             </button>
             <button type="button" class="template-btn" data-template="will-legal">
               <strong>Will, Deeds &amp; Directives</strong>
               <span>Attach signed PDF scans cleanly</span>
             </button>
             <button type="button" class="template-btn" data-template="emergency-contacts">
-              <strong>Insurance &amp; Contacts</strong>
+              <strong>Insurance &amp; Key Contacts</strong>
               <span>Policies &amp; who to call first</span>
             </button>
             <button type="button" class="template-btn" data-template="farewell-letter">
               <strong>Letter to My Family</strong>
-              <span>Personal words for loved ones</span>
+              <span>Personal words for the people you love</span>
             </button>
           </div>
         </div>
@@ -895,59 +1217,59 @@ function renderJournalSplit() {
     !isDecoy && !inTrash && isHearth && state.status.token_dir_connected
       ? `<label class="pbee-toggle">
           <input type="checkbox" id="chkPbee" ${state.draftUsePbee ? "checked" : ""} />
-          <span>${isProof ? "Seal with Tier-0 PBEE XOR Split" : "Require USB Safety Key"}</span>
+          <span>${isProof ? "Seal with Tier-0 PBEE XOR Split" : "Require USB Key"}</span>
         </label>`
       : "";
 
   const aiControlsHtml =
     !isDecoy && !inTrash && isHearth && (state.selectedId || state.draftBody.trim())
       ? state.isStreamingAi
-        ? `<button type="button" class="btn btn-danger" id="btnCancelAi">Stop Reflection</button>`
-        : `<select id="lensSelect" class="lens-select" aria-label="Reflection lens">
-             <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Lens: Quiet Mirror</option>
-             <option value="clarify_decision" ${state.aiLens === "clarify_decision" ? "selected" : ""}>Lens: Clarify Decision</option>
-             <option value="socratic" ${state.aiLens === "socratic" ? "selected" : ""}>Lens: Socratic</option>
+        ? `<button type="button" class="btn btn-danger" id="btnCancelAi">Stop</button>`
+        : `<select id="lensSelect" class="lens-select" aria-label="Reflection style">
+             <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Gentle Check-In</option>
+             <option value="clarify_decision" ${state.aiLens === "clarify_decision" ? "selected" : ""}>Untangle a Decision</option>
+             <option value="socratic" ${state.aiLens === "socratic" ? "selected" : ""}>Ask a Deeper Question</option>
            </select>
            <button type="button" class="btn" id="btnReflect" ${state.busy ? "disabled" : ""}>
-             ${isProof ? "Reflect (127.0.0.1)" : "Reflect Quietly"}
+             Reflect
            </button>`
       : "";
 
-  const voiceBtnHtml =
-    !inTrash && (state.selectedId || state.draftTitle.trim() || state.draftBody.trim())
-      ? state.recordingVoice
-        ? `<button type="button" class="btn btn-danger" id="btnStopVoice">
-             <span class="voice-bar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
-             Stop &amp; Encrypt Audio
-           </button>`
-        : `<button type="button" class="btn" id="btnStartVoice">Voice Memo (Offline)</button>`
-      : "";
+  // Voice Memo is ALWAYS available while writing (auto-titles blank notes instead of erroring!)
+  const voiceBtnHtml = !inTrash
+    ? state.recordingVoice
+      ? `<button type="button" class="btn btn-danger" id="btnStopVoice">
+           <span class="voice-bar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+           Stop &amp; Save Voice Note
+         </button>`
+      : `<button type="button" class="btn" id="btnStartVoice">Voice Note</button>`
+    : "";
 
   const trashOrActionHtml = inTrash
     ? state.selectedId
       ? `<div class="toolbar-left">
-           <button type="button" class="btn btn-primary" id="btnRestoreEntry">Restore Entry</button>
-           <button type="button" class="btn btn-danger" id="btnShredEntry">Shred Permanently…</button>
+           <button type="button" class="btn btn-primary" id="btnRestoreEntry">Restore Note</button>
+           <button type="button" class="btn btn-danger" id="btnShredEntry">Delete Forever…</button>
          </div>`
       : ""
     : `<div class="toolbar-left">
          <button type="button" class="btn btn-primary" id="btnSaveEntry" ${state.busy ? "disabled" : ""}>
-           ${state.selectedId ? "Save (⌘S)" : "Save Privately (⌘S)"}
+           ${state.selectedId ? "Save" : "Save Privately"}
          </button>
          ${aiControlsHtml}
          ${voiceBtnHtml}
          ${pbeeCheckboxHtml}
        </div>
        <div class="toolbar-right">
-         ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Trash</button>` : ""}
+         ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Move to Trash</button>` : ""}
        </div>`;
 
   const attachmentsHtml =
     !inTrash && state.selectedId
       ? `<div class="attachments-box">
           <div class="attachments-head">
-            <h3>Encrypted Attachments &amp; Voice Memos (${state.attachments.length})</h3>
-            <button type="button" class="btn btn-sm" id="btnAttachFile">+ Attach PDF / Photo…</button>
+            <h3>Attached Files &amp; Voice Notes (${state.attachments.length})</h3>
+            <button type="button" class="btn btn-sm" id="btnAttachFile">+ Attach PDF or Photo…</button>
           </div>
           ${
             state.attachments.length > 0
@@ -960,7 +1282,7 @@ function renderJournalSplit() {
                     <div class="att-row">
                       <div class="att-meta">
                         <div class="att-name">${esc(a.filename)}</div>
-                        <div class="att-sub">${esc(a.mime_type)} · ${esc(fmtBytes(a.size_bytes))}</div>
+                        <div class="att-sub">${esc(fmtBytes(a.size_bytes))}</div>
                         ${
                           playingThis
                             ? `<audio controls autoplay src="${state.activeAudioUrl}" style="margin-top:8px;height:34px;max-width:320px;"></audio>`
@@ -970,7 +1292,7 @@ function renderJournalSplit() {
                       <div class="att-actions">
                         ${
                           isAudio
-                            ? `<button type="button" class="btn btn-sm" data-play-att="${esc(a.id)}">${playingThis ? "Playing" : "Play Offline"}</button>`
+                            ? `<button type="button" class="btn btn-sm" data-play-att="${esc(a.id)}">${playingThis ? "Playing" : "Listen"}</button>`
                             : ""
                         }
                         <button type="button" class="btn btn-sm" data-download-att="${esc(a.id)}" data-att-name="${esc(a.filename)}">Save Copy…</button>
@@ -983,8 +1305,8 @@ function renderJournalSplit() {
                 </div>`
               : `<div style="font-size:12.5px;color:var(--text-muted);">${
                   isFamily
-                    ? "Attach PDF wills, home deeds, or family photos — they decrypt cleanly for your heir via 3 recovery shards."
-                    : "Attached files and voice memos are encrypted in 4 KiB padded blocks under this folder's key."
+                    ? "Attach wills, deeds, insurance PDFs, or family photos — they stay locked until your family opens this folder."
+                    : "Files and voice notes attached here stay privately locked on this computer."
                 }</div>`
           }
         </div>`
@@ -994,21 +1316,27 @@ function renderJournalSplit() {
     ? `<div class="reflection-list">
         <div class="reflection-card">
           <div class="reflection-top">
-            <div class="reflection-meta">Streaming privately over 127.0.0.1…</div>
+            <div class="reflection-meta">Reflecting privately on your device…</div>
           </div>
-          <div class="reflection-body" id="streamingBody">${esc(state.streamingText || "Thinking quietly…")}</div>
+          <div class="reflection-body" id="streamingBody">${esc(state.streamingText || "Reading quietly…")}</div>
         </div>
       </div>`
     : "";
 
   const transientHtml = state.transientGuide
     ? `<div class="reflection-list">
-        <div class="reflection-card transient">
+        <div class="reflection-card">
           <div class="reflection-top">
-            <div class="reflection-meta">Offline Reflective Guide (not saved to your entry)</div>
-            <button type="button" class="btn btn-sm" id="btnDismissGuide" style="min-height:34px;">Dismiss</button>
+            <div class="reflection-meta">A Moment to Reflect</div>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn btn-sm btn-primary" id="btnFollowUpGuide" style="min-height:34px;">Write a Follow-Up</button>
+              <button type="button" class="btn btn-sm" id="btnDismissGuide" style="min-height:34px;">Dismiss</button>
+            </div>
           </div>
           <div class="reflection-body">${esc(state.transientGuide.response)}</div>
+          <div style="margin-top:10px;font-size:12px;color:var(--text-muted);">
+            100% private &amp; offline · Built-in Guided Prompts
+          </div>
         </div>
       </div>`
     : "";
@@ -1021,7 +1349,7 @@ function renderJournalSplit() {
               (rf, idx) => `
             <div class="reflection-card">
               <div class="reflection-top">
-                <div class="reflection-meta">${esc(rf.prompt_summary)} · ${esc(rf.model)} · ${esc(fmtDate(rf.created_at))}</div>
+                <div class="reflection-meta">${esc(rf.prompt_summary)} · ${esc(fmtDate(rf.created_at))}</div>
                 ${
                   !inTrash
                     ? `<button type="button" class="btn btn-sm" data-del-refl="${idx}" style="min-height:34px;" aria-label="Remove reflection">×</button>`
@@ -1038,13 +1366,13 @@ function renderJournalSplit() {
 
   const weeklyBtnHtml =
     !isDecoy && isHearth && state.records.length > 0
-      ? `<button type="button" class="btn btn-sm" id="btnWeeklyThread" style="width:100%;">Weekly Thread Mirror (Last 7)</button>`
+      ? `<button type="button" class="btn btn-sm" id="btnWeeklyThread" style="width:100%;">Weekly Reflection</button>`
       : "";
 
   const bodySurfaceHtml =
     state.editorMode === "preview"
       ? `<div class="md-preview">${renderSafeMarkdown(state.draftBody)}</div>`
-      : `<textarea id="entryBody" class="editor-body" placeholder="Write freely — Markdown supported, auto-saves encrypted on your own hardware…" ${inTrash ? "readonly" : ""}>${esc(state.draftBody)}</textarea>`;
+      : `<textarea id="entryBody" class="editor-body" placeholder="Write freely… Everything saves privately on your computer." ${inTrash ? "readonly" : ""}>${esc(state.draftBody)}</textarea>`;
 
   return `
     <div class="journal-split">
@@ -1056,10 +1384,10 @@ function renderJournalSplit() {
           </div>
           ${weeklyBtnHtml}
           <div class="sub-tabs" role="tablist">
-            <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" data-subview="active">Entries (${state.records.length})</button>
+            <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" data-subview="active">Notes (${state.records.length})</button>
             <button type="button" class="sub-tab ${inTrash ? "active" : ""}" data-subview="trash">Trash (${state.trashedRecords.length})</button>
           </div>
-          <input id="searchInput" class="input" type="search" placeholder="Filter by text or #tag…" value="${esc(state.searchQuery)}" />
+          <input id="searchInput" class="input" type="search" placeholder="Search notes or #tags…" value="${esc(state.searchQuery)}" />
         </div>
         <div class="list-scroll" id="entryListScroll">
           ${buildEntryListInnerHtml()}
@@ -1078,13 +1406,14 @@ function renderJournalSplit() {
           </div>
         </div>
 
-        ${starterTemplatesHtml}
+        ${journalStartersHtml}
+        ${familyStarterHtml}
 
-        <input id="entryTitle" class="editor-title" type="text" placeholder="A quiet headline…" value="${esc(state.draftTitle)}" ${inTrash ? "readonly" : ""} />
+        <input id="entryTitle" class="editor-title" type="text" placeholder="Give this note a title…" value="${esc(state.draftTitle)}" ${inTrash ? "readonly" : ""} />
 
         <div class="meta-row">
           <input id="entryDate" class="meta-input" type="date" value="${esc(state.draftDateStr)}" aria-label="Entry date" ${inTrash ? "disabled" : ""} />
-          <input id="entryTags" class="meta-input" type="text" style="flex:1;min-width:160px;" placeholder="#tags (e.g. #decision #family #clarity)" value="${esc(state.draftTags)}" ${inTrash ? "readonly" : ""} />
+          <input id="entryTags" class="meta-input" type="text" style="flex:1;min-width:160px;" placeholder="Add tags (optional, e.g. #family #ideas)" value="${esc(state.draftTags)}" ${inTrash ? "readonly" : ""} />
           <span class="word-count" id="wordCount">${words ? `${words} words · ~${mins} min` : "0 words"}</span>
         </div>
 
@@ -1104,44 +1433,12 @@ function renderJournalSplit() {
   `;
 }
 
-function renderHomeBoxPanel() {
-  const s = state.status;
-  const isProof = state.uiMode === "proof";
-  return `
-    <main class="panel-scroll">
-      <div class="eyebrow">${isProof ? "TIER-0 PRESENCE-BOUND EPHEMERAL EXISTENCE (PBEE)" : "PHYSICAL PRESENCE PROTECTION"}</div>
-      <h2 class="panel-title">${isProof ? "Home Box & Physical Token Pairing" : "USB Safety Key"}</h2>
-      <p class="panel-sub">
-        ${
-          isProof
-            ? "Pair an external USB drive, SD card, or folder as your physical token. Sealed Inner Hearth entries XOR-split ciphertext (<code>M = S_node ⊕ S_token</code>) using OS CSPRNG pads so <code>vault.db</code> alone holds uniform noise while disconnected."
-            : "Optional extra protection: pair any USB drive or external folder so your most private Inner Hearth entries can only be read while that physical drive is plugged into your computer."
-        }
-      </p>
-
-      <div class="card">
-        <h3>Paired USB / Token Folder</h3>
-        <div class="mono-box">
-          Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? "CONNECTED — USB Protection Active" : "UNPLUGGED — Sealed entries hidden until reconnected") : "Not paired yet"}</strong><br/>
-          Sealed Entries: ${s.pbee_record_count}<br/>
-          Path (encrypted inside vault): ${esc(s.paired_token_dir || "None selected")}
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" class="btn btn-gold" id="btnPairToken">Choose USB Drive / Folder…</button>
-          ${s.paired_token_dir ? `<button type="button" class="btn btn-danger" id="btnDetachToken">Unpair Folder…</button>` : ""}
-        </div>
-      </div>
-    </main>
-  `;
-}
-
-function renderHeirloomPanel() {
-  const isProof = state.uiMode === "proof";
+function renderFamilyEnvelopesPanel() {
   const guardianInputs = state.guardianNames
     .map(
       (name, idx) => `
       <div class="field" style="margin-bottom:0;">
-        <label for="guardian${idx}">Packet #${idx + 1} Recipient / Location</label>
+        <label for="guardian${idx}">Envelope #${idx + 1} Person or Safe Place</label>
         <input id="guardian${idx}" class="input" data-guardian-idx="${idx}" type="text" value="${esc(name)}" />
       </div>
     `
@@ -1154,58 +1451,73 @@ function renderHeirloomPanel() {
           ${state.exportedShards
             .map(
               (sh) => `
-            <div class="shard-row">
-              <div>
-                <strong>${esc(sh.label)}</strong><br/>
-                <code>Shard: ${esc(sh.path)}</code><br/>
-                <code>Printable Guide: ${esc(sh.instructions_path)}</code>
-              </div>
-              <code>BLAKE3:${esc(sh.checksum_short)}</code>
+            <div class="shard-row" style="flex-direction:column;align-items:flex-start;gap:6px;">
+              <strong>${esc(sh.label)}</strong>
+              <div style="font-size:12px;color:var(--text-secondary);">Printable Paper Code: <code>${esc(sh.paper_code)}</code></div>
+              <div style="font-size:11.5px;color:var(--text-muted);">Printable Sheet: <code>${esc(sh.instructions_path)}</code></div>
             </div>
           `
             )
             .join("")}
+        </div>
+        <div class="alpha-banner" style="margin-top:14px;margin-bottom:0;">
+          <strong>Quick Safety Checklist:</strong> Print or deliver each envelope to its person/safe place, delete the temporary folder from your computer, and keep a copy of your encrypted backup (from <em>Settings &rarr; Back Up Everything</em>) somewhere safe too.
         </div>`
       : "";
 
   return `
     <main class="panel-scroll">
-      <div class="eyebrow emerald">${isProof ? "3-OF-5 GF(256) SHAMIR ESTATE PROTOCOL" : "FAMILY CONTINUITY & DIGNITY"}</div>
-      <h2 class="panel-title">${isProof ? "Heirloom Plan & Cryptographic Separation" : "Family Handoff Plan"}</h2>
+      <div class="eyebrow emerald">EMERGENCY FAMILY ENVELOPES</div>
+      <h2 class="panel-title">Pass your Family Folder safely to loved ones.</h2>
       <p class="panel-sub">
-        Private <strong>Inner Hearth</strong> journals stay strictly yours forever, while <strong>Family &amp; Life</strong> notes and attached PDFs unlock cleanly for loved ones using any 3 of 5 personalized guardian packets.
+        Create 5 sealed envelopes for trusted people or safe places. <strong>No single envelope can open anything alone.</strong> Whenever any 3 envelopes are brought together, your <strong>Family Folder</strong> unlocks cleanly — while <strong>My Journal</strong> stays sealed forever.
       </p>
 
       <div class="card">
-        <h3>1. Name Your 5 Guardians &amp; Export Individual Printable Packets</h3>
+        <h3>1. Choose who holds your 5 envelopes</h3>
         <p>
-          Generates 5 separate folders — each containing one <code>.vahren-shard</code> key plus a 1-page printable <code>INSTRUCTIONS-FOR-GUARDIAN.html</code> letter. Move each packet to its recipient/location and delete the temporary export folder.
+          Each envelope includes a <strong>1-page printable letter with a Paper Envelope Code</strong> (works in a fireproof safe with zero USB drives!) plus an optional digital key file.
         </p>
         <div class="guardian-grid">${guardianInputs}</div>
-        <button type="button" class="btn btn-gold" id="btnGenerateShards">Export 5 Personalized Guardian Packets…</button>
+        <button type="button" class="btn btn-gold" id="btnGenerateShards">Create Printable Family Envelopes…</button>
         ${shardsHtml}
       </div>
 
       <div class="card">
-        <h3>2. Live Fire Drill: Preview &amp; Export What Family Receives</h3>
+        <h3>2. Practice opening your Family Folder (2-Minute Check)</h3>
         <p>
-          Select any <strong>3</strong> <code>.vahren-shard</code> files to verify right now that <strong>Family &amp; Life</strong> entries and PDFs decrypt cleanly into a ready-to-read Family Pack folder while <strong>Inner Hearth</strong> stays unreadable.
+          Try any 3 envelopes (either by picking files from any folder or pasting the printed paper codes) to see exactly what your family will receive — and confirm your personal journal stays completely private.
         </p>
-        <button type="button" class="btn btn-primary" id="btnVerifyRecovery">Select 3 Shards &amp; Preview Family Recovery…</button>
+        <button type="button" class="btn btn-primary" id="btnVerifyRecovery">Test Family Recovery Now…</button>
       </div>
     </main>
   `;
 }
 
-function renderLocalAiPanel() {
-  const ai = state.aiStatus;
+function renderSettingsPanel() {
   const s = state.status;
+  const tid = state.touchId || {};
+  const ai = state.aiStatus;
+  const isProof = state.uiMode === "proof";
+
+  const inlineKitHtml = state.inlineRecoveryKit
+    ? `<div class="print-backup-sheet" style="margin-top:14px;padding:16px;border:1px solid var(--border-strong);border-radius:12px;background:var(--bg-base);">
+         <h4 style="margin:0 0 6px;font-family:var(--font-serif);">Vahren — Personal Backup Key (24 Words)</h4>
+         <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);">Print this sheet, place it in a fireproof safe or lockbox, and keep it private.</p>
+         ${renderBackupWordsGridHtml(state.inlineRecoveryKit.words)}
+         <div class="no-print" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+           <button type="button" class="btn btn-gold btn-sm" id="btnPrintInlineKit">Print Backup Key</button>
+           <button type="button" class="btn btn-sm" id="btnHideInlineKit">Hide Words</button>
+         </div>
+       </div>`
+    : "";
+
   const modelPickerHtml =
     ai && ai.models && ai.models.length > 0
       ? `<div class="field" style="margin-top:12px;">
-          <label for="aiModelSelect">Preferred Local Chat Model (embedding models automatically excluded)</label>
+          <label for="aiModelSelect">Active On-Device Model</label>
           <select id="aiModelSelect" class="select">
-            <option value="">Auto-select first chat model (${esc(ai.models[0])})</option>
+            <option value="">Automatic (${esc(ai.models[0])})</option>
             ${ai.models
               .map(
                 (m) => `<option value="${esc(m)}" ${s.preferred_ai_model === m ? "selected" : ""}>${esc(m)}</option>`
@@ -1215,149 +1527,173 @@ function renderLocalAiPanel() {
         </div>`
       : "";
 
-  return `
-    <main class="panel-scroll">
-      <div class="eyebrow">100% OFFLINE · LOOPBACK 127.0.0.1 STREAMING</div>
-      <h2 class="panel-title">Private Local Reflection</h2>
-      <p class="panel-sub">
-        Vahren blocks all internet traffic (<code>connect-src 'none'</code>) and streams tokens strictly over <code>127.0.0.1</code> from local Ollama (<code>11434</code>) or llama.cpp / LM Studio (<code>8080</code> / <code>1234</code>).
-      </p>
-
-      <div class="card">
-        <h3>Local Model Status</h3>
-        <div class="mono-box">
-          Engine: <strong>${ai ? esc(ai.kind) : "Probing…"}</strong><br/>
-          Endpoint: ${ai ? esc(ai.endpoint) : "127.0.0.1"}<br/>
-          Active Chat Model: ${ai && ai.active_model ? esc(ai.active_model) : "None detected"}<br/>
-          Available Chat Models: ${ai && ai.models.length ? esc(ai.models.join(", ")) : "—"}
-        </div>
-        <p>${ai ? esc(ai.guidance) : "Checking 127.0.0.1…"}</p>
-        ${modelPickerHtml}
-        <button type="button" class="btn btn-primary" id="btnProbeAi">Re-Scan Local Models Now</button>
-      </div>
-    </main>
-  `;
-}
-
-function renderSecurityPanel() {
-  const s = state.status;
-  const tid = state.touchId || {};
   const pulseHtml = state.pulse
     ? `<div class="pulse-grid">
-         <div class="pulse-stat"><strong>${state.pulse.hearth_entries}</strong><span>Inner Hearth Entries</span></div>
-         <div class="pulse-stat"><strong>${state.pulse.family_entries}</strong><span>Family &amp; Life Entries</span></div>
-         <div class="pulse-stat"><strong>${state.pulse.total_attachments}</strong><span>Encrypted Files</span></div>
+         <div class="pulse-stat"><strong>${state.pulse.hearth_entries}</strong><span>Journal Notes</span></div>
+         <div class="pulse-stat"><strong>${state.pulse.family_entries}</strong><span>Family Notes</span></div>
+         <div class="pulse-stat"><strong>${state.pulse.total_attachments}</strong><span>Saved Files</span></div>
          <div class="pulse-stat"><strong>${state.pulse.distinct_active_days_30d}</strong><span>Active Days (30d)</span></div>
        </div>
-       <button type="button" class="btn btn-sm" id="btnCopyPulse">Copy Anonymous Study Summary (Zero Content)</button>`
-    : `<button type="button" class="btn btn-sm" id="btnLoadPulse">Compute Local Sanctuary Pulse (In-RAM Only)</button>`;
+       <button type="button" class="btn btn-sm" id="btnCopyPulse">Copy Anonymous Summary (Zero Content)</button>`
+    : `<button type="button" class="btn btn-sm" id="btnLoadPulse">Show Local Stats (Never Leaves Device)</button>`;
 
   return `
     <main class="panel-scroll">
-      <div class="eyebrow">RECOVERY, TOUCH ID, BACKUP &amp; MIGRATION</div>
-      <h2 class="panel-title">Security, Recovery Sheet &amp; Backups</h2>
+      <div class="eyebrow">SETTINGS</div>
+      <h2 class="panel-title">Lock, Backups &amp; Preferences</h2>
       <p class="panel-sub">
-        All three header slots (Real, Decoy, Recovery Sheet) occupy identical lengths with zero plaintext settings.
+        Everything in Vahren lives privately on this computer — never uploaded, never tracked.
       </p>
 
-      <div class="card" style="border-color:rgba(217,171,84,0.4);">
-        <h3>Personal 24-Word Emergency Recovery Sheet (Slot 2)</h3>
-        <p>
-          Status: <strong>${s.has_recovery_kit ? "Configured (Slot 2 Active)" : "Not generated yet"}</strong>.<br/>
-          Protects <em>you</em> against forgetting your Sanctuary passphrase (recovers both Inner Hearth and Family &amp; Life). Save the printable 1-page sheet offline in a personal fireproof safe.
-        </p>
-        <button type="button" class="btn btn-gold" id="btnGenRecoveryKit">Generate &amp; Save Printable 24-Word Recovery Sheet…</button>
-      </div>
-
       <div class="card">
-        <h3>macOS Touch ID Quick-Unlock</h3>
-        <p>
-          Status: <strong>${esc(tid.detail || "Checking macOS biometry…")}</strong><br/>
-          <em>Constitutional Lockdown Guardrail:</em> Pressing <strong>⌘⇧L</strong> immediately hardware-purges Touch ID from macOS Keychain so memorized-passphrase protection holds at borders.
-        </p>
-        ${
-          tid.enrolled
-            ? tid.enabled
-              ? `<button type="button" class="btn btn-danger" id="btnDisableTouchId">Disable &amp; Purge Touch ID</button>`
-              : `<form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                   <input id="touchIdPw" class="input" type="password" placeholder="Confirm Sanctuary passphrase to enable Touch ID" style="flex:1;min-width:240px;" required />
-                   <button type="submit" class="btn btn-primary">Enable Touch ID</button>
-                 </form>`
-            : `<div style="font-size:12.5px;color:var(--text-muted);">Enroll Touch ID in macOS System Settings (and run bundled <code>Vahren.app</code>) to enable 2-second biometric unlock.</div>`
-        }
-      </div>
-
-      <div class="card">
-        <h3>1-Click Encrypted Vault Backup &amp; Offline Importers</h3>
-        <p>Back up your already-encrypted <code>vault.db</code> atomically (<code>VACUUM INTO</code>) or migrate notes locally with zero cloud servers.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" class="btn btn-gold" id="btnBackupVault">Backup Encrypted Vault Snapshot…</button>
-          <button type="button" class="btn btn-primary" id="btnImportVahren">Import Vahren JSON…</button>
-          <button type="button" class="btn" id="btnImportMd">Import Markdown / Obsidian Folder…</button>
-          <button type="button" class="btn" id="btnImportChatGpt">Import ChatGPT JSON…</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Idle Auto-Lock &amp; Vault File</h3>
+        <h3>1. Lock &amp; Backup Key</h3>
         <div class="field">
-          <label for="idleLockSelect">Automatically lock and scrub RAM keys after inactivity</label>
+          <label for="idleLockSelect">Lock automatically after inactivity</label>
           <select id="idleLockSelect" class="select">
-            <option value="5" ${s.idle_lock_minutes === 5 ? "selected" : ""}>5 minutes</option>
-            <option value="15" ${s.idle_lock_minutes === 15 ? "selected" : ""}>15 minutes (Recommended)</option>
-            <option value="30" ${s.idle_lock_minutes === 30 ? "selected" : ""}>30 minutes</option>
-            <option value="0" ${s.idle_lock_minutes === 0 ? "selected" : ""}>Never (Manual lock only)</option>
+            <option value="5" ${s.idle_lock_minutes === 5 ? "selected" : ""}>After 5 minutes</option>
+            <option value="15" ${s.idle_lock_minutes === 15 ? "selected" : ""}>After 15 minutes (Recommended)</option>
+            <option value="30" ${s.idle_lock_minutes === 30 ? "selected" : ""}>After 30 minutes</option>
+            <option value="0" ${s.idle_lock_minutes === 0 ? "selected" : ""}>Only when I click Lock</option>
           </select>
         </div>
-        <div class="mono-box">
-          Vault File: ${esc(s.db_path)}<br/>
-          Cipher: ${esc(s.kdf_summary)}
+
+        <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
+          <strong style="display:block;margin-bottom:6px;">Touch ID Quick-Unlock</strong>
+          ${
+            tid.enrolled
+              ? tid.enabled
+                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">Touch ID is turned on so you can open Vahren in 1 second.</p>
+                   <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
+                : `<form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                     <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
+                     <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
+                   </form>`
+              : `<p style="margin:0;font-size:13px;color:var(--text-muted);">Set up Touch ID in macOS System Settings to unlock Vahren with your fingerprint.</p>`
+          }
+        </div>
+
+        <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
+          <strong style="display:block;margin-bottom:6px;">1-Page Personal Backup Key ${s.has_recovery_kit ? `<span class="nav-tag emerald" style="margin-left:6px;">Saved</span>` : ""}</strong>
+          <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
+            Protects <em>you</em> if you ever forget your password. Print it and keep it in a safe place at home.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button type="button" class="btn btn-gold" id="btnShowInlineKit">Generate &amp; Print Backup Key</button>
+            <button type="button" class="btn" id="btnGenRecoveryKit">Save Printable File…</button>
+          </div>
+          ${inlineKitHtml}
+        </div>
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <strong style="display:block;margin-bottom:10px;">Change Password</strong>
+          <form id="changePwForm">
+            <div class="field">
+              <label for="chgCurPw">Current password</label>
+              <input id="chgCurPw" class="input" type="password" required />
+            </div>
+            <div class="field">
+              <label for="chgNewPw">New password (6+ characters)</label>
+              <input id="chgNewPw" class="input" type="password" required />
+            </div>
+            <button type="submit" class="btn btn-primary" ${state.busy ? "disabled" : ""}>Update Password</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>2. Backups, Export &amp; Import</h3>
+        <p>
+          Keep a safe backup copy on an external drive or cloud folder (already locked with your password), export a readable copy anytime, or bring in older notes.
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+          <button type="button" class="btn btn-gold" id="btnBackupVault">Back Up Everything…</button>
+          <button type="button" class="btn btn-primary" id="btnExportMd">Export Readable Copy (.md)…</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" class="btn" id="btnOpenVault">Switch Vault File…</button>
-          <button type="button" class="btn" id="btnNewVault">Create New Vault File…</button>
+          <button type="button" class="btn btn-sm" id="btnImportMd">Import Markdown / Obsidian…</button>
+          <button type="button" class="btn btn-sm" id="btnImportChatGpt">Import ChatGPT Export…</button>
+          <button type="button" class="btn btn-sm" id="btnImportVahren">Import Vahren Backup (.json)…</button>
         </div>
       </div>
 
       <div class="card">
-        <h3>Change Sanctuary Passphrase (Slot 0)</h3>
-        <form id="changePwForm">
-          <div class="field">
-            <label for="chgCurPw">Current Sanctuary Passphrase</label>
-            <input id="chgCurPw" class="input" type="password" required />
-          </div>
-          <div class="field">
-            <label for="chgNewPw">New Sanctuary Passphrase</label>
-            <input id="chgNewPw" class="input" type="password" required />
-          </div>
-          <button type="submit" class="btn btn-primary" ${state.busy ? "disabled" : ""}>Update Passphrase</button>
-        </form>
+        <h3>3. Guided Reflection &amp; On-Device AI</h3>
+        <p>
+          ${
+            ai && ai.available
+              ? `Connected privately to <strong>${esc(ai.active_model || "your on-device model")}</strong> on this computer. Zero data ever leaves your device.`
+              : `<strong>Built-in Guided Reflection Prompts are active</strong> and work immediately with zero setup. If you also run a local AI desktop app like <em>LM Studio</em> or <em>Ollama</em> on this Mac, Vahren can use it automatically while staying 100% offline.`
+          }
+        </p>
+        ${modelPickerHtml}
+        <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App</button>
       </div>
 
-      <div class="card">
-        <h3>Configure or Rotate Travel Decoy Passphrase (Slot 1)</h3>
-        <form id="decoyConfigForm">
-          <div class="field">
-            <label for="cfgRealPw">Current Sanctuary Passphrase</label>
-            <input id="cfgRealPw" class="input" type="password" required />
-          </div>
-          <div class="field">
-            <label for="cfgOldDecoyPw">Existing Travel Decoy Passphrase (Optional — preserves decoy notes)</label>
-            <input id="cfgOldDecoyPw" class="input" type="password" placeholder="Leave blank if setting up Decoy for the first time" />
-          </div>
-          <div class="field">
-            <label for="cfgDecoyPw">New Travel Decoy Passphrase</label>
-            <input id="cfgDecoyPw" class="input" type="password" required />
-          </div>
-          <button type="submit" class="btn btn-gold" ${state.busy ? "disabled" : ""}>Save Travel Decoy Slot</button>
-        </form>
-      </div>
+      <details class="adv-details">
+        <summary>Advanced Protection (Optional — USB Key, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
-      <div class="card">
-        <h3>Local Sanctuary Pulse (Zero Telemetry)</h3>
-        <p>Computed strictly in RAM for your own clarity or optional Design Partner check-ins. Zero data ever leaves this device.</p>
-        ${pulseHtml}
-      </div>
+        <div class="card">
+          <h3>USB Physical Key (Presence-Bound Splitting)</h3>
+          <p>
+            Optional extra protection: pair any USB drive or external folder so selected journal entries split across your Mac and that physical drive — unreadable whenever the drive is unplugged.
+          </p>
+          <div class="mono-box">
+            Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? "CONNECTED" : "UNPLUGGED — Sealed entries hidden") : "Not paired"}</strong> · Sealed entries: ${s.pbee_record_count}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnPairToken">Pair USB Drive / Folder…</button>
+            ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachToken">Unpair Folder…</button>` : ""}
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Travel Decoy Notebook</h3>
+          <p>
+            Set a separate password that opens a plain everyday notebook (Notes / Packing / Recipes) with zero indication that your private journal exists.
+          </p>
+          <form id="decoyConfigForm">
+            <div class="field">
+              <label for="cfgRealPw">Your main password</label>
+              <input id="cfgRealPw" class="input" type="password" required />
+            </div>
+            <div class="field">
+              <label for="cfgOldDecoyPw">Existing Travel Decoy password (leave blank if first time)</label>
+              <input id="cfgOldDecoyPw" class="input" type="password" />
+            </div>
+            <div class="field">
+              <label for="cfgDecoyPw">New Travel Decoy password</label>
+              <input id="cfgDecoyPw" class="input" type="password" required />
+            </div>
+            <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Travel Decoy Password</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3>Emergency Lockdown &amp; Cryptographic Proof Mode</h3>
+          <p>
+            <strong>Emergency Lockdown (⌘⇧L):</strong> Immediately locks Vahren <em>and</em> removes Touch ID from macOS Keychain so only your memorized password can unlock it.<br/>
+            <strong>Proof Mode (⌘I):</strong> Inspect raw encrypted SQLite bucket tags, XChaCha20 nonces, and 512-byte padded ciphertext live inside the editor.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown Now (⌘⇧L)</button>
+            <button type="button" class="btn btn-sm" id="btnToggleProofMode">${isProof ? "Turn Off Proof Mode" : "Turn On Proof Mode (⌘I)"}</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Vault File, JSON Export &amp; Local Stats</h3>
+          <div class="mono-box">
+            Vault File: ${esc(s.db_path)}<br/>
+            Cipher: ${esc(s.kdf_summary)}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+            <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
+            <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault File…</button>
+            <button type="button" class="btn btn-sm" id="btnExportJson">Export Raw JSON…</button>
+          </div>
+          ${pulseHtml}
+        </div>
+      </details>
     </main>
   `;
 }
@@ -1377,6 +1713,11 @@ function closeModal() {
   state.lastFocusEl = null;
 }
 
+function openEnvelopeCollector() {
+  state.envelopeSlots = [null, null, null];
+  openModal({ type: "envelope_collector", error: "" });
+}
+
 function renderModal() {
   const root = document.getElementById("modal-root");
   if (!state.modal) {
@@ -1392,7 +1733,7 @@ function renderModal() {
         <button type="button" class="cmd-item" data-jump-chamber="${esc(h.chamber)}" data-jump-id="${esc(h.id)}">
           <div>
             <strong>${esc(h.title)}</strong>
-            <small>${esc(h.chamber)} · ${esc(h.snippet || "…")}</small>
+            <small>${esc(chamberDisplayName(h.chamber))} · ${esc(h.snippet || "…")}</small>
           </div>
           <span class="nav-tag">${esc(fmtDate(h.updated_at))}</span>
         </button>
@@ -1404,20 +1745,20 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:600px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Quick Jump &amp; Global Search (⌘K)</h2>
+            <h2 id="modalTitle">Search Notes</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Esc</button>
           </div>
-          <input id="cmdInput" class="input" type="search" placeholder="Search all entries &amp; #tags across folders…" value="${esc(state.cmdQuery)}" />
+          <input id="cmdInput" class="input" type="search" placeholder="Search all notes &amp; #tags…" value="${esc(state.cmdQuery)}" />
           <div class="cmd-list" id="cmdResults">
-            ${hitsHtml || `<div class="empty-state">No matching entries found.</div>`}
+            ${hitsHtml || `<div class="empty-state">No matching notes found.</div>`}
           </div>
           ${
             isReal
               ? `<div class="modal-actions">
-                   <button type="button" class="btn btn-sm" id="cmdNewEntry">New Entry</button>
-                   <button type="button" class="btn btn-sm" id="cmdWeekly">Weekly Thread</button>
-                   <button type="button" class="btn btn-sm" id="cmdBackup">Backup Vault…</button>
-                   <button type="button" class="btn btn-danger btn-sm" id="cmdLock">Lockdown (⌘⇧L)</button>
+                   <button type="button" class="btn btn-sm" id="cmdNewEntry">New Note</button>
+                   <button type="button" class="btn btn-sm" id="cmdWeekly">Weekly Reflection</button>
+                   <button type="button" class="btn btn-sm" id="cmdBackup">Back Up Everything…</button>
+                   <button type="button" class="btn btn-sm" id="cmdLock">Lock Journal</button>
                  </div>`
               : ""
           }
@@ -1426,6 +1767,22 @@ function renderModal() {
     `;
     const inp = document.getElementById("cmdInput");
     inp?.focus();
+    const bindCmdHitClicks = () => {
+      document.querySelectorAll("[data-jump-id]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const ch = btn.getAttribute("data-jump-chamber");
+          const id = btn.getAttribute("data-jump-id");
+          closeModal();
+          await flushSaveSilent();
+          state.activeTab = ch;
+          if (ch === "family-estate") state.familySubTab = "notes";
+          state.listSubView = "active";
+          state.selectedId = id;
+          await loadActiveChamber();
+          render();
+        });
+      });
+    };
     inp?.addEventListener("input", async (e) => {
       state.cmdQuery = e.target.value;
       try {
@@ -1439,37 +1796,22 @@ function renderModal() {
               <button type="button" class="cmd-item" data-jump-chamber="${esc(h.chamber)}" data-jump-id="${esc(h.id)}">
                 <div>
                   <strong>${esc(h.title)}</strong>
-                  <small>${esc(h.chamber)} · ${esc(h.snippet || "…")}</small>
+                  <small>${esc(chamberDisplayName(h.chamber))} · ${esc(h.snippet || "…")}</small>
                 </div>
                 <span class="nav-tag">${esc(fmtDate(h.updated_at))}</span>
               </button>
             `
               )
-              .join("") || `<div class="empty-state">No matching entries found.</div>`;
+              .join("") || `<div class="empty-state">No matching notes found.</div>`;
           bindCmdHitClicks();
         }
       } catch {}
     });
-    const bindCmdHitClicks = () => {
-      document.querySelectorAll("[data-jump-id]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const ch = btn.getAttribute("data-jump-chamber");
-          const id = btn.getAttribute("data-jump-id");
-          closeModal();
-          await flushSaveSilent();
-          state.activeTab = ch;
-          state.listSubView = "active";
-          state.selectedId = id;
-          await loadActiveChamber();
-          render();
-        });
-      });
-    };
     bindCmdHitClicks();
     document.getElementById("cmdNewEntry")?.addEventListener("click", async () => {
       closeModal();
       await flushSaveSilent();
-      if (!isJournalTab(state.activeTab)) state.activeTab = "inner-hearth";
+      state.activeTab = "inner-hearth";
       state.listSubView = "active";
       startNewDraft();
       render();
@@ -1485,7 +1827,7 @@ function renderModal() {
     });
     document.getElementById("cmdLock")?.addEventListener("click", () => {
       closeModal();
-      lockNow("Constitutional Lockdown — keys zeroized & Touch ID purged.", true);
+      lockNow("Journal locked.", false);
     });
   } else if (state.modal.type === "weekly") {
     const wt = state.modal.summary;
@@ -1493,16 +1835,16 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox">
           <div class="modal-head">
-            <h2 id="modalTitle">${wt ? esc(wt.title) : "Generating Weekly Thread (127.0.0.1)…"}</h2>
-            <button type="button" class="btn btn-sm" id="btnCloseModal">Close (Esc)</button>
+            <h2 id="modalTitle">${wt ? esc(wt.title) : "Preparing Your Weekly Reflection…"}</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
           <div class="md-preview" id="weeklyBody">
-            ${wt ? renderSafeMarkdown(wt.body) : renderSafeMarkdown(state.streamingText || "Reading your recent Inner Hearth entries locally…")}
+            ${wt ? renderSafeMarkdown(wt.body) : renderSafeMarkdown(state.streamingText || "Reading your recent notes privately on this computer…")}
           </div>
           <div class="modal-actions">
             ${
               wt
-                ? `<button type="button" class="btn btn-gold" id="btnSaveWeekly">Save Weekly Thread into Inner Hearth</button>`
+                ? `<button type="button" class="btn btn-gold" id="btnSaveWeekly">Save into My Journal</button>`
                 : `<button type="button" class="btn btn-danger" id="btnCancelWeekly">Stop</button>`
             }
           </div>
@@ -1521,14 +1863,14 @@ function renderModal() {
           title: wt.title,
           body: wt.body,
           usePbee: false,
-          tags: ["weekly-thread"],
+          tags: ["weekly"],
           createdAtOverride: null,
         });
         closeModal();
         state.activeTab = "inner-hearth";
         state.selectedId = saved.id;
         await loadActiveChamber();
-        showToast("Saved Weekly Thread into Inner Hearth.", "success");
+        showToast("Saved Weekly Reflection into My Journal.", "success");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -1539,23 +1881,23 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:560px;">
           <div class="modal-head">
-            <h2 id="modalTitle">24-Word Personal Emergency Recovery</h2>
+            <h2 id="modalTitle">Reset Password with Backup Key</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);font-size:13.5px;">
-            Enter the 24 words from your printed Personal Recovery Sheet and choose a brand-new Sanctuary passphrase.
+            Type the 24 words from your printed Personal Backup Key and choose a new password. All your notes stay safe.
           </p>
           <form id="mnemonicForm">
             <div class="field">
-              <label for="mnemWords">24 Recovery Words (separated by spaces)</label>
-              <textarea id="mnemWords" class="textarea" style="min-height:110px;font-family:var(--font-mono);font-size:13px;" placeholder="acorn alder amber ..." required></textarea>
+              <label for="mnemWords">Your 24 Backup Key words</label>
+              <textarea id="mnemWords" class="textarea" style="min-height:110px;font-family:var(--font-mono);font-size:13px;" placeholder="Enter all 24 words separated by spaces…" required></textarea>
             </div>
             <div class="field">
-              <label for="mnemNewPw">New Sanctuary Passphrase (6+ characters)</label>
+              <label for="mnemNewPw">Choose a new password (6+ characters)</label>
               <input id="mnemNewPw" class="input" type="password" required />
             </div>
             <div class="modal-actions">
-              <button type="submit" class="btn btn-gold">Recover Sanctuary &amp; Reset Passphrase</button>
+              <button type="submit" class="btn btn-gold">Unlock &amp; Set New Password</button>
             </div>
           </form>
         </div>
@@ -1568,10 +1910,125 @@ function renderModal() {
       try {
         await invoke("recover_with_mnemonic", { mnemonic, newPassphrase: newPw });
         closeModal();
-        showToast("Sanctuary recovered & Slot 0 passphrase updated cleanly.", "success");
+        showToast("Welcome back — your password has been reset cleanly.", "success");
         await refreshStatusAndView();
       } catch (err) {
         showToast(String(err), "error");
+      }
+    });
+  } else if (state.modal.type === "envelope_collector") {
+    // 3-Slot Collector Modal — fixes macOS multi-folder Finder picker & supports paper codes!
+    const readyCount = state.envelopeSlots.filter(Boolean).length;
+    const slotsHtml = state.envelopeSlots
+      .map((slot, idx) => {
+        if (slot) {
+          return `
+            <div class="envelope-slot ready">
+              <div class="envelope-slot-head" style="margin-bottom:0;">
+                <div>
+                  <strong>✓ Envelope #${slot.index} Ready</strong>
+                  <div style="font-size:12.5px;color:var(--text-secondary);">${esc(slot.label)}</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-clear-slot="${idx}">Change</button>
+              </div>
+            </div>
+          `;
+        }
+        return `
+          <div class="envelope-slot">
+            <div class="envelope-slot-head">
+              <strong>Envelope ${idx + 1} of 3</strong>
+              <button type="button" class="btn btn-sm btn-primary" data-pick-slot="${idx}">Choose File…</button>
+            </div>
+            <div class="envelope-code-row">
+              <input type="text" class="input" id="paperCodeInput${idx}" placeholder="Or paste/type printed Paper Code (VHRN-…)" style="font-family:var(--font-mono);font-size:12.5px;" />
+              <button type="button" class="btn btn-sm" data-apply-code="${idx}">Add Code</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:620px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Open Family Folder (3 Envelopes)</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
+          </div>
+          <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
+            Add any <strong>3 different Family Envelopes</strong> below — choose each file from wherever it is saved, or type the Paper Envelope Code from a printed sheet. No password is needed.
+          </p>
+          ${slotsHtml}
+          ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
+          <div class="modal-actions">
+            <button type="button" class="btn btn-gold" id="btnRunEnvelopeUnlock" ${readyCount < 3 ? "disabled" : ""}>
+              ${readyCount < 3 ? `Add ${3 - readyCount} More Envelope${3 - readyCount === 1 ? "" : "s"}` : "Open Family Folder"}
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const setSlotSafely = (idx, slot) => {
+      const dup = state.envelopeSlots.some((s, i) => i !== idx && s && s.index === slot.index);
+      if (dup) {
+        state.modal.error = `Envelope #${slot.index} is already added — please pick a different envelope.`;
+        renderModal();
+        return;
+      }
+      state.envelopeSlots[idx] = slot;
+      state.modal.error = "";
+      renderModal();
+    };
+
+    document.querySelectorAll("[data-pick-slot]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.getAttribute("data-pick-slot"));
+        try {
+          const picked = await invoke("pick_single_shard_file");
+          if (picked) setSlotSafely(idx, picked);
+        } catch (err) {
+          state.modal.error = String(err);
+          renderModal();
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-apply-code]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const idx = Number(btn.getAttribute("data-apply-code"));
+        const code = (document.getElementById(`paperCodeInput${idx}`)?.value || "").trim();
+        if (!code) return;
+        try {
+          const validated = await invoke("validate_paper_envelope_code", { code });
+          setSlotSafely(idx, validated);
+        } catch (err) {
+          state.modal.error = String(err);
+          renderModal();
+        }
+      });
+    });
+
+    document.querySelectorAll("[data-clear-slot]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-clear-slot"));
+        state.envelopeSlots[idx] = null;
+        state.modal.error = "";
+        renderModal();
+      });
+    });
+
+    document.getElementById("btnRunEnvelopeUnlock")?.addEventListener("click", async () => {
+      const inputs = state.envelopeSlots
+        .filter(Boolean)
+        .map((s) => ({ kind: s.kind, value: s.value }));
+      try {
+        const report = await invoke("verify_heir_recovery_inputs", { inputs });
+        openModal({ type: "recovery", report, envelopeInputs: inputs });
+      } catch (err) {
+        state.modal.error = String(err);
+        renderModal();
       }
     });
   } else if (state.modal.type === "recovery") {
@@ -1589,7 +2046,7 @@ function renderModal() {
     const attChips =
       rep.recovered_attachments && rep.recovered_attachments.length > 0
         ? `<div class="mono-box" style="border-color:rgba(16,185,129,0.35);">
-            <strong>Unlocked Family Attachments (${rep.recovered_attachments.length}):</strong><br/>
+            <strong>Included Family Documents (${rep.recovered_attachments.length}):</strong><br/>
             ${rep.recovered_attachments.map((a) => `${esc(a.filename)} (${esc(fmtBytes(a.size_bytes))})`).join(" · ")}
           </div>`
         : "";
@@ -1598,35 +2055,33 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox">
           <div class="modal-head">
-            <h2 id="modalTitle">Family Handoff Verified (3-of-5 Shards)</h2>
-            <button type="button" class="btn btn-sm" id="btnCloseModal">Close (Esc)</button>
+            <h2 id="modalTitle">Everything works — your Family Folder is ready.</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
-          <div class="mono-box">
-            ${esc(rep.incineration_proof_summary)}<br/>
-            Shards verified: ${esc(rep.shards_used.join(" · "))}
+          <div class="card" style="margin-bottom:14px;border-color:rgba(16,185,129,0.4);background:var(--emerald-soft);">
+            <strong style="display:block;margin-bottom:4px;">
+              Unlocked ${rep.recovered_bequeath_records.length} Family Folder note${rep.recovered_bequeath_records.length === 1 ? "" : "s"} and ${rep.recovered_attachments.length} attached document${rep.recovered_attachments.length === 1 ? "" : "s"}.
+            </strong>
+            <div style="font-size:13px;color:var(--text-secondary);">
+              Private personal journal entries stayed 100% locked and unreadable (${rep.unreadable_private_records_count} protected items).
+            </div>
           </div>
           ${attChips}
-          <div class="eyebrow emerald" style="margin-bottom:10px;">
-            UNLOCKED CLEANLY FOR FAMILY (${rep.recovered_bequeath_records.length})
-          </div>
-          ${unlockedCards || `<p style="color:var(--text-muted);">No Family &amp; Life entries exist in this vault yet.</p>`}
-          <div class="eyebrow" style="margin-top:16px;color:#fda4af;">
-            CRYPTOGRAPHICALLY UNREADABLE / KEPT PRIVATE (${rep.unreadable_private_records_count} rows, ${rep.unreadable_private_attachments_count} private files)
-          </div>
+          ${unlockedCards || `<p style="color:var(--text-muted);">No notes have been added to the Family Folder yet.</p>`}
           <div class="modal-actions">
-            <button type="button" class="btn btn-gold" id="btnExportHeirPack">Save Recovered Family Pack to Folder (.md + Files)…</button>
+            <button type="button" class="btn btn-gold" id="btnExportHeirPack">Save Readable Family Binder (HTML + Files)…</button>
           </div>
         </div>
       </div>
     `;
     document.getElementById("btnExportHeirPack")?.addEventListener("click", async () => {
       try {
-        const res = await invoke("export_heir_recovery_pack_dialog", {
-          shardPaths: state.modal.shardPaths,
+        const res = await invoke("export_heir_recovery_pack_inputs_dialog", {
+          inputs: state.modal.envelopeInputs,
         });
         if (res) {
           showToast(
-            `Saved Family Pack (${res.records_written} entries, ${res.attachments_written} files) to ${res.output_dir}`,
+            `Saved Family Binder (Open-Family-Folder.html + ${res.attachments_written} files) to ${res.output_dir}`,
             "success"
           );
         }
@@ -1639,14 +2094,14 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:480px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Shred Entry Permanently?</h2>
+            <h2 id="modalTitle">Delete Note Forever?</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);">
-            <strong>"${esc(state.modal.title)}"</strong> and any attached files will be permanently deleted from <code>vault.db</code>. This cannot be undone.
+            <strong>"${esc(state.modal.title)}"</strong> and any attached files will be permanently removed from your computer. This cannot be undone.
           </p>
           <div class="modal-actions">
-            <button type="button" class="btn btn-danger" id="btnConfirmShred">Shred Permanently</button>
+            <button type="button" class="btn btn-danger" id="btnConfirmShred">Delete Forever</button>
             <button type="button" class="btn" id="btnCancelShred">Keep in Trash</button>
           </div>
         </div>
@@ -1660,7 +2115,7 @@ function renderModal() {
         await invoke("permanently_shred_entry", { chamber: state.activeTab, recordId: id });
         state.selectedId = null;
         await loadActiveChamber();
-        showToast("Entry permanently shredded.", "info");
+        showToast("Note permanently deleted.", "info");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -1671,16 +2126,16 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:520px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Unpair USB Safety Key?</h2>
+            <h2 id="modalTitle">Unpair USB Physical Key?</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);">
-            You currently have <strong>${state.modal.count}</strong> entry/entries sealed with this USB Safety Key.
+            You currently have <strong>${state.modal.count}</strong> note(s) tied to this USB drive.
           </p>
           <div class="modal-actions">
             ${
               state.status && state.status.token_dir_connected
-                ? `<button type="button" class="btn btn-primary" id="btnConvertUnpair">Convert to Standard Encryption &amp; Unpair (Recommended)</button>`
+                ? `<button type="button" class="btn btn-primary" id="btnConvertUnpair">Move Back to Regular Storage &amp; Unpair (Recommended)</button>`
                 : ""
             }
             <button type="button" class="btn btn-danger" id="btnForceUnpair">Unpair Without Converting</button>
@@ -1692,7 +2147,7 @@ function renderModal() {
       closeModal();
       try {
         state.status = await invoke("detach_token_dir", { convertToStandardFirst: true });
-        showToast("Converted entries to standard encryption and unpaired USB folder.", "success");
+        showToast("Notes moved back to standard storage and USB drive unpaired.", "success");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -1714,13 +2169,21 @@ function renderModal() {
   document.getElementById("modalBackdrop")?.addEventListener("click", (e) => {
     if (e.target.id === "modalBackdrop") closeModal();
   });
-  if (state.modal.type !== "cmd" && state.modal.type !== "mnemonic") {
+  if (state.modal.type !== "cmd" && state.modal.type !== "mnemonic" && state.modal.type !== "envelope_collector") {
     const firstBtn = document.querySelector("#modalBox button");
     if (firstBtn) firstBtn.focus();
   }
 }
 
+function bindThemeSwitchEvents() {
+  document.querySelectorAll("[data-theme-val]").forEach((btn) => {
+    btn.addEventListener("click", () => setTheme(btn.getAttribute("data-theme-val")));
+  });
+}
+
 function bindAuthEvents() {
+  bindThemeSwitchEvents();
+
   document.querySelectorAll("[data-toggle-pw]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.getAttribute("data-toggle-pw");
@@ -1739,7 +2202,7 @@ function bindAuthEvents() {
     if (!fill || !label) return;
     if (!val) {
       fill.style.width = "0%";
-      label.textContent = "Use 3–4 unrelated words for best security";
+      label.textContent = "Choose something easy for you to remember";
       return;
     }
     const res = measureStrength(val);
@@ -1768,9 +2231,8 @@ function bindAuthEvents() {
     e.preventDefault();
     const realPw = document.getElementById("realPw").value;
     const confirmPw = document.getElementById("realPwConfirm").value;
-    const decoyPw = document.getElementById("decoyPw").value;
     if (realPw !== confirmPw) {
-      state.authError = "Passphrases do not match.";
+      state.authError = "Those two passwords didn't match — please try again.";
       render();
       return;
     }
@@ -1780,10 +2242,12 @@ function bindAuthEvents() {
     try {
       await invoke("create_sanctuary", {
         realPassphrase: realPw,
-        decoyPassphrase: decoyPw.trim() ? decoyPw : null,
+        decoyPassphrase: null,
       });
       state.busy = false;
-      showToast("Encrypted sanctuary created locally.", "success");
+      state.onboardingPassphrase = realPw;
+      state.onboardingKit = null;
+      state.onboardingStep = 2;
       await refreshStatusAndView();
     } catch (err) {
       state.busy = false;
@@ -1812,7 +2276,7 @@ function bindAuthEvents() {
 
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
-  document.getElementById("btnHeirRecoveryLocked")?.addEventListener("click", runHeirRecovery);
+  document.getElementById("btnHeirRecoveryLocked")?.addEventListener("click", openEnvelopeCollector);
   document.getElementById("btnMnemonicRecover")?.addEventListener("click", () => {
     openModal({ type: "mnemonic" });
   });
@@ -1836,33 +2300,42 @@ function bindEntryCardClicks() {
 }
 
 function bindWorkspaceEvents() {
+  bindThemeSwitchEvents();
   document.getElementById("btnOpenCmdPalette")?.addEventListener("click", openCmdPalette);
+
+  document.getElementById("btnExitProof")?.addEventListener("click", () => {
+    state.uiMode = "calm";
+    render();
+  });
 
   document.querySelectorAll("[data-tab]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await flushSaveSilent();
       state.activeTab = btn.getAttribute("data-tab");
+      if (state.activeTab === "family-estate") state.familySubTab = "notes";
       state.listSubView = "active";
       state.selectedId = null;
       state.searchQuery = "";
       state.transientGuide = null;
       if (isJournalTab(state.activeTab)) {
         await loadActiveChamber();
-      } else if (state.activeTab === "local-ai") {
-        state.aiStatus = await invoke("probe_local_ai");
-      } else if (state.activeTab === "security") {
+      } else if (state.activeTab === "settings") {
         try {
           state.touchId = await invoke("touchid_status");
+          state.aiStatus = await invoke("probe_local_ai");
         } catch {}
       }
       render();
     });
   });
 
-  document.querySelectorAll("[data-mode-val]").forEach((btn) => {
+  document.querySelectorAll("[data-family-sub]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      state.uiMode = btn.getAttribute("data-mode-val");
-      if (state.uiMode === "proof") await refreshDiskProof();
+      await flushSaveSilent();
+      state.familySubTab = btn.getAttribute("data-family-sub");
+      if (state.familySubTab === "notes") {
+        await loadActiveChamber();
+      }
       render();
     });
   });
@@ -1874,10 +2347,19 @@ function bindWorkspaceEvents() {
     });
   });
 
-  document.getElementById("btnLockTop")?.addEventListener("click", () => lockNow("Locked — in-RAM keys zeroized.", false));
+  // Calm single Lock button (keeps Touch ID working! Emergency Lockdown lives in Advanced Protection & ⌘⇧L)
   document.getElementById("btnLockSidebar")?.addEventListener("click", () =>
-    lockNow("Constitutional Lockdown — RAM keys zeroized & Touch ID purged.", true)
+    lockNow("Journal locked.", false)
   );
+  document.getElementById("btnConstitutionalLockdown")?.addEventListener("click", () =>
+    lockNow("Emergency Lockdown complete — Touch ID removed until you enter your password.", true)
+  );
+  document.getElementById("btnToggleProofMode")?.addEventListener("click", async () => {
+    state.uiMode = state.uiMode === "calm" ? "proof" : "calm";
+    if (state.uiMode === "proof") await refreshDiskProof();
+    render();
+  });
+
   document.getElementById("btnExportMd")?.addEventListener("click", () => exportVault("markdown"));
   document.getElementById("btnExportJson")?.addEventListener("click", () => exportVault("json"));
 
@@ -1908,6 +2390,20 @@ function bindWorkspaceEvents() {
 
   bindEntryCardClicks();
 
+  document.querySelectorAll("[data-journal-starter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.getAttribute("data-journal-starter");
+      const st = JOURNAL_STARTERS.find((s) => s.id === id);
+      if (!st) return;
+      state.draftTitle = st.entryTitle;
+      state.draftBody = st.body;
+      state.draftTags = st.tags;
+      scheduleAutoSave();
+      render();
+      document.getElementById("entryBody")?.focus();
+    });
+  });
+
   document.querySelectorAll("[data-template]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const tpl = btn.getAttribute("data-template");
@@ -1915,7 +2411,7 @@ function bindWorkspaceEvents() {
         const rec = await invoke("create_estate_template", { templateId: tpl });
         state.selectedId = rec.id;
         await loadActiveChamber();
-        showToast(`Created "${rec.title}" in Family & Life.`, "success");
+        showToast(`Added "${rec.title}" to your Family Folder.`, "success");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -1952,7 +2448,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnRestoreEntry")?.addEventListener("click", restoreActiveEntry);
   document.getElementById("btnShredEntry")?.addEventListener("click", () => {
     if (!state.selectedId) return;
-    openModal({ type: "shred", id: state.selectedId, title: state.draftTitle || "Untitled entry" });
+    openModal({ type: "shred", id: state.selectedId, title: state.draftTitle || "Untitled note" });
   });
   document.getElementById("btnReflect")?.addEventListener("click", reflectActiveEntry);
   document.getElementById("btnCancelAi")?.addEventListener("click", () => {
@@ -1962,8 +2458,23 @@ function bindWorkspaceEvents() {
     state.transientGuide = null;
     render();
   });
+  document.getElementById("btnFollowUpGuide")?.addEventListener("click", () => {
+    if (!state.transientGuide) return;
+    const firstPrompt = state.transientGuide.response.split("\n")[0].replace(/^[•\-*\s]+/, "").trim();
+    const spacer = state.draftBody.trim() ? "\n\n---\n\n" : "";
+    state.draftBody = `${state.draftBody.trimEnd()}${spacer}> ${firstPrompt}\n\n`;
+    state.transientGuide = null;
+    state.editorMode = "write";
+    scheduleAutoSave();
+    render();
+    const ta = document.getElementById("entryBody");
+    if (ta) {
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    }
+  });
 
-  // Voice memo recording (100% offline in RAM -> encrypted into attachments)
+  // Voice memo recording (works immediately even on a blank note!)
   document.getElementById("btnStartVoice")?.addEventListener("click", startVoiceRecording);
   document.getElementById("btnStopVoice")?.addEventListener("click", stopVoiceRecording);
 
@@ -1997,7 +2508,7 @@ function bindWorkspaceEvents() {
       });
       if (meta) {
         await loadRecordSideData();
-        showToast(`Encrypted & attached "${meta.filename}".`, "success");
+        showToast(`Attached "${meta.filename}" privately.`, "success");
         render();
       }
     } catch (err) {
@@ -2032,7 +2543,7 @@ function bindWorkspaceEvents() {
           attachmentId: id,
           defaultFilename: name,
         });
-        if (dest) showToast(`Saved decrypted copy to ${dest}`, "success");
+        if (dest) showToast(`Saved copy to ${dest}`, "success");
       } catch (err) {
         showToast(String(err), "error");
       }
@@ -2053,13 +2564,13 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // USB Safety Key / PBEE
+  // USB Physical Key
   document.getElementById("btnPairToken")?.addEventListener("click", async () => {
     try {
       const updated = await invoke("choose_and_pair_token_dir");
       if (updated) {
         state.status = updated;
-        showToast("USB Safety Key folder paired.", "success");
+        showToast("USB Physical Key paired.", "success");
         render();
       }
     } catch (err) {
@@ -2081,7 +2592,7 @@ function bindWorkspaceEvents() {
     }
   });
 
-  // Heirloom named guardians
+  // Family Envelopes
   document.querySelectorAll("[data-guardian-idx]").forEach((inp) => {
     inp.addEventListener("input", (e) => {
       const idx = Number(inp.getAttribute("data-guardian-idx"));
@@ -2095,24 +2606,24 @@ function bindWorkspaceEvents() {
       });
       if (shards) {
         state.exportedShards = shards;
-        showToast("Exported 5 personalized guardian packets with printable guides.", "success");
+        showToast("Created 5 printable Family Envelopes with Paper Codes.", "success");
         render();
       }
     } catch (err) {
       showToast(String(err), "error");
     }
   });
-  document.getElementById("btnVerifyRecovery")?.addEventListener("click", runHeirRecovery);
+  document.getElementById("btnVerifyRecovery")?.addEventListener("click", openEnvelopeCollector);
 
-  // Local AI
+  // Local AI check
   document.getElementById("btnProbeAi")?.addEventListener("click", async () => {
     try {
       state.aiStatus = await invoke("probe_local_ai");
       render();
       showToast(
         state.aiStatus.available
-          ? `Connected to ${state.aiStatus.kind} (${state.aiStatus.active_model}).`
-          : "No local chat model found on 127.0.0.1.",
+          ? `Connected privately to ${state.aiStatus.active_model || "local AI"}.`
+          : "Built-in Guided Reflection prompts are active (no separate local AI app running).",
         state.aiStatus.available ? "success" : "info"
       );
     } catch (err) {
@@ -2124,20 +2635,34 @@ function bindWorkspaceEvents() {
     try {
       state.status = await invoke("set_preferred_ai_model", { model: val });
       state.aiStatus = await invoke("probe_local_ai");
-      showToast(val ? `Selected local model: ${val}` : "Model selection set to Auto.", "success");
+      showToast(val ? `Using ${val} for on-device reflections.` : "Model selection set to Automatic.", "success");
       render();
     } catch (err) {
       showToast(String(err), "error");
     }
   });
 
-  // Security, Recovery Sheet, Touch ID, Backup & Importers
+  // Backup Key (inline print + file save)
+  document.getElementById("btnShowInlineKit")?.addEventListener("click", async () => {
+    try {
+      state.inlineRecoveryKit = await invoke("generate_recovery_kit_inline");
+      state.status = await invoke("vault_status");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnPrintInlineKit")?.addEventListener("click", () => window.print());
+  document.getElementById("btnHideInlineKit")?.addEventListener("click", () => {
+    state.inlineRecoveryKit = null;
+    render();
+  });
   document.getElementById("btnGenRecoveryKit")?.addEventListener("click", async () => {
     try {
       const kit = await invoke("generate_recovery_kit_dialog");
       if (kit) {
         state.status = await invoke("vault_status");
-        showToast(`Saved printable 24-word Recovery Sheet (FP: ${kit.fingerprint}). Print & store offline.`, "success");
+        showToast("Backup Key saved. Print it and store it offline in a safe place.", "success");
         render();
       }
     } catch (err) {
@@ -2145,12 +2670,13 @@ function bindWorkspaceEvents() {
     }
   });
 
+  // Touch ID
   document.getElementById("enableTouchIdForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const pw = document.getElementById("touchIdPw").value;
     try {
       state.touchId = await invoke("touchid_enable", { passphrase: pw });
-      showToast("Touch ID Quick-Unlock enabled (hardware-purged on ⌘⇧L Lockdown).", "success");
+      showToast("Touch ID turned on.", "success");
       render();
     } catch (err) {
       showToast(String(err), "error");
@@ -2159,7 +2685,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnDisableTouchId")?.addEventListener("click", async () => {
     try {
       state.touchId = await invoke("touchid_disable");
-      showToast("Touch ID disabled and Keychain entry purged.", "info");
+      showToast("Touch ID turned off.", "info");
       render();
     } catch (err) {
       showToast(String(err), "error");
@@ -2172,7 +2698,7 @@ function bindWorkspaceEvents() {
     const mins = Number(e.target.value);
     try {
       state.status = await invoke("set_idle_lock_minutes", { minutes: mins });
-      showToast(mins > 0 ? `Auto-lock set to ${mins} minutes.` : "Idle auto-lock disabled.", "success");
+      showToast(mins > 0 ? `Auto-lock set to ${mins} minutes.` : "Auto-lock turned off.", "success");
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -2183,7 +2709,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnImportVahren")?.addEventListener("click", async () => {
     try {
       const res = await invoke("import_vahren_json_dialog");
-      if (res) showToast(`Imported ${res.imported} entries (${res.skipped_duplicates} duplicates skipped).`, "success");
+      if (res) showToast(`Imported ${res.imported} notes (${res.skipped_duplicates} already existed).`, "success");
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -2191,7 +2717,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnImportMd")?.addEventListener("click", async () => {
     try {
       const res = await invoke("import_markdown_folder_dialog", { chamber: "inner-hearth" });
-      if (res) showToast(`Imported ${res.imported} Markdown notes into Inner Hearth.`, "success");
+      if (res) showToast(`Imported ${res.imported} notes into My Journal.`, "success");
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -2199,7 +2725,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnImportChatGpt")?.addEventListener("click", async () => {
     try {
       const res = await invoke("import_chatgpt_dialog");
-      if (res) showToast(`Imported ${res.imported} ChatGPT conversations into Inner Hearth.`, "success");
+      if (res) showToast(`Imported ${res.imported} conversations into My Journal.`, "success");
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -2215,7 +2741,7 @@ function bindWorkspaceEvents() {
       await invoke("change_passphrase", { currentPassphrase: cur, newPassphrase: next });
       state.busy = false;
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
-      showToast("Sanctuary passphrase updated cleanly. All recovery shards remain valid.", "success");
+      showToast("Password updated. Your Family Envelopes still work with no changes needed.", "success");
       render();
     } catch (err) {
       state.busy = false;
@@ -2240,8 +2766,8 @@ function bindWorkspaceEvents() {
       state.busy = false;
       showToast(
         preserved
-          ? "Travel Decoy rotated — existing decoy notes preserved."
-          : "Travel Decoy sealed into Slot 1.",
+          ? "Travel Decoy password updated — existing notes kept."
+          : "Travel Decoy password saved.",
         "success"
       );
       render();
@@ -2262,9 +2788,9 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnCopyPulse")?.addEventListener("click", () => {
     if (!state.pulse) return;
-    const summary = `Vahren v0.2 Local Pulse (Zero Content): hearth=${state.pulse.hearth_entries}, family=${state.pulse.family_entries}, files=${state.pulse.total_attachments}, active_days_30d=${state.pulse.distinct_active_days_30d}, pbee=${state.pulse.pbee_sealed_count}, recovery_kit=${state.pulse.has_recovery_kit}`;
+    const summary = `Vahren v0.2 Local Summary (Zero Content): journal=${state.pulse.hearth_entries}, family=${state.pulse.family_entries}, files=${state.pulse.total_attachments}, active_days_30d=${state.pulse.distinct_active_days_30d}, backup_key=${state.pulse.has_recovery_kit}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(summary).then(() => showToast("Copied anonymous summary to clipboard.", "success"));
+      navigator.clipboard.writeText(summary).then(() => showToast("Copied anonymous summary.", "success"));
     }
   });
 }
@@ -2285,7 +2811,7 @@ async function runBackupVault() {
     const res = await invoke("backup_encrypted_vault_dialog");
     if (res) {
       const [path, bytes] = res;
-      showToast(`Saved encrypted backup (${fmtBytes(bytes)}) to ${path}`, "success");
+      showToast(`Backup saved (${fmtBytes(bytes)}) to ${path}`, "success");
     }
   } catch (err) {
     showToast(String(err), "error");
@@ -2294,15 +2820,17 @@ async function runBackupVault() {
 
 async function startVoiceRecording() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    showToast("Microphone recording is unavailable in this WebView.", "error");
+    showToast("Voice recording is unavailable on this system.", "error");
     return;
+  }
+  // Auto-create a dated note if recording on a blank page (zero friction!)
+  if (!state.selectedId && !state.draftTitle.trim() && !state.draftBody.trim()) {
+    state.draftTitle = `Voice Note — ${fmtShortDay()}`;
+    state.dirty = true;
   }
   if (state.dirty || !state.selectedId) {
     const ok = await flushSaveSilent();
-    if (!ok || !state.selectedId) {
-      showToast("Add a quick title or sentence before attaching a voice memo.", "error");
-      return;
-    }
+    if (!ok || !state.selectedId) return;
   }
   try {
     activeMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -2328,7 +2856,7 @@ async function startVoiceRecording() {
           mimeType: mime,
         });
         await loadRecordSideData();
-        showToast(`Voice memo encrypted & saved (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+        showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
       } catch (err) {
         showToast(String(err), "error");
       }
@@ -2338,7 +2866,7 @@ async function startVoiceRecording() {
     state.recordingVoice = true;
     render();
   } catch (err) {
-    showToast(`Microphone permission denied or unavailable: ${err}`, "error");
+    showToast(`Please allow microphone access in macOS Privacy Settings to record voice notes. (${err})`, "error");
   }
 }
 
@@ -2375,9 +2903,7 @@ async function saveActiveEntry() {
     await loadActiveChamber();
     state.status = await invoke("vault_status");
     showToast(
-      saved.pbee_sealed
-        ? "Saved & split across vault.db + USB Safety Key."
-        : "Saved encrypted on disk.",
+      saved.pbee_sealed ? "Saved with USB Key protection." : "Saved privately.",
       "success"
     );
     render();
@@ -2398,7 +2924,7 @@ async function trashActiveEntry() {
     state.selectedId = null;
     await loadActiveChamber();
     render();
-    showToast("Moved entry to Trash.", "info", {
+    showToast("Moved to Trash.", "info", {
       label: "Undo",
       onClick: async () => {
         try {
@@ -2407,7 +2933,7 @@ async function trashActiveEntry() {
           state.selectedId = id;
           await loadActiveChamber();
           render();
-          showToast("Entry restored.", "success");
+          showToast("Note restored.", "success");
         } catch (e) {
           showToast(String(e), "error");
         }
@@ -2426,7 +2952,7 @@ async function restoreActiveEntry() {
     state.listSubView = "active";
     state.selectedId = id;
     await loadActiveChamber();
-    showToast("Entry restored cleanly.", "success");
+    showToast("Note restored.", "success");
     render();
   } catch (err) {
     showToast(String(err), "error");
@@ -2453,10 +2979,10 @@ async function reflectActiveEntry() {
       state.transientGuide = null;
       await loadActiveChamber();
       loadRecordIntoEditor(res.updated_record);
-      showToast(res.cancelled ? "Partial local reflection saved." : "Quiet local reflection saved encrypted.", "success");
+      showToast("Reflection saved privately.", "success");
     } else if (res.transient_guide) {
+      // Calm, warm built-in Guided Reflection — ZERO error toast!
       state.transientGuide = res.transient_guide;
-      showToast("No local LLM running on 127.0.0.1 — showing transient offline guide.", "info");
     }
     render();
   } catch (err) {
@@ -2483,23 +3009,12 @@ async function runWeeklyThread() {
   }
 }
 
-async function runHeirRecovery() {
-  try {
-    const bundle = await invoke("verify_heir_recovery_dialog");
-    if (bundle) {
-      openModal({ type: "recovery", report: bundle.report, shardPaths: bundle.shard_paths });
-    }
-  } catch (err) {
-    showToast(String(err), "error");
-  }
-}
-
 async function exportVault(format) {
   await flushSaveSilent();
   try {
     const summary = await invoke("export_sanctuary_dialog", { format });
     if (summary) {
-      showToast(`Exported ${summary.records_exported} entries (${fmtBytes(summary.bytes_written)}) to ${summary.path}`, "success");
+      showToast(`Saved ${summary.records_exported} notes to ${summary.path}`, "success");
     }
   } catch (err) {
     showToast(String(err), "error");
@@ -2512,6 +3027,8 @@ async function switchVault(createNew) {
     const updated = await invoke("switch_vault_dialog", { createNew });
     if (updated) {
       state.status = updated;
+      state.onboardingStep = null;
+      state.onboardingPassphrase = null;
       state.records = [];
       state.trashedRecords = [];
       state.detachedPbee = [];
@@ -2520,7 +3037,7 @@ async function switchVault(createNew) {
       state.dirty = false;
       state.authError = "";
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
-      showToast(`Switched vault to ${updated.db_path}`, "info");
+      showToast("Switched vault file.", "info");
       render();
     }
   } catch (err) {
@@ -2528,9 +3045,13 @@ async function switchVault(createNew) {
   }
 }
 
-async function lockNow(reason = "Locked — in-RAM keys zeroized.", constitutionalLockdown = false) {
+async function lockNow(reason = "Journal locked.", constitutionalLockdown = false) {
   await flushSaveSilent();
   revokeAudioBlob();
+  state.onboardingStep = null;
+  state.onboardingPassphrase = null;
+  state.onboardingKit = null;
+  state.inlineRecoveryKit = null;
   try {
     state.status = await invoke("lock_sanctuary", { constitutionalLockdown });
     state.touchId = await invoke("touchid_status").catch(() => state.touchId);
@@ -2557,7 +3078,7 @@ async function lockNow(reason = "Locked — in-RAM keys zeroized.", constitution
   }
 }
 
-// Subscribe to live 127.0.0.1 AI token streams
+// Subscribe to live local AI token streams
 listenEvent("ai-token", (ev) => {
   if (!state.isStreamingAi) return;
   state.streamingText += String(ev.payload || "");
@@ -2582,7 +3103,7 @@ setInterval(async () => {
   if (!state.status || !state.status.unlocked) return;
   const mins = state.status.idle_lock_minutes;
   if (mins > 0 && Date.now() - lastActivityMs >= mins * 60_000) {
-    await lockNow(`Auto-locked after ${mins} minutes of inactivity.`, false);
+    await lockNow(`Locked automatically after ${mins} minutes of inactivity.`, false);
     return;
   }
   if (state.status.mode === "real" && state.status.paired_token_dir) {
@@ -2590,14 +3111,14 @@ setInterval(async () => {
       const fresh = await invoke("vault_status");
       if (fresh.token_dir_connected !== state.status.token_dir_connected) {
         state.status = fresh;
-        if (isJournalTab(state.activeTab)) {
+        if (isEditingNotesView()) {
           await loadActiveChamber();
         }
         render();
         showToast(
           fresh.token_dir_connected
-            ? "USB Safety Key reconnected."
-            : "USB Safety Key unplugged — sealed entries hidden.",
+            ? "USB Physical Key connected."
+            : "USB Physical Key unplugged — tied notes hidden.",
           fresh.token_dir_connected ? "success" : "info"
         );
       }
@@ -2609,12 +3130,12 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.status && state.status.unlocked) {
     const mins = state.status.idle_lock_minutes;
     if (mins > 0 && Date.now() - lastActivityMs >= mins * 60_000) {
-      lockNow("Auto-locked after system sleep / inactivity.", false);
+      lockNow("Locked automatically while away.", false);
     }
   }
 });
 
-// Keyboard shortcuts: ⌘K (Command Palette), ⌘I (Calm/Proof), ⌘⇧L (Constitutional Lockdown), ⌘S (Save), ⌘N (New), Escape
+// Keyboard shortcuts: ⌘K (Search), ⌘I (Proof Mode), ⌘⇧L (Emergency Lockdown + Touch ID purge), ⌘S (Save), ⌘N (New), Escape
 document.addEventListener("keydown", (e) => {
   if (state.modal) {
     if (e.key === "Escape") {
@@ -2643,7 +3164,7 @@ document.addEventListener("keydown", (e) => {
 
   const mod = e.metaKey || e.ctrlKey;
   if (mod && e.key.toLowerCase() === "k") {
-    if (state.status && state.status.unlocked) {
+    if (state.status && state.status.unlocked && !state.onboardingStep) {
       e.preventDefault();
       openCmdPalette();
     }
@@ -2652,12 +3173,12 @@ document.addEventListener("keydown", (e) => {
   if (mod && e.shiftKey && e.key.toLowerCase() === "l") {
     if (state.status && state.status.unlocked) {
       e.preventDefault();
-      lockNow("Constitutional Lockdown — RAM keys zeroized & Touch ID purged.", true);
+      lockNow("Emergency Lockdown complete — Touch ID removed until you enter your password.", true);
     }
     return;
   }
   if (mod && e.key.toLowerCase() === "i") {
-    if (state.status && state.status.unlocked && state.status.mode === "real") {
+    if (state.status && state.status.unlocked && state.status.mode === "real" && !state.onboardingStep) {
       e.preventDefault();
       state.uiMode = state.uiMode === "calm" ? "proof" : "calm";
       if (state.uiMode === "proof") {
@@ -2669,14 +3190,14 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (mod && e.key.toLowerCase() === "s") {
-    if (state.status && state.status.unlocked && isJournalTab(state.activeTab)) {
+    if (state.status && state.status.unlocked && isEditingNotesView()) {
       e.preventDefault();
       saveActiveEntry();
     }
     return;
   }
   if (mod && e.key.toLowerCase() === "n") {
-    if (state.status && state.status.unlocked && isJournalTab(state.activeTab)) {
+    if (state.status && state.status.unlocked && isEditingNotesView()) {
       e.preventDefault();
       flushSaveSilent().then(() => {
         state.listSubView = "active";
@@ -2689,5 +3210,5 @@ document.addEventListener("keydown", (e) => {
 });
 
 refreshStatusAndView().catch((err) => {
-  document.getElementById("app").innerHTML = `<div class="boot-state">Failed initializing sanctuary: ${esc(err)}</div>`;
+  document.getElementById("app").innerHTML = `<div class="boot-state">Could not open Vahren: ${esc(err)}</div>`;
 });

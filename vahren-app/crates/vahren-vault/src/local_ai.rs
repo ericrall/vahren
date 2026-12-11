@@ -199,7 +199,7 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
         endpoint: "offline://local-only".into(),
         active_model: None,
         models: Vec::new(),
-        guidance: "No local chat model detected on 127.0.0.1 (ports 11434, 8080, 1234). Vahren never calls cloud APIs; run `ollama serve && ollama pull llama3.2` for streaming local reflections, or use offline reflective prompts.".into(),
+        guidance: "Built-in Guided Reflection prompts are ready right now (100% private & offline). Optional: open LM Studio or Ollama on this computer if you'd also like free-form on-device AI reflections.".into(),
     }
 }
 
@@ -395,15 +395,15 @@ pub fn generate_weekly_thread(
             };
 
             let body = format!(
-                "### Offline Weekly Digest ({count} recent entries · {total_words} words)\n_No local LLM daemon detected on 127.0.0.1 — showing deterministic local digest._\n\n### Active Themes & Tags\n{tags_str}\n\n### Open Questions Raised This Week\n{q_str}\n\n### Quiet Prompt\nRe-read your earliest and latest entry from this week side by side: what shifted, and what stayed steady?",
+                "### Your Week at a Glance ({count} recent entries · {total_words} words)\n\n### Themes You Returned To\n{tags_str}\n\n### Questions Still Sitting With You\n{q_str}\n\n### A Gentle Prompt\nRe-read your earliest and latest note from this week side by side — what shifted, and what stayed steady?",
                 count = slice.len()
             );
             Ok(WeeklyThreadSummary {
                 is_real_llm: false,
-                engine: "offline-weekly-digest".into(),
-                model: "deterministic-local".into(),
+                engine: "guided-weekly-reflection".into(),
+                model: "Built-in Guided Reflection".into(),
                 entries_analyzed: slice.len(),
-                title: format!("Weekly Digest ({} entries)", slice.len()),
+                title: format!("Weekly Reflection ({} entries)", slice.len()),
                 body,
             })
         }
@@ -641,46 +641,55 @@ fn parse_loopback_port(endpoint: &str) -> Option<u16> {
 }
 
 fn build_transparent_offline_reflection(
-    title: &str,
+    _title: &str,
     body: &str,
     lens: ReflectionLens,
 ) -> AiReflection {
-    let word_count = body.split_whitespace().count();
     let lower = body.to_lowercase();
 
     let mut prompts = Vec::new();
     match lens {
         ReflectionLens::ClarifyDecision => {
-            prompts.push("What is the smallest reversible experiment you could run in the next 48 hours?");
-            prompts.push("Which constraint here is truly fixed, and which one is an assumption you haven't tested?");
+            prompts.push("What is the smallest low-stakes step you could try this week to learn more without locking yourself in?");
+            prompts.push("If you knew you wouldn't disappoint anyone, which direction would feel most honest?");
+            if lower.contains("money") || lower.contains("job") || lower.contains("work") || lower.contains("time") {
+                prompts.push("Which constraint here is truly fixed, and which one is an assumption you haven't tested yet?");
+            }
         }
         ReflectionLens::Socratic => {
-            prompts.push("If a close friend wrote these exact words to you, what question would you gently ask them first?");
-            prompts.push("What are you protecting yourself from right now — and is it still a real threat?");
+            prompts.push("If someone you loved deeply wrote these exact words to you, what gentle question would you ask them first?");
+            prompts.push("What part of this situation are you carrying alone that doesn't actually belong solely on your shoulders?");
         }
         ReflectionLens::QuietMirror => {
-            if lower.contains('?') {
-                prompts.push("You raised an open question — what would feel calmer if you didn't have to resolve it tonight?");
+            if lower.contains("grief") || lower.contains("miss") || lower.contains("loss") || lower.contains("sad") || lower.contains("cry") {
+                prompts.push("What small comfort or kindness do you need most tonight — without trying to fix everything yet?");
             }
-            if lower.contains("worry") || lower.contains("anxious") || lower.contains("stress") || lower.contains("overwhelm") {
-                prompts.push("Which part of what feels heavy is within your control this week, and what can you set down tonight?");
+            if lower.contains("worry") || lower.contains("anxious") || lower.contains("stress") || lower.contains("overwhelm") || lower.contains("tired") {
+                prompts.push("Which piece of what feels heavy is actually within your control this week, and what can you gently set down until tomorrow?");
+            }
+            if lower.contains("grateful") || lower.contains("thankful") || lower.contains("happy") || lower.contains("relief") {
+                prompts.push("What tiny detail from today do you want your future self to remember?");
+            }
+            if lower.contains('?') {
+                prompts.push("You asked an open question here — what would feel calmer if you gave yourself permission not to solve it tonight?");
             }
             if prompts.is_empty() {
-                prompts.push("Re-read the first and last sentence of this entry side by side — what feels most true right now?");
+                prompts.push("Re-read the first and last sentence of what you just wrote — which part feels truest right now?");
+                prompts.push("If you could set one thing down before going to sleep tonight, what would it be?");
             }
         }
     }
 
-    let response = format!(
-        "Offline {} Guide ({word_count} words under \"{title}\" — no local LLM running on 127.0.0.1):\n\n• {}",
-        lens.label(),
-        prompts.join("\n• ")
-    );
+    let response = prompts
+        .iter()
+        .map(|p| format!("• {p}"))
+        .collect::<Vec<_>>()
+        .join("\n\n");
 
     AiReflection {
         created_at: unix_timestamp_secs(),
-        engine: "offline-guide (transient)".into(),
-        model: "deterministic-prompts".into(),
+        engine: "guided-reflection".into(),
+        model: "Built-in Guided Prompts".into(),
         prompt_summary: lens.label().into(),
         response,
     }

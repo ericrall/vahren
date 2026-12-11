@@ -25,8 +25,10 @@ use crate::crypto::{
 };
 use crate::export::{SovereignExportSummary, export_json_to_path, export_markdown_to_path};
 use crate::heirloom::{
-    ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport, export_heir_recovery_pack,
+    ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport, ShardInput,
+    export_heir_recovery_pack, export_heir_recovery_pack_from_inputs,
     generate_heirloom_shard_files_custom, verify_heir_recovery_from_files,
+    verify_heir_recovery_from_inputs,
 };
 use crate::import::{
     ImportSummary, create_estate_starter_template, import_chatgpt_export, import_markdown_folder,
@@ -597,12 +599,27 @@ impl SanctuaryVault {
         verify_heir_recovery_from_files(&self.store, shard_paths)
     }
 
+    pub fn verify_heir_recovery_inputs(
+        &self,
+        inputs: &[ShardInput],
+    ) -> Result<HeirRecoveryReport, String> {
+        verify_heir_recovery_from_inputs(&self.store, inputs)
+    }
+
     pub fn export_heir_recovery_pack(
         &self,
         shard_paths: &[PathBuf],
         dest_dir: impl AsRef<Path>,
     ) -> Result<HeirPackExportSummary, String> {
         export_heir_recovery_pack(&self.store, shard_paths, dest_dir.as_ref())
+    }
+
+    pub fn export_heir_recovery_pack_inputs(
+        &self,
+        inputs: &[ShardInput],
+        dest_dir: impl AsRef<Path>,
+    ) -> Result<HeirPackExportSummary, String> {
+        export_heir_recovery_pack_from_inputs(&self.store, inputs, dest_dir.as_ref())
     }
 
     pub fn export_markdown_to_file(
@@ -1244,5 +1261,70 @@ mod tests {
             1
         );
         assert_eq!(v2.import_chatgpt_export(&chatgpt_json).unwrap().imported, 1);
+    }
+
+    #[test]
+    fn paper_envelope_codes_mixed_with_files_unlock_html_family_binder() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let shards_dir = dir.path().join("envelopes");
+        let binder_dir = dir.path().join("family-binder");
+        let pdf_path = dir.path().join("will.pdf");
+        fs::write(&pdf_path, b"%PDF-1.4\nFAMILY_WILL_CONTENT\n%%EOF").unwrap();
+
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("everyday-pass-2026", None).unwrap();
+        vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Private Vent".into(),
+                "NEVER_VISIBLE_IN_FAMILY_BINDER".into(),
+                false,
+            )
+            .unwrap();
+        let fam = vault
+            .save_entry(
+                CHAMBER_FAMILY_ESTATE,
+                None,
+                "Important Contacts & Will".into(),
+                "Our mortgage is with First Local Bank.".into(),
+                false,
+            )
+            .unwrap();
+        vault
+            .add_attachment(CHAMBER_FAMILY_ESTATE, &fam.id, &pdf_path)
+            .unwrap();
+
+        let exported = vault.generate_heirloom_shards(&shards_dir).unwrap();
+        assert!(exported[0].paper_code.starts_with("VHRN-1-"));
+        let instr_html = fs::read_to_string(&exported[1].instructions_path).unwrap();
+        assert!(instr_html.contains(&exported[1].paper_code));
+        vault.lock().unwrap();
+
+        // Mix 1 file + 2 printed Paper Envelope Codes (zero USB drives needed for safes!)
+        let mixed = vec![
+            ShardInput::FilePath {
+                path: PathBuf::from(&exported[0].path),
+            },
+            ShardInput::PaperCode {
+                code: exported[1].paper_code.clone(),
+            },
+            ShardInput::PaperCode {
+                code: exported[3].paper_code.clone(),
+            },
+        ];
+        let report = vault.verify_heir_recovery_inputs(&mixed).unwrap();
+        assert_eq!(report.recovered_bequeath_records.len(), 1);
+        assert_eq!(report.recovered_attachments.len(), 1);
+        assert!(report.unreadable_private_records_count >= 1);
+
+        let pack = vault
+            .export_heir_recovery_pack_inputs(&mixed, &binder_dir)
+            .unwrap();
+        let html = fs::read_to_string(&pack.html_binder_path).unwrap();
+        assert!(html.contains("Important Contacts &amp; Will"));
+        assert!(html.contains("will.pdf"));
+        assert!(!html.contains("NEVER_VISIBLE_IN_FAMILY_BINDER"));
     }
 }

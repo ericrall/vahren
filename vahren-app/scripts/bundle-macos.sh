@@ -53,6 +53,8 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Vahren uses your microphone strictly offline to record private voice memos encrypted on your Mac.</string>
 </dict>
 </plist>
 PLIST

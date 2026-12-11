@@ -13,6 +13,7 @@ use vahren_vault::crypto::{
     decrypt_attachment_aead, decrypt_record_aead, derive_bucket_tag, derive_chamber_subkey,
     encrypt_attachment_aead, encrypt_record_aead, pad_payload_bucket, unpad_payload,
 };
+use vahren_vault::heirloom::{decode_shard_paper_code, encode_shard_paper_code};
 use vahren_vault::recovery_kit::{
     WORDLIST, encode_entropy_to_mnemonic, parse_recovery_mnemonic,
 };
@@ -150,5 +151,46 @@ proptest! {
             derive_bucket_tag(&root_a, CHAMBER_INNER_HEARTH),
             derive_bucket_tag(&root_a, CHAMBER_FAMILY_ESTATE)
         );
+    }
+
+    #[test]
+    fn prop_paper_envelope_code_roundtrip_normalization_and_tamper_rejection(
+        index in 1u8..=5u8,
+        shard_bytes in any::<[u8; 32]>(),
+    ) {
+        let code = encode_shard_paper_code(index, &shard_bytes);
+        let expected_prefix = format!("VHRN-{index}-");
+        prop_assert!(code.starts_with(&expected_prefix));
+
+        // Exact round-trip
+        let decoded = decode_shard_paper_code(&code).expect("decode exact");
+        prop_assert_eq!(decoded.index, index);
+        prop_assert_eq!(decoded.bytes.as_slice(), shard_bytes.as_slice());
+
+        // Human look-alike normalization (lowercase, spaces, O->0, I/L->1)
+        let noisy = code
+            .to_ascii_lowercase()
+            .replace('-', " ")
+            .replacen(' ', "-", 2)
+            .replace('0', "o")
+            .replace('1', "l");
+        // Note: replacing '1' in VHRN-1- prefix would turn index into 'l', so test body normalization:
+        let (prefix, body) = code.split_at(7); // "VHRN-X-"
+        let noisy_body = body
+            .to_ascii_lowercase()
+            .replace('-', " ")
+            .replace('0', "O")
+            .replace('1', "I");
+        let _ = noisy;
+        let decoded_noisy =
+            decode_shard_paper_code(&format!("{prefix}{noisy_body}")).expect("decode noisy");
+        prop_assert_eq!(decoded_noisy.bytes.as_slice(), shard_bytes.as_slice());
+
+        // Changing the final character MUST fail canonical padding / checksum check 100% of the time
+        let mut tampered = code.clone();
+        let last = tampered.pop().unwrap();
+        let alt = if last == 'A' { 'B' } else { 'A' };
+        tampered.push(alt);
+        prop_assert!(decode_shard_paper_code(&tampered).is_err());
     }
 }
