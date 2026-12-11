@@ -1,0 +1,166 @@
+name: Vahren Cross-Platform CLI Release & Checksums
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional existing GitHub Release tag (e.g. v0.2.0-alpha) to attach built CLI archives & SHA256SUMS'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-vahren-cli:
+    name: Build vahren-cli (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x86_64
+            os: ubuntu-latest
+            is_linux: true
+          - target: linux-aarch64
+            os: ubuntu-24.04-arm
+            is_linux: true
+          - target: macos-arm64
+            os: macos-latest
+            is_linux: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Determine release tag & deterministic SOURCE_DATE_EPOCH
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          else
+            TAG="dev-$(git rev-parse --short HEAD)"
+          fi
+          EPOCH="$(git log -1 --pretty=%ct)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "epoch=$EPOCH" >> "$GITHUB_OUTPUT"
+          echo "Building tag=$TAG at SOURCE_DATE_EPOCH=$EPOCH"
+
+      - name: Verify zero RSA crates across locked workspace
+        working-directory: vahren-app
+        shell: bash
+        run: |
+          if cargo tree --locked -p vahren-cli -p vahren-vault -p vahren-sync | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
+            echo "ERROR: RSA crate detected!"
+            exit 1
+          fi
+          echo "Verified: ZERO RSA crates."
+
+      - name: Run vahren-cli E2E integration tests (--locked)
+        working-directory: vahren-app
+        shell: bash
+        run: cargo test --release --locked -p vahren-cli
+
+      - name: Build deterministic stripped vahren-cli binary
+        working-directory: vahren-app
+        shell: bash
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+          CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/vahren-src --remap-path-prefix=$HOME=/home/builder"
+          cargo build --release --locked -p vahren-cli
+          ./target/release/vahren-cli --version
+
+      - name: Package deterministic archive & SHA-256 checksum
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          EPOCH: ${{ steps.meta.outputs.epoch }}
+          IS_LINUX: ${{ matrix.is_linux }}
+        run: |
+          mkdir -p dist/pkg
+          cp vahren-app/target/release/vahren-cli dist/pkg/vahren-cli
+          chmod 0755 dist/pkg/vahren-cli
+          cat > dist/pkg/README.txt <<EOF
+          vahren-cli $TAG ($TARGET · zero-GUI · zero-network · zero-RSA)
+          Pre-Audit Local Alpha — Apache-2.0
+          See security/REPRODUCIBLE-BUILDS.md for deterministic verification steps.
+
+          Examples:
+            ./vahren-cli inspect /path/to/vault.db
+            ./vahren-cli verify-shard /path/to/shard-3.vahren-shard
+            ./vahren-cli heirloom-recover /path/to/vault.db --shards s1 s2 s3 --out ./recovered-family-pack
+            cat recovery-words.txt | ./vahren-cli emergency-recover /path/to/vault.db --stdin --out ./emergency-export
+          EOF
+          ARCHIVE="vahren-cli-${TAG}-${TARGET}.tar.gz"
+          if [ "$IS_LINUX" = "true" ]; then
+            tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
+              -C dist/pkg -cf - vahren-cli README.txt | gzip -n -9 > "dist/$ARCHIVE"
+            (cd dist && sha256sum "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
+          else
+            tar -czf "dist/$ARCHIVE" -C dist/pkg vahren-cli README.txt
+            (cd dist && shasum -a 256 "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
+          fi
+          rm -rf dist/pkg
+          cat "dist/SHA256SUMS-${TARGET}.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vahren-cli-${{ matrix.target }}
+          path: dist/
+
+  publish-release-assets:
+    name: Merge Checksums & Attach Cross-Platform CLI Assets
+    needs: build-vahren-cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: collected
+          merge-multiple: true
+
+      - name: Merge per-platform SHA-256 checksums
+        shell: bash
+        run: |
+          cd collected
+          cat SHA256SUMS-*.txt | sort -k2 > SHA256SUMS-vahren-cli.txt
+          cat SHA256SUMS-vahren-cli.txt
+          sha256sum -c SHA256SUMS-vahren-cli.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vahren-cli-release-bundle
+          path: |
+            collected/vahren-cli-*.tar.gz
+            collected/SHA256SUMS-vahren-cli.txt
+
+      - name: Upload verified CLI archives & checksums to GitHub Release
+        if: github.ref_type == 'tag' || inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              collected/vahren-cli-*.tar.gz \
+              collected/SHA256SUMS-vahren-cli.txt \
+              --clobber
+          else
+            gh release create "$TAG" \
+              --prerelease \
+              --generate-notes \
+              collected/vahren-cli-*.tar.gz \
+              collected/SHA256SUMS-vahren-cli.txt
+          fi

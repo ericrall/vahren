@@ -667,8 +667,8 @@
             <span class="tag emerald">Disciplined Post-Audit Milestones · v0.2a &rarr; v1.0</span>
             <h3>Audit First, Cloud Second</h3>
             <p>
-              <strong>Now (Days 1–60)</strong>: First-100 Design Partners validation + €50k NLnet NGI0 Commons grant &amp; Radically Open Security Audit #1 (<a href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">read proposal &rarr;</a>).<br/>
-              <strong><code>v0.2a</code></strong>: iOS Companion + 25 GB Swiss/Icelandic E2EE Sync + Swiss HSM Shard 5 ($6/mo) after Audit #1 &amp; <em>Stiftung</em> incorporation.<br/>
+              <strong>Now (Days 1–60)</strong>: First-100 Design Partners validation + €50k NLnet NGI0 Commons grant &amp; Radically Open Security Audit #1 (<a href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">proposal</a> · <a href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">audit scope</a> · <a href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">reproducible builds</a>).<br/>
+              <strong><code>v0.2a</code></strong>: iOS Companion + 25 GB Swiss/Icelandic E2EE Sync + Swiss HSM Shard 5 ($6/mo) after Audit #1 &amp; <em>Stiftung</em> incorporation (protocol already proven offline in <code>vahren-sync</code>).<br/>
               <strong><code>v0.2b</code></strong>: Metered OHTTP Confidential Frontier AI ($19/mo) + Split PQ-KVAC.<br/>
               <strong><code>v0.3 &rarr; v1.0</code></strong>: Asynchronous Household Estate Vaults, $69 Presence Key + Vahren Home OS, then bar-backed <em>Kovel</em> pilots &amp; OpenTitan Cube.
             </p>
@@ -730,9 +730,9 @@
           </table>
 
           <div class="cmd-box">
-            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cd ../vahren-app &amp;&amp; cargo test --release -p vahren-vault -p vahren-cli</code>
+            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cd ../vahren-app &amp;&amp; cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync</code>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-              <span class="tag emerald">Unit + Proptest + CLI · Zero RSA · Zero Unsafe</span>
+              <span class="tag emerald">Unit + Proptest + CLI + ZK Sync · Zero RSA · Zero Unsafe</span>
               <button type="button" class="copy-btn" id="copyCmdBtn" onclick="copyCargoCmd()">Copy</button>
             </div>
           </div>

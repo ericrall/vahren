@@ -749,6 +749,7 @@ mod tests {
         assert!(!contains_subslice(&all_disk_bytes, secret_body.as_bytes()));
         assert!(!contains_subslice(&all_disk_bytes, b"SECRET_USB_VOLUME_9912"));
         assert!(!contains_subslice(&all_disk_bytes, b"pbee_token_dir"));
+        assert!(!contains_subslice(&all_disk_bytes, b"cfg-000000"));
         assert!(!contains_subslice(&all_disk_bytes, CHAMBER_INNER_HEARTH.as_bytes()));
         assert!(!contains_subslice(&all_disk_bytes, CHAMBER_FAMILY_ESTATE.as_bytes()));
     }

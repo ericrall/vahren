@@ -1,0 +1,21 @@
+[package]
+name = "vahren-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-knowledge encrypted delta sync protocol, fork-preserving journal merge, and FIPS 205 SLH-DSA authenticated Swiss HSM Shard 5 liveness gate for Vahren v0.2a (zero-RSA, zero-network protocol crate)."
+
+[dependencies]
+vahren-core = { path = "../../../vahren-core" }
+vahren-vault = { path = "../vahren-vault" }
+blake3 = "1.8.9"
+chacha20poly1305 = "0.10.1"
+hex = "0.4.3"
+rand = "0.8.5"
+rand_core = "0.6.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+[dev-dependencies]
+proptest = "1.6"

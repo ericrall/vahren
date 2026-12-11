@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/vahren-vault",
     "crates/vahren-cli",
+    "crates/vahren-sync",
     "src-tauri",
 ]
 

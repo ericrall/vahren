@@ -39,8 +39,15 @@ use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use zeroize::Zeroize;
 
-const REAL_CONFIG_RECORD_ID: &str = "cfg-0000000000000000000000000001";
+const LEGACY_REAL_CONFIG_RECORD_ID: &str = "cfg-0000000000000000000000000001";
 const INITIAL_CHAFF_ROWS: usize = 8;
+
+/// Derives an opaque 32-hex-char record ID for `RealVaultConfig` indistinguishable from
+/// ordinary journal entry IDs and chaff row IDs on disk.
+fn opaque_real_config_record_id(keys: &UnlockedKeys) -> String {
+    let hash = blake3::keyed_hash(&keys.primary_root, b"VAHREN-CONFIG-ID-v1");
+    hex::encode(&hash.as_bytes()[..16])
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -250,6 +257,7 @@ impl EncryptedStore {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
              PRAGMA secure_delete = ON;
+             PRAGMA temp_store = MEMORY;
              PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS vault_header (
                  slot_id INTEGER PRIMARY KEY,
@@ -776,16 +784,31 @@ impl EncryptedStore {
             return Ok(RealVaultConfig::default());
         }
         let bucket_tag = keys.chamber_bucket_tag(CHAMBER_REAL_CONFIG);
+        let opaque_id = opaque_real_config_record_id(keys);
         let row = self
             .conn
             .query_row(
                 "SELECT record_id, bucket_tag, nonce, blob, aux_tag
                  FROM records WHERE record_id = ?1 AND bucket_tag = ?2",
-                params![REAL_CONFIG_RECORD_ID, bucket_tag.as_slice()],
+                params![opaque_id, bucket_tag.as_slice()],
                 parse_raw_record_row,
             )
             .optional()
             .map_err(|e| format!("Failed reading encrypted config: {e}"))?;
+
+        let row = match row {
+            Some(r) => Some(r),
+            None => self
+                .conn
+                .query_row(
+                    "SELECT record_id, bucket_tag, nonce, blob, aux_tag
+                     FROM records WHERE record_id = ?1 AND bucket_tag = ?2",
+                    params![LEGACY_REAL_CONFIG_RECORD_ID, bucket_tag.as_slice()],
+                    parse_raw_record_row,
+                )
+                .optional()
+                .map_err(|e| format!("Failed reading legacy encrypted config: {e}"))?,
+        };
 
         let Some(row) = row else {
             return Ok(RealVaultConfig::default());
@@ -806,14 +829,15 @@ impl EncryptedStore {
         let json = serde_json::to_vec(cfg).map_err(|e| format!("Config encode error: {e}"))?;
         let key = keys.chamber_key(CHAMBER_REAL_CONFIG);
         let bucket_tag = keys.chamber_bucket_tag(CHAMBER_REAL_CONFIG);
-        let (nonce, blob) = encrypt_record_aead(&key, REAL_CONFIG_RECORD_ID, &bucket_tag, &json)?;
+        let opaque_id = opaque_real_config_record_id(keys);
+        let (nonce, blob) = encrypt_record_aead(&key, &opaque_id, &bucket_tag, &json)?;
         let aux_tag = random_32_bytes();
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO records (record_id, bucket_tag, nonce, blob, aux_tag)
                  VALUES (?1, ?2, ?3, ?4, ?5)",
                 params![
-                    REAL_CONFIG_RECORD_ID,
+                    opaque_id,
                     bucket_tag.as_slice(),
                     nonce.as_slice(),
                     blob.as_slice(),
@@ -821,6 +845,11 @@ impl EncryptedStore {
                 ],
             )
             .map_err(|e| format!("Failed saving encrypted config: {e}"))?;
+        // Clean up any pre-hardening static config ID row from earlier alpha vaults
+        let _ = self.conn.execute(
+            "DELETE FROM records WHERE record_id = ?1 AND bucket_tag = ?2",
+            params![LEGACY_REAL_CONFIG_RECORD_ID, bucket_tag.as_slice()],
+        );
         Ok(())
     }
 
