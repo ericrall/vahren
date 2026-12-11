@@ -209,13 +209,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               collected/vahren-cli-*.tar.gz \
               collected/SHA256SUMS-vahren-cli.txt \
               --clobber
           else
             gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
               --prerelease \
               --generate-notes \
               collected/vahren-cli-*.tar.gz \
