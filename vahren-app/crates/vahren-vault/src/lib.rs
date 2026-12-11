@@ -41,8 +41,8 @@ use crate::recovery_kit::{
     write_printable_recovery_sheet,
 };
 use crate::store::{
-    AiReflection, AttachmentMeta, EncryptedStore, JournalRecord, ListRecordsResult, RawDiskProof,
-    RecordDraft, SanctuaryPulse, SearchHit,
+    AiReflection, AttachmentMeta, EncryptedStore, ForensicVaultAudit, JournalRecord,
+    ListRecordsResult, RawDiskProof, RecordDraft, SanctuaryPulse, SearchHit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +91,12 @@ impl SanctuaryVault {
             kdf,
             ai_config: LocalAiConfig::default(),
         })
+    }
+
+    /// Runs a read-only forensic schema & padding audit on any `vault.db` without a passphrase.
+    pub fn forensic_audit_path(db_path: impl AsRef<Path>) -> Result<ForensicVaultAudit, String> {
+        let store = EncryptedStore::open_readonly(db_path)?;
+        store.forensic_audit()
     }
 
     pub fn set_ai_config(&mut self, config: LocalAiConfig) {
@@ -145,7 +151,7 @@ impl SanctuaryVault {
                 cfg.pbee_record_ids.len(),
                 cfg.idle_lock_minutes,
                 cfg.preferred_ai_model,
-                self.store.has_recovery_slot_configured(),
+                cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
             )
         } else {
             (None, false, 0, 15, None, false)

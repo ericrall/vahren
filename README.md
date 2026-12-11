@@ -1,7 +1,7 @@
 # Vahren — The Digital Sanctuary Founding Blueprint
 
-**Version:** 1.1 (Public Specification, Clickable UX Prototype & Rust Reference PoC)  
-**Date:** December 9, 2026  
+**Version:** `v0.2.0-alpha` (Public Blueprint, Playable Zero-Tracker Prototype, Zero-RSA Rust PoC, Native Desktop Sanctuary & Standalone `vahren-cli`)  
+**Date:** December 11, 2026  
 **Mission:** To construct the purest structurally verifiable organization, cryptographic system, and human-centered experience capable of earning an individual's *implicit, unhesitating trust* — a true digital asylum where a person may store their entire life, thoughts, memories, intimate circle, and private AI reflections with safety rivaling or surpassing attorney-client and doctor-patient sanctuary, delivered with plug-and-play simplicity and sustained by trust-preserving economics.
 
 ### Quickstart — Play the UX & Verify the Cryptography Yourself
@@ -11,7 +11,10 @@
   cd vahren-core && cargo test --release && cargo run --release
   ```
   Verifies zero-`unsafe`, **zero-RSA** NIST `FIPS 203 ML-KEM-1024` IND-CCA `X-Wing` Triple-Hybrid (`0.24 ms`), `FIPS 205 SLH-DSA-SHAKE-256f` Merkle Tree Certificates, Tier-0 PBEE XOR/Zeroize, 3-of-5 `GF(256)` Heirloom `INCINERATE` isolation (`0.04 ms`), and **Post-Quantum RFC 9576 Split KVAC** (`ML-KEM-1024` + `SLH-DSA` Epoch Merkle + `BLAKE3` KVAC + `SHA3-256` nullifier).
-- **Founding Essay & Launch Kit:** Read [launch/MANIFESTO.md](./launch/MANIFESTO.md) and [launch/LAUNCH-POSTS.md](./launch/LAUNCH-POSTS.md).
+- **Runnable `v0.2.0-alpha` Native Desktop Sanctuary & Standalone CLI ([vahren-app/](./vahren-app/README.md)):**
+  - Zero-Node, zero-RSA macOS/Linux Tauri v2 desktop app (`Vahren.app`) with Argon2id + 3-slot uniform headers (Real, Travel Decoy, 24-word printable Recovery Sheet), forensically hardened SQLite + `VACUUM INTO` backups, native macOS Touch ID hardware-purged on `⌘⇧L` Constitutional Lockdown, streaming `127.0.0.1` 3-lens local AI + Weekly Thread, Markdown preview, `#tags`, `⌘K` search, in-RAM encrypted voice memos, USB PBEE splitting, and personalized 3-of-5 guardian packets.
+  - Standalone zero-GUI, zero-network verifier ([vahren-cli](./vahren-app/crates/vahren-cli/src/main.rs)) for passphrase-free forensic inspection (`inspect`), shard verification (`verify-shard`), 3-of-5 heir recovery (`heirloom-recover`), and read-only 24-word emergency recovery (`emergency-recover`).
+- **Founding Essay, Product Strategy, NLnet Grant & Design-Partner Kit:** [launch/MANIFESTO.md](./launch/MANIFESTO.md) · [launch/LAUNCH-POSTS.md](./launch/LAUNCH-POSTS.md) · [launch/NLNET-NGI0-PROPOSAL.md](./launch/NLNET-NGI0-PROPOSAL.md) · [launch/DESIGN-PARTNER-OUTREACH.md](./launch/DESIGN-PARTNER-OUTREACH.md) · [product/PRODUCT-VISION-AND-STRATEGY.md](./product/PRODUCT-VISION-AND-STRATEGY.md).
 
 ### Why We Start Small: The `v0.1` Wedge (`Inner Hearth + Heirloom Vault`)
 The 6-layer specification below describes a 10-year sovereign cathedral, **not** an "everything app" built at once. To avoid scope collapse and deliver immediate single-player value to User #1 with zero network effects, **`v0.1` ships strictly one wedge**:
@@ -21,8 +24,8 @@ The 6-layer specification below describes a 10-year sovereign cathedral, **not**
 
 *Sequencing:* `v0.1` (Inner Hearth + Heirloom) → `v0.2` (PQ Split KVAC Swiss Sync & Confidential GPU Burst + Life Admin) → `v0.3` (Repudiable `PQXDH`/`SPQR` Intimate Circle) → `v0.4` (*Kovel* Privileged Chambers) → `v1.0` (Custom OpenTitan **Vahren Cube**).
 
-### Author's Note & What Is Not Built Yet
-This repository is an **open founding RFC, playable UX prototype, and unaudited Rust cryptographic PoC** authored in December 2026 — not a finished consumer app or incorporated foundation yet. I published the full stack openly before incorporation specifically to invite ruthless adversarial review from **applied cryptographers** (poke holes in the `X-Wing` triple combiner, PBEE entropy boundaries, and RFC 9576 PQ Split KVAC), **Rust/local-first systems engineers** interested in building the `v0.1` wedge, and **Swiss/US trust & privacy counsel**. Open an issue or PR — every critique strengthens the foundation.
+### Author's Note & Honest Project Status (Pre-Audit Local Alpha · Pre-Incorporation)
+`vahren-core`, `vahren-vault`, `vahren-cli`, and `Vahren.app` compile and pass automated integration + `proptest` cryptographic invariant suites today, **but have not yet undergone an independent external security audit** (a `€50,000` [NLnet NGI0 Commons grant proposal](./launch/NLNET-NGI0-PROPOSAL.md) + Radically Open Security pre-audit request is ready to submit). The Swiss *Stiftung*, Wyoming PPT, cloud sync relays, Swiss HSM, and *Kovel* chambers are **open architectural targets not yet incorporated or deployed**. Do not rely on alpha builds for life-critical secrets prior to Audit #1. Open an issue or PR — every adversarial critique strengthens the foundation.
 
 ---
 

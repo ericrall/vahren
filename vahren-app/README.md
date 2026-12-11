@@ -1,6 +1,6 @@
 # Vahren `v0.2.0` — Native Desktop Sanctuary (`Inner Hearth` + `Heirloom Vault`)
 
-> **Pre-Audit Local Alpha Warning:** `vahren-core` and `vahren-app` compile and pass automated cryptographic and persistence tests (`8/8` + `9/9`), **but have not yet completed an independent third-party security audit**. Do not rely on alpha builds for life-critical secrets prior to Audit #1.
+> **Pre-Audit Local Alpha Warning:** `vahren-core`, `vahren-vault`, `vahren-cli`, and `Vahren.app` compile and pass automated integration + `proptest` cryptographic invariant suites, **but have not yet completed an independent third-party security audit**. Do not rely on alpha builds for life-critical secrets prior to Audit #1.
 
 A real, local-first, zero-Node, zero-RSA native desktop application built in Rust (`Tauri v2` + `vahren-vault` + `vahren-core` + bundled SQLite).
 
@@ -14,6 +14,7 @@ A real, local-first, zero-Node, zero-RSA native desktop application built in Rus
 | **Two-Location USB PBEE Splitting** | Pair any external USB drive or folder via native Finder dialog. Sealed `Inner Hearth` entries XOR-split ciphertext (`S_node` in `vault.db`, `S_token` in `<usb>/<id>.vtoken` using `OsRng` CSPRNG pads in software alpha; hardware UWB + TRNG arrive in future hardware). Live 3s presence polling + safe convert-to-standard unpair. |
 | **Encrypted Attachments, Voice Memos & Personalized 3-of-5 Guardian Packets** | Attach encrypted PDF wills, deeds, photos, or offline in-RAM recorded voice memos (playable offline via CSP `media-src 'self' blob:`). Name your 5 guardians and export 5 separate packet folders (`.vahren-shard` + printable `INSTRUCTIONS-FOR-GUARDIAN.html`). From a locked vault, select any 3 shards to verify & export a complete **Recovered Family Pack** (`.md` + decrypted PDFs/photos) while proving `Inner Hearth` stays unreadable. |
 | **Streaming `127.0.0.1` Local AI (3 Lenses + Weekly Thread)** | WebView CSP enforces `connect-src 'none'`. Rust `local_ai.rs` binds raw IPv4 `[127, 0, 0, 1]` (zero DNS/TLS) to stream tokens live from Ollama (`11434`) or llama.cpp/LM Studio (`8080`/`1234`) with instant Stop/Cancel, embedding-model filtering, 3 lenses (*Quiet Mirror*, *Clarify Decision*, *Socratic*), and Sunday **Weekly Thread** synthesis. |
+| **Standalone Zero-GUI Verifier (`vahren-cli`)** | Pure-Rust, zero-network, zero-RSA CLI ([crates/vahren-cli/src/main.rs](./crates/vahren-cli/src/main.rs)) for passphrase-free read-only forensic audits (`inspect`), single-shard checksum checks (`verify-shard`), 3-of-5 `GF(256)` estate recovery (`heirloom-recover`), and non-destructive 24-word sanctuary recovery (`emergency-recover`) decades from now without a GUI. |
 | **Calm Writing Room, Soft Trash & Offline Importers** | Write / Markdown Preview toggle, `#tags`, entry date backdating, Global `⌘K` Command Palette, 1.5s debounced auto-save, encrypted Soft Trash with Undo/Restore & Shred confirmation, local-only Sanctuary Pulse stats, ISO-8601 Markdown/JSON export, plus offline importers for Vahren JSON, Markdown/Obsidian folders, and ChatGPT `conversations.json`. |
 
 ---
@@ -36,11 +37,33 @@ Default encrypted vault location:
 - **Linux:** `~/.local/share/vahren/vault.db`
 - **Custom path override:** `VAHREN_VAULT_PATH=/tmp/test-vault.db cargo run --release -p vahren-desktop`
 
-## Run Cryptographic & Zero-Plaintext Verification Tests
+## Standalone Zero-GUI Heir & Forensic Verifier (`vahren-cli`)
 
 ```bash
 cd vahren-app
-cargo test --release -p vahren-vault -- --nocapture
+cargo build --release -p vahren-cli
+
+# 1. Passphrase-free read-only forensic container & padding audit
+./target/release/vahren-cli inspect /path/to/vault.db
+
+# 2. Verify any single 3-of-5 guardian shard checksum offline
+./target/release/vahren-cli verify-shard /path/to/shard-3.vahren-shard
+
+# 3. Reconstruct Family & Life estate pack from 3 shards (zero passphrase, zero GUI)
+./target/release/vahren-cli heirloom-recover /path/to/vault.db \
+  --shards shard1.vahren-shard shard3.vahren-shard shard5.vahren-shard \
+  --out ./recovered-family-pack
+
+# 4. Non-destructive full recovery from a 24-word Emergency Recovery Sheet (via stdin)
+cat recovery-words.txt | ./target/release/vahren-cli emergency-recover /path/to/vault.db \
+  --stdin --out ./emergency-export
+```
+
+## Run Cryptographic, Proptest & CLI Verification Tests
+
+```bash
+cd vahren-app
+cargo test --release -p vahren-vault -p vahren-cli -- --nocapture
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 

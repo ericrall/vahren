@@ -9,7 +9,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
   <meta property="og:title" content="Vahren — A Digital Sanctuary You Never Have to Trust Blindly" />
-  <meta property="og:description" content="Open sanctuary architecture, zero-tracker UX prototype, zero-RSA post-quantum Rust PoC, and local-first v0.1 desktop alpha." />
+  <meta property="og:description" content="Open sanctuary architecture, zero-tracker UX prototype, zero-RSA post-quantum Rust PoC, and local-first v0.2.0-alpha desktop sanctuary + CLI verifier." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Vahren — A Digital Sanctuary You Never Have to Trust Blindly" />
   <meta name="twitter:description" content="Calm, offline sanctuary for your private thoughts and family estate — open blueprint, local alpha, and zero-RSA Rust PoC." />
@@ -527,7 +527,7 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a class="nav-link hide-md" href="#layers">5 Shields</a>
-        <a class="nav-link hide-md" href="#wedge">v0.1 Wedge</a>
+        <a class="nav-link hide-md" href="#wedge">v0.2.0 Alpha</a>
         <a class="nav-link hide-md" href="#benchmarks">Rust Proof</a>
         <a class="nav-link hide-md" href="#honesty">Limits</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
@@ -540,7 +540,7 @@
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
         <a class="jump-chip" href="#layers">5 Shields</a>
-        <a class="jump-chip" href="#wedge">v0.1 Wedge</a>
+        <a class="jump-chip" href="#wedge">v0.2.0 Alpha</a>
         <a class="jump-chip" href="#benchmarks">Rust Proof</a>
         <a class="jump-chip" href="#honesty">Honest Limits</a>
         <a class="jump-chip" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
@@ -551,8 +551,8 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Open RFC &amp; Local Alpha · Zero External Requests · Zero Trackers</span>
-        <span class="proof-only">Pre-Audit Alpha · PBEE PoC · Zero-RSA Rust (NIST FIPS 203 / 205)</span>
+        <span class="calm-only">v0.2.0-alpha · Local Desktop + CLI · Zero External Requests · Zero Trackers</span>
+        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Proptest Fuzzed · Zero-RSA Rust (NIST FIPS 203 / 205)</span>
       </div>
       <h1>A digital sanctuary you never have to trust blindly.</h1>
       <p class="calm-only">
@@ -568,9 +568,9 @@
           <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           Try Interactive Prototype
         </a>
-        <a class="btn" href="https://github.com/ericrall/vahren/tree/main/vahren-app" target="_blank" rel="noopener">
+        <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">
           <svg class="ic" viewBox="0 0 24 24"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
-          Run v0.1 Desktop Alpha
+          Download v0.2.0-alpha + CLI
         </a>
         <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">
           Read Open Blueprint &rarr;
@@ -587,8 +587,8 @@
       </div>
       <div class="card" style="margin-top:26px;padding:16px 20px;border-color:rgba(217,171,84,0.38);background:rgba(217,171,84,0.06);max-width:780px;">
         <div style="font-size:13px;color:var(--text-secondary);">
-          <strong style="color:#fde68a;">Honest Project Status (Pre-Audit Alpha · Pre-Incorporation):</strong>
-          <code>vahren-core</code> and the local-first desktop app (<code>vahren-app</code>) compile and pass automated tests today, but have <strong>not yet undergone an independent external security audit</strong>. The Swiss <em>Stiftung</em>, Wyoming PPT, cloud sync relays, Swiss HSM, and <em>Kovel</em> chambers described below are <strong>open architectural targets not yet incorporated or deployed</strong>. Do not rely on alpha software for life-critical secrets prior to Audit #1.
+          <strong style="color:#fde68a;">Honest Project Status (v0.2.0 Pre-Audit Alpha · Pre-Incorporation):</strong>
+          <code>vahren-core</code>, the native desktop app (<code>Vahren.app</code>), and the standalone verifier (<code>vahren-cli</code>) compile and pass automated integration + <code>proptest</code> cryptographic invariant suites today, but have <strong>not yet undergone an independent external security audit</strong> (funding proposal ready for NLnet NGI0 Commons + Radically Open Security). The Swiss <em>Stiftung</em>, Wyoming PPT, cloud sync relays, Swiss HSM, and <em>Kovel</em> chambers described below are <strong>open architectural targets not yet incorporated or deployed</strong>. Do not rely on alpha software for life-critical secrets prior to Audit #1.
         </div>
       </div>
     </div>
@@ -613,7 +613,7 @@
             <span class="tag blue">Shield 2 · Legal Honesty</span>
             <h3>Real Privilege, Not Theater</h3>
             <p>We never claim software or a privacy policy creates courtroom privilege. Today's alpha stores zero data on servers and includes a zero-tell Travel Decoy; future <em>Kovel</em> rooms are designed for counsel-directed legal workflows.</p>
-            <div class="proof-block proof-detail">Shipped in v0.1 alpha: local zero-plaintext SQLite + dual-slot Travel Decoy. Planned (v1.0): counsel co-signed <em>Kovel</em> enclaves + biometric lockout.</div>
+            <div class="proof-block proof-detail">Shipped in v0.2.0-alpha: forensically hardened zero-plaintext SQLite + 3-slot uniform headers (Real, Travel Decoy, 24-word Recovery Sheet) + macOS Touch ID hardware-purged on <code>⌘⇧L</code> Constitutional Lockdown. Planned (v1.0): counsel co-signed <em>Kovel</em> enclaves.</div>
           </article>
 
           <article class="card">
@@ -627,7 +627,7 @@
             <span class="tag gold">Shield 4 · Life &amp; Death</span>
             <h3>Dignity Across Mortality</h3>
             <p>Your rawest private journal dies cleanly with you, while essential family documents pass smoothly to loved ones via 3-of-5 recovery shards — testable today with a live recovery fire drill.</p>
-            <div class="proof-block proof-detail">Shipped in v0.1 alpha: real 3-of-5 <code>GF(256)</code> Shamir <code>.vahren-shard</code> export/recovery proving <code>INCINERATE</code> vs. <code>BEQUEATH</code> key isolation. Planned (v0.2a): Swiss HSM 30-day abortable liveness gate.</div>
+            <div class="proof-block proof-detail">Shipped in v0.2.0-alpha: real 3-of-5 <code>GF(256)</code> Shamir personalized guardian packets (<code>.vahren-shard</code> + printable instructions) + standalone zero-GUI <code>vahren-cli</code> verifier proving <code>INCINERATE</code> vs. <code>BEQUEATH</code> isolation. Planned (v0.2a): Swiss HSM 30-day abortable liveness gate.</div>
           </article>
 
           <article class="card">
@@ -641,7 +641,7 @@
             <span class="tag rose">Shield 6 · Verification</span>
             <h3>Verify Every Line Yourself</h3>
             <p>Open-source Rust code with automated CI tests today; planned reproducible builds, monthly human-signed transparency reports, and independent external security audits funded before production launch.</p>
-            <div class="proof-block proof-detail">Shipped today: zero-<code>unsafe</code>, zero-RSA Rust workspace + GitHub Actions CI + <code>FIPS 205 SLH-DSA</code> Merkle proof PoC. Planned: Audit #1 (Least Authority / ROS) + reproducible release witnesses.</div>
+            <div class="proof-block proof-detail">Shipped today: zero-<code>unsafe</code>, zero-RSA Rust workspace + <code>proptest</code> invariant fuzzing + read-only <code>vahren-cli inspect</code> auditor + GitHub Actions CI + <code>FIPS 205 SLH-DSA</code> Merkle proof PoC. Planned: Audit #1 (NLnet / ROS / Least Authority).</div>
           </article>
         </div>
       </div>
@@ -650,24 +650,24 @@
     <section id="wedge">
       <div class="container">
         <div class="sec-eyebrow">Disciplined Sequencing · No "Everything App" Trap</div>
-        <h2 class="sec-title">Starting razor-sharp: The <code>v0.1</code> Wedge.</h2>
+        <h2 class="sec-title">Shipped Today: <code>v0.2.0-alpha</code> ("The Daily Sanctuary Habit").</h2>
         <p class="sec-sub">
-          The shields above map a multi-year sanctuary. To deliver real value to User #1 with zero network effects, <strong><code>v0.1</code> ships strictly one calm single-player desktop app</strong> first.
+          The shields above map a multi-year sanctuary. To deliver real daily value to User #1 with zero network effects, <strong><code>v0.2.0-alpha</code> ships one calm single-player desktop sanctuary + a zero-GUI standalone CLI verifier</strong> first.
         </p>
 
         <div class="grid-2">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">Built Today · v0.1 Local Desktop Alpha</span>
-            <h3>Inner Hearth Journal + Heirloom Vault</h3>
+            <span class="tag gold">Shipped Today · v0.2.0-alpha (Desktop + CLI)</span>
+            <h3>Inner Hearth + Heirloom Vault + <code>vahren-cli</code></h3>
             <p>
-              A real, zero-account macOS/Linux Tauri desktop app (<code>vahren-app/</code>) delivering (1) an <strong>encrypted offline journal</strong> with strictly <code>127.0.0.1</code> local Ollama/llama.cpp reflections and optional USB PBEE splitting, (2) <strong>1-tap Lockdown + zero-tell Travel Decoy</strong>, (3) <strong>real 3-of-5 <code>.vahren-shard</code> estate recovery</strong> separating private journals from family documents, and (4) <strong>1-click Markdown/JSON export</strong> from day one.
+              A real, zero-account macOS/Linux Tauri desktop app (<code>vahren-app/</code>) delivering: (1) <strong>Markdown preview, `#tags`, backdating, `⌘K` search, and in-RAM encrypted voice memos</strong>; (2) <strong>streaming <code>127.0.0.1</code> local AI</strong> (3 lenses + Sunday Weekly Thread) with optional USB PBEE splitting; (3) <strong>native macOS Touch ID</strong> hardware-purged on <code>⌘⇧L</code> Lockdown + zero-tell Travel Decoy; (4) <strong>24-word printable Recovery Sheet</strong> + atomic <code>VACUUM INTO</code> backups; (5) <strong>personalized 3-of-5 guardian packets</strong> &amp; encrypted PDF/photo attachments; and (6) <strong><code>vahren-cli</code></strong> for zero-GUI heir recovery and passphrase-free forensic inspection 30 years from now.
             </p>
           </div>
           <div class="card">
-            <span class="tag emerald">Re-Sequenced Expansion · v0.2 &rarr; v1.0</span>
-            <h3>Disciplined Post-PMF Milestones</h3>
+            <span class="tag emerald">Disciplined Post-Audit Milestones · v0.2a &rarr; v1.0</span>
+            <h3>Audit First, Cloud Second</h3>
             <p>
-              <strong><code>v0.2.0</code></strong>: Encrypted PDF/photo estate attachments, 1-click bundled local LLM, Touch ID quick-unlock, offline Whisper voice, Day One/Obsidian/ChatGPT importers.<br/>
+              <strong>Now (Days 1–60)</strong>: First-100 Design Partners validation + €50k NLnet NGI0 Commons grant &amp; Radically Open Security Audit #1 (<a href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener" style="text-decoration:underline;color:#fde68a;">read proposal &rarr;</a>).<br/>
               <strong><code>v0.2a</code></strong>: iOS Companion + 25 GB Swiss/Icelandic E2EE Sync + Swiss HSM Shard 5 ($6/mo) after Audit #1 &amp; <em>Stiftung</em> incorporation.<br/>
               <strong><code>v0.2b</code></strong>: Metered OHTTP Confidential Frontier AI ($19/mo) + Split PQ-KVAC.<br/>
               <strong><code>v0.3 &rarr; v1.0</code></strong>: Asynchronous Household Estate Vaults, $69 Presence Key + Vahren Home OS, then bar-backed <em>Kovel</em> pilots &amp; OpenTitan Cube.
@@ -682,7 +682,7 @@
         <div class="sec-eyebrow">Executable Cryptographic Proof</div>
         <h2 class="sec-title">Don't read claims — run <code>vahren-core</code> yourself.</h2>
         <p class="sec-sub">
-          Zero <code>unsafe</code> code, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, and 8/8 passing adversarial tests using pure-Rust NIST <code>FIPS 203</code>, <code>FIPS 205</code>, and <code>RFC 9576</code> Split PQ-KVAC (Apple Silicon release build):
+          Zero <code>unsafe</code> code, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, automated <code>proptest</code> cryptographic fuzzing, and standalone <code>vahren-cli</code> forensic verification using pure-Rust NIST <code>FIPS 203</code>, <code>FIPS 205</code>, and <code>RFC 9576</code> Split PQ-KVAC (Apple Silicon release build):
         </p>
 
         <div class="bench-wrap">
@@ -730,9 +730,9 @@
           </table>
 
           <div class="cmd-box">
-            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cargo run --release</code>
+            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cd ../vahren-app &amp;&amp; cargo test --release -p vahren-vault -p vahren-cli</code>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-              <span class="tag emerald">8 / 8 Tests · Zero RSA · Zero Unsafe</span>
+              <span class="tag emerald">Unit + Proptest + CLI · Zero RSA · Zero Unsafe</span>
               <button type="button" class="copy-btn" id="copyCmdBtn" onclick="copyCargoCmd()">Copy</button>
             </div>
           </div>

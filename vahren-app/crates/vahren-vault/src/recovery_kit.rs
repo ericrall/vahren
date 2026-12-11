@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::crypto::format_iso_utc;
-use crate::store::unix_timestamp_secs;
+use crate::export::{export_json_to_path, export_markdown_to_path};
+use crate::store::{EncryptedStore, unix_timestamp_secs};
 
 /// 256 distinct, easy-to-read English words (no homophones, no confusing prefixes).
 pub const WORDLIST: [&str; 256] = [
@@ -62,23 +63,98 @@ pub struct GeneratedRecoveryKit {
     pub saved_sheet_path: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EmergencyPackExportSummary {
+    pub output_dir: String,
+    pub markdown_path: String,
+    pub json_path: String,
+    pub records_exported: usize,
+    pub detached_pbee_skipped: usize,
+    pub attachments_written: usize,
+}
+
+/// Deterministic encoder from 23 bytes (184 bits) of entropy to 24 checksummed words + 32-byte KEK.
+pub fn encode_entropy_to_mnemonic(entropy: &[u8; 23]) -> (Vec<String>, [u8; 32], String) {
+    let checksum = compute_checksum_byte(entropy);
+
+    let mut raw24 = [0u8; 24];
+    raw24[..23].copy_from_slice(entropy);
+    raw24[23] = checksum;
+
+    let words: Vec<String> = raw24.iter().map(|&b| WORDLIST[b as usize].to_string()).collect();
+    let kek = derive_recovery_kek(entropy);
+    let fp = hex::encode(&blake3::hash(&kek).as_bytes()[..6]);
+
+    raw24.zeroize();
+    (words, kek, fp)
+}
+
 /// Generates a fresh 24-word checksummed mnemonic and derives its 32-byte wrapping KEK.
 pub fn generate_recovery_mnemonic() -> (Vec<String>, [u8; 32], String) {
     let mut entropy = [0u8; 23];
     OsRng.fill_bytes(&mut entropy);
-    let checksum = compute_checksum_byte(&entropy);
-
-    let mut raw24 = [0u8; 24];
-    raw24[..23].copy_from_slice(&entropy);
-    raw24[23] = checksum;
-
-    let words: Vec<String> = raw24.iter().map(|&b| WORDLIST[b as usize].to_string()).collect();
-    let kek = derive_recovery_kek(&entropy);
-    let fp = hex::encode(&blake3::hash(&kek).as_bytes()[..6]);
-
+    let out = encode_entropy_to_mnemonic(&entropy);
     entropy.zeroize();
-    raw24.zeroize();
-    (words, kek, fp)
+    out
+}
+
+/// Non-destructively recovers an entire Sanctuary (`Inner Hearth` + `Family & Life` + attachments)
+/// from Header Slot 2 using a 24-word Emergency Recovery Sheet, exporting open Markdown, JSON,
+/// and decrypted attachments into `dest_dir` without modifying `vault.db`.
+pub fn export_emergency_recovery_pack(
+    store: &EncryptedStore,
+    mnemonic_input: &str,
+    dest_dir: &Path,
+) -> Result<EmergencyPackExportSummary, String> {
+    let mut kek = parse_recovery_mnemonic(mnemonic_input)?;
+    let keys_res = store.unseal_recovery_slot_readonly(&kek);
+    kek.zeroize();
+    let keys = keys_res?;
+
+    fs::create_dir_all(dest_dir)
+        .map_err(|e| format!("Failed creating emergency recovery directory: {e}"))?;
+
+    let markdown_path = dest_dir.join("emergency-recovered-sanctuary.md");
+    let json_path = dest_dir.join("emergency-recovered-sanctuary.json");
+
+    let md_summary = export_markdown_to_path(store, &keys, &markdown_path)?;
+    let _json_summary = export_json_to_path(store, &keys, &json_path)?;
+
+    let attachments = store.list_all_decrypted_attachments(&keys)?;
+    let mut attachments_written = 0usize;
+    if !attachments.is_empty() {
+        let att_dir = dest_dir.join("attachments");
+        fs::create_dir_all(&att_dir)
+            .map_err(|e| format!("Failed creating attachments directory: {e}"))?;
+        for att in &attachments {
+            let safe_name: String = att
+                .meta
+                .filename
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let prefix = &att.meta.id[..att.meta.id.len().min(8)];
+            let dest = att_dir.join(format!("{prefix}_{safe_name}"));
+            fs::write(&dest, &att.data)
+                .map_err(|e| format!("Failed writing recovered attachment {}: {e}", dest.display()))?;
+            attachments_written += 1;
+        }
+    }
+
+    Ok(EmergencyPackExportSummary {
+        output_dir: dest_dir.display().to_string(),
+        markdown_path: markdown_path.display().to_string(),
+        json_path: json_path.display().to_string(),
+        records_exported: md_summary.records_exported,
+        detached_pbee_skipped: md_summary.detached_pbee_skipped,
+        attachments_written,
+    })
 }
 
 /// Validates a 24-word recovery phrase (case-insensitive, flexible whitespace/commas/numbers)

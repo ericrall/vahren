@@ -22,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rand::RngCore;
 use rand_core::OsRng;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use vahren_core::pbee::NodeShare;
 
@@ -67,6 +67,8 @@ pub struct RealVaultConfig {
     pub preferred_ai_model: Option<String>,
     #[serde(default)]
     pub pbee_record_ids: HashSet<String>,
+    #[serde(default)]
+    pub has_recovery_kit: bool,
 }
 
 impl Default for RealVaultConfig {
@@ -76,6 +78,7 @@ impl Default for RealVaultConfig {
             idle_lock_minutes: 15,
             preferred_ai_model: None,
             pbee_record_ids: HashSet::new(),
+            has_recovery_kit: false,
         }
     }
 }
@@ -200,6 +203,36 @@ pub(crate) struct RawAttachmentRow {
     pub blob: Vec<u8>,
 }
 
+/// Per-slot header metadata reported by non-destructive forensic inspection (`vahren-cli inspect`).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForensicSlotAudit {
+    pub slot_id: i64,
+    pub salt_bytes: usize,
+    pub nonce_bytes: usize,
+    pub wrapped_root_bytes: usize,
+    pub kdf_m_kib: u32,
+    pub kdf_t_cost: u32,
+    pub kdf_p_cost: u32,
+}
+
+/// Complete passphrase-free forensic audit report of a `vault.db` container.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForensicVaultAudit {
+    pub db_path: String,
+    pub file_bytes: u64,
+    pub tables: Vec<String>,
+    pub has_legacy_plaintext_settings: bool,
+    pub has_plaintext_pbee_column: bool,
+    pub header_slots: Vec<ForensicSlotAudit>,
+    pub all_header_slots_uniform: bool,
+    pub total_record_rows: usize,
+    pub all_record_blobs_512b_aligned: bool,
+    pub all_record_aux_tags_32b: bool,
+    pub total_attachment_rows: usize,
+    pub all_attachment_blobs_4k_aligned: bool,
+    pub passed_all_forensic_checks: bool,
+}
+
 pub struct EncryptedStore {
     conn: Connection,
     db_path: PathBuf,
@@ -247,6 +280,161 @@ impl EncryptedStore {
         let store = Self { conn, db_path };
         store.migrate_legacy_v010_if_needed()?;
         Ok(store)
+    }
+
+    /// Opens an existing `vault.db` strictly read-only (never mutates file, creates tables,
+    /// or touches WAL) — ideal for independent forensic inspection and heir/emergency recovery.
+    pub fn open_readonly(db_path: impl AsRef<Path>) -> Result<Self, String> {
+        let db_path = db_path.as_ref().to_path_buf();
+        if !db_path.exists() {
+            return Err(format!("Vault database not found: {}", db_path.display()));
+        }
+        let conn = Connection::open_with_flags(
+            &db_path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| format!("Failed opening SQLite vault read-only: {e}"))?;
+        Ok(Self { conn, db_path })
+    }
+
+    /// Runs a non-destructive cryptographic & schema forensic audit without needing any passphrase.
+    pub fn forensic_audit(&self) -> Result<ForensicVaultAudit, String> {
+        let file_bytes = fs::metadata(&self.db_path).map(|m| m.len()).unwrap_or(0);
+
+        let mut tables = Vec::new();
+        {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+                )
+                .map_err(|e| format!("Failed querying sqlite_master: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(|e| format!("Failed reading tables: {e}"))?;
+            for row in rows {
+                tables.push(row.map_err(|e| format!("Table row error: {e}"))?);
+            }
+        }
+
+        let has_legacy_plaintext_settings = tables.iter().any(|t| t == "settings");
+
+        let mut has_plaintext_pbee_column = false;
+        if tables.iter().any(|t| t == "records") {
+            let mut stmt = self
+                .conn
+                .prepare("PRAGMA table_info(records)")
+                .map_err(|e| format!("Failed reading records schema: {e}"))?;
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| format!("Records pragma failed: {e}"))?;
+            for col in cols {
+                let name = col.map_err(|e| format!("Column error: {e}"))?;
+                if name == "pbee_sealed" || name == "pbee_auth_tag" {
+                    has_plaintext_pbee_column = true;
+                }
+            }
+        }
+
+        let mut header_slots = Vec::new();
+        if tables.iter().any(|t| t == "vault_header") {
+            let mut stmt = self
+                .conn
+                .prepare(
+                    "SELECT slot_id, length(salt), length(nonce), length(wrapped_root), kdf_m_kib, kdf_t_cost, kdf_p_cost
+                     FROM vault_header ORDER BY slot_id",
+                )
+                .map_err(|e| format!("Failed inspecting vault_header: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(ForensicSlotAudit {
+                        slot_id: r.get(0)?,
+                        salt_bytes: r.get::<_, i64>(1)? as usize,
+                        nonce_bytes: r.get::<_, i64>(2)? as usize,
+                        wrapped_root_bytes: r.get::<_, i64>(3)? as usize,
+                        kdf_m_kib: r.get::<_, i64>(4)? as u32,
+                        kdf_t_cost: r.get::<_, i64>(5)? as u32,
+                        kdf_p_cost: r.get::<_, i64>(6)? as u32,
+                    })
+                })
+                .map_err(|e| format!("Header slot map failed: {e}"))?;
+            for s in rows {
+                header_slots.push(s.map_err(|e| format!("Slot row error: {e}"))?);
+            }
+        }
+
+        let slot_ids: Vec<i64> = header_slots.iter().map(|s| s.slot_id).collect();
+        let all_header_slots_uniform = slot_ids == vec![0, 1, 2]
+            && header_slots.iter().all(|s| {
+                s.salt_bytes == 16
+                    && s.nonce_bytes == 24
+                    && s.wrapped_root_bytes == SEALED_HEADER_LEN
+            });
+
+        let mut total_record_rows = 0usize;
+        let mut all_record_blobs_512b_aligned = true;
+        let mut all_record_aux_tags_32b = true;
+        if tables.iter().any(|t| t == "records") {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT length(blob), length(aux_tag) FROM records")
+                .map_err(|e| format!("Failed inspecting records blobs: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)))
+                .map_err(|e| format!("Records map failed: {e}"))?;
+            for row in rows {
+                let (blob_len, aux_len) = row.map_err(|e| format!("Record length error: {e}"))?;
+                total_record_rows += 1;
+                if blob_len < 512 + 16 || blob_len % 512 != 16 {
+                    all_record_blobs_512b_aligned = false;
+                }
+                if aux_len != 32 {
+                    all_record_aux_tags_32b = false;
+                }
+            }
+        }
+
+        let mut total_attachment_rows = 0usize;
+        let mut all_attachment_blobs_4k_aligned = true;
+        if tables.iter().any(|t| t == "attachments") {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT length(blob) FROM attachments")
+                .map_err(|e| format!("Failed inspecting attachments blobs: {e}"))?;
+            let rows = stmt
+                .query_map([], |r| Ok(r.get::<_, i64>(0)? as usize))
+                .map_err(|e| format!("Attachments map failed: {e}"))?;
+            for row in rows {
+                let blob_len = row.map_err(|e| format!("Attachment length error: {e}"))?;
+                total_attachment_rows += 1;
+                if blob_len < 4096 + 16 || blob_len % 4096 != 16 {
+                    all_attachment_blobs_4k_aligned = false;
+                }
+            }
+        }
+
+        let passed_all_forensic_checks = !has_legacy_plaintext_settings
+            && !has_plaintext_pbee_column
+            && all_header_slots_uniform
+            && all_record_blobs_512b_aligned
+            && all_record_aux_tags_32b
+            && all_attachment_blobs_4k_aligned;
+
+        Ok(ForensicVaultAudit {
+            db_path: self.db_path.display().to_string(),
+            file_bytes,
+            tables,
+            has_legacy_plaintext_settings,
+            has_plaintext_pbee_column,
+            header_slots,
+            all_header_slots_uniform,
+            total_record_rows,
+            all_record_blobs_512b_aligned,
+            all_record_aux_tags_32b,
+            total_attachment_rows,
+            all_attachment_blobs_4k_aligned,
+            passed_all_forensic_checks,
+        })
     }
 
     /// Cleanly upgrades an early `v0.1.0` vault schema (which had `pbee_sealed` / `settings`)
@@ -386,6 +574,10 @@ impl EncryptedStore {
     }
 
     /// Seals the living owner's Real keys into Header Slot 2 under a 24-word Recovery Kit KEK.
+    ///
+    /// Uses uniform OS CSPRNG salt bytes so Slot 2 remains statistically indistinguishable
+    /// from an unconfigured chaff slot on disk (`has_recovery_kit` is stored encrypted inside
+    /// `RealVaultConfig`).
     pub fn seal_recovery_slot(
         &self,
         keys: &UnlockedKeys,
@@ -395,7 +587,8 @@ impl EncryptedStore {
         if keys.mode != VaultMode::Real {
             return Err("Recovery sheet unavailable in current mode".into());
         }
-        let salt = [0u8; 16];
+        let mut salt = [0u8; 16];
+        OsRng.fill_bytes(&mut salt);
         let mut nonce_bytes = [0u8; 24];
         OsRng.fill_bytes(&mut nonce_bytes);
 
@@ -424,24 +617,21 @@ impl EncryptedStore {
             wrapped_root,
         };
         self.write_header_slot(&slot2)?;
+        let mut cfg = self.load_real_config(keys)?;
+        cfg.has_recovery_kit = true;
+        self.save_real_config(keys, &cfg)?;
         self.checkpoint_and_scrub();
         Ok(())
     }
 
-    /// Recovers Real keys from Header Slot 2 using a validated 24-word Recovery Kit KEK
-    /// and re-seals Slot 0 under `new_real_passphrase`.
-    pub fn recover_slot0_with_recovery_kek(
+    /// Unseals Header Slot 2 strictly in memory without modifying `vault.db`.
+    pub fn unseal_recovery_slot_readonly(
         &self,
         recovery_kek: &[u8; 32],
-        new_real_passphrase: &str,
-        kdf: KdfParams,
     ) -> Result<UnlockedKeys, String> {
-        if new_real_passphrase.trim().len() < 6 {
-            return Err("New passphrase must be at least 6 characters".into());
-        }
-        let slot2 = self
-            .read_header_slot(2)?
-            .ok_or_else(|| "No Emergency Recovery Sheet has been generated for this vault".to_string())?;
+        let slot2 = self.read_header_slot(2)?.ok_or_else(|| {
+            "No Emergency Recovery Sheet has been generated for this vault".to_string()
+        })?;
 
         let cipher = XChaCha20Poly1305::new(recovery_kek.into());
         let mut plain = cipher
@@ -464,11 +654,25 @@ impl EncryptedStore {
         secondary_root.copy_from_slice(&plain[32..]);
         plain.zeroize();
 
-        let keys = UnlockedKeys {
+        Ok(UnlockedKeys {
             primary_root,
             secondary_root,
             mode: VaultMode::Real,
-        };
+        })
+    }
+
+    /// Recovers Real keys from Header Slot 2 using a validated 24-word Recovery Kit KEK
+    /// and re-seals Slot 0 under `new_real_passphrase`.
+    pub fn recover_slot0_with_recovery_kek(
+        &self,
+        recovery_kek: &[u8; 32],
+        new_real_passphrase: &str,
+        kdf: KdfParams,
+    ) -> Result<UnlockedKeys, String> {
+        if new_real_passphrase.trim().len() < 6 {
+            return Err("New passphrase must be at least 6 characters".into());
+        }
+        let keys = self.unseal_recovery_slot_readonly(recovery_kek)?;
 
         // Ensure new real passphrase doesn't accidentally collide with Slot 1 Decoy
         if let Some(slot1) = self.read_header_slot(1)?
@@ -1163,8 +1367,46 @@ impl EncryptedStore {
             total_attachments,
             distinct_active_days_30d: days.len(),
             pbee_sealed_count: cfg.pbee_record_ids.len(),
-            has_recovery_kit: self.has_recovery_slot_configured(),
+            has_recovery_kit: cfg.has_recovery_kit || self.has_recovery_slot_configured(),
         })
+    }
+
+    /// Decrypts every attachment belonging to the active unlocked Real chambers (for offline
+    /// emergency recovery exports).
+    pub(crate) fn list_all_decrypted_attachments(
+        &self,
+        keys: &UnlockedKeys,
+    ) -> Result<Vec<EncryptedAttachmentPayload>, String> {
+        let chambers: &[&str] = match keys.mode {
+            VaultMode::Real => &[CHAMBER_INNER_HEARTH, CHAMBER_FAMILY_ESTATE],
+            VaultMode::Decoy => &[
+                CHAMBER_DECOY_NOTES,
+                CHAMBER_DECOY_PACKING,
+                CHAMBER_DECOY_RECIPES,
+            ],
+        };
+        let all_raw = self.list_all_raw_attachments()?;
+        let mut out = Vec::new();
+        for &ch in chambers {
+            let tag = keys.chamber_bucket_tag(ch);
+            let mut key = keys.chamber_key(ch);
+            for raw in &all_raw {
+                if raw.bucket_tag == tag
+                    && let Ok(plain) = decrypt_attachment_aead(
+                        &key,
+                        &raw.id,
+                        &raw.bucket_tag,
+                        &raw.nonce,
+                        &raw.blob,
+                    )
+                    && let Ok(payload) = serde_json::from_slice::<EncryptedAttachmentPayload>(&plain)
+                {
+                    out.push(payload);
+                }
+            }
+            key.zeroize();
+        }
+        Ok(out)
     }
 
     // -------------------------------------------------------------------------

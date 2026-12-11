@@ -1,0 +1,18 @@
+[package]
+name = "vahren-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Standalone zero-GUI, zero-network, zero-RSA heir recovery and forensic vault verifier for Vahren (NLnet Milestone M3)."
+
+[[bin]]
+name = "vahren-cli"
+path = "src/main.rs"
+
+[dependencies]
+vahren-vault = { path = "../vahren-vault" }
+serde_json = "1.0"
+zeroize = "1.9.2"
+
+[dev-dependencies]
+tempfile = "3.15"

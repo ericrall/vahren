@@ -70,6 +70,60 @@ pub struct HeirPackExportSummary {
     pub attachments_written: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShardVerificationReport {
+    pub path: String,
+    pub format: String,
+    pub index: u8,
+    pub threshold: u8,
+    pub total_shares: u8,
+    pub label: String,
+    pub created_utc: String,
+    pub checksum_blake3: String,
+    pub shard_bytes: usize,
+    pub checksum_valid: bool,
+}
+
+/// Independently verifies a single `.vahren-shard` file offline (JSON schema, format version,
+/// hex payload length, and BLAKE3 integrity checksum).
+pub fn verify_shard_file(path: &Path) -> Result<ShardVerificationReport, String> {
+    let raw = fs::read_to_string(path)
+        .map_err(|e| format!("Failed reading shard {}: {e}", path.display()))?;
+    let parsed: ShardFilePayload = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid shard JSON in {}: {e}", path.display()))?;
+    if parsed.format != SHARD_FORMAT_VERSION {
+        return Err(format!(
+            "Unsupported shard format '{}' in {}",
+            parsed.format,
+            path.display()
+        ));
+    }
+    let bytes = hex::decode(&parsed.shard_hex)
+        .map_err(|_| format!("Corrupt hex payload in {}", path.display()))?;
+    let expected = compute_shard_checksum(parsed.index, &bytes);
+    let checksum_valid = expected == parsed.checksum_blake3;
+    if !checksum_valid {
+        return Err(format!(
+            "Checksum mismatch in {} (expected {}, got {})",
+            path.display(),
+            expected,
+            parsed.checksum_blake3
+        ));
+    }
+    Ok(ShardVerificationReport {
+        path: path.display().to_string(),
+        format: parsed.format,
+        index: parsed.index,
+        threshold: parsed.threshold,
+        total_shares: parsed.total_shares,
+        label: parsed.label,
+        created_utc: format_iso_utc(parsed.created_at),
+        checksum_blake3: parsed.checksum_blake3,
+        shard_bytes: bytes.len(),
+        checksum_valid,
+    })
+}
+
 const DEFAULT_SHARD_LABELS: [(&str, &str); 5] = [
     (
         "shard-1-personal-key.vahren-shard",
