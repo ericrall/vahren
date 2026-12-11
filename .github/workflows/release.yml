@@ -10,12 +10,17 @@ on:
         description: 'Optional existing GitHub Release tag (e.g. v0.2.0-alpha) to attach built CLI archives & SHA256SUMS'
         required: false
         default: ''
+      include_macos:
+        description: 'Also queue macos-15 arm64 runner (may queue on GitHub free tier)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
 
 jobs:
-  build-vahren-cli:
+  build-vahren-cli-linux:
     name: Build vahren-cli (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -24,13 +29,8 @@ jobs:
         include:
           - target: linux-x86_64
             os: ubuntu-latest
-            is_linux: true
           - target: linux-aarch64
             os: ubuntu-24.04-arm
-            is_linux: true
-          - target: macos-arm64
-            os: macos-latest
-            is_linux: false
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,7 +52,6 @@ jobs:
           EPOCH="$(git log -1 --pretty=%ct)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "epoch=$EPOCH" >> "$GITHUB_OUTPUT"
-          echo "Building tag=$TAG at SOURCE_DATE_EPOCH=$EPOCH"
 
       - name: Verify zero RSA crates across locked workspace
         working-directory: vahren-app
@@ -87,7 +86,6 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           TARGET: ${{ matrix.target }}
           EPOCH: ${{ steps.meta.outputs.epoch }}
-          IS_LINUX: ${{ matrix.is_linux }}
         run: |
           mkdir -p dist/pkg
           cp vahren-app/target/release/vahren-cli dist/pkg/vahren-cli
@@ -104,14 +102,9 @@ jobs:
             cat recovery-words.txt | ./vahren-cli emergency-recover /path/to/vault.db --stdin --out ./emergency-export
           EOF
           ARCHIVE="vahren-cli-${TAG}-${TARGET}.tar.gz"
-          if [ "$IS_LINUX" = "true" ]; then
-            tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
-              -C dist/pkg -cf - vahren-cli README.txt | gzip -n -9 > "dist/$ARCHIVE"
-            (cd dist && sha256sum "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
-          else
-            tar -czf "dist/$ARCHIVE" -C dist/pkg vahren-cli README.txt
-            (cd dist && shasum -a 256 "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
-          fi
+          tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
+            -C dist/pkg -cf - vahren-cli README.txt | gzip -n -9 > "dist/$ARCHIVE"
+          (cd dist && sha256sum "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
           rm -rf dist/pkg
           cat "dist/SHA256SUMS-${TARGET}.txt"
 
@@ -120,9 +113,73 @@ jobs:
           name: vahren-cli-${{ matrix.target }}
           path: dist/
 
+  build-vahren-cli-macos:
+    name: Build vahren-cli (macos-arm64)
+    if: github.ref_type == 'tag' || inputs.include_macos == true
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Determine release tag & deterministic SOURCE_DATE_EPOCH
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            TAG="${{ inputs.release_tag }}"
+          else
+            TAG="dev-$(git rev-parse --short HEAD)"
+          fi
+          EPOCH="$(git log -1 --pretty=%ct)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "epoch=$EPOCH" >> "$GITHUB_OUTPUT"
+
+      - name: Run vahren-cli E2E integration tests (--locked)
+        working-directory: vahren-app
+        shell: bash
+        run: cargo test --release --locked -p vahren-cli
+
+      - name: Build deterministic stripped vahren-cli binary
+        working-directory: vahren-app
+        shell: bash
+        env:
+          SOURCE_DATE_EPOCH: ${{ steps.meta.outputs.epoch }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '1'
+          CARGO_PROFILE_RELEASE_STRIP: 'symbols'
+        run: |
+          export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/vahren-src --remap-path-prefix=$HOME=/home/builder"
+          cargo build --release --locked -p vahren-cli
+          ./target/release/vahren-cli --version
+
+      - name: Package archive & SHA-256 checksum
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p dist/pkg
+          cp vahren-app/target/release/vahren-cli dist/pkg/vahren-cli
+          chmod 0755 dist/pkg/vahren-cli
+          ARCHIVE="vahren-cli-${TAG}-macos-arm64.tar.gz"
+          tar -czf "dist/$ARCHIVE" -C dist/pkg vahren-cli
+          (cd dist && shasum -a 256 "$ARCHIVE" > "SHA256SUMS-macos-arm64.txt")
+          rm -rf dist/pkg
+          cat "dist/SHA256SUMS-macos-arm64.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vahren-cli-macos-arm64
+          path: dist/
+
   publish-release-assets:
     name: Merge Checksums & Attach Cross-Platform CLI Assets
-    needs: build-vahren-cli
+    needs: [build-vahren-cli-linux, build-vahren-cli-macos]
+    if: always() && needs.build-vahren-cli-linux.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
