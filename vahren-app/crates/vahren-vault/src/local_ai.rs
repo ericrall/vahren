@@ -1,22 +1,23 @@
-//! Strictly loopback-only (`127.0.0.1`) Local AI reflection client for Vahren `v0.1`.
+//! Strictly loopback-only (`127.0.0.1`) Streaming Local AI companion for Vahren `v0.2`.
 //!
 //! Security guarantee by construction:
 //! - Uses `std::net::TcpStream` bound directly to IPv4 loopback `[127, 0, 0, 1]`.
 //! - Performs ZERO DNS lookups, ZERO TLS handshakes, and has ZERO external network capability.
-//! - Auto-detects local Ollama (`127.0.0.1:11434`) or OpenAI-compatible local servers
-//!   (`llama-server` on `8080`, LM Studio / MLX on `1234`), automatically filtering out
-//!   non-chat embedding models (`*embed*`, `bge-*`, `minilm`).
-//! - When no local model daemon is running, returns a transient offline reflection guide
-//!   (`is_real_llm = false`) so instructional text NEVER pollutes the user's encrypted journal.
+//! - Auto-detects local Ollama (`127.0.0.1:11434`) or OpenAI-compatible servers (`8080`, `1234`),
+//!   filtering out embedding/rerank models automatically.
+//! - Streams tokens live with instant `AtomicBool` cancellation across 3 Reflection Lenses
+//!   (`QuietMirror`, `ClarifyDecision`, `Socratic`) plus Sunday **Weekly Thread** pattern synthesis.
 
-use std::io::{Read, Write};
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::store::{AiReflection, unix_timestamp_secs};
+use crate::store::{AiReflection, JournalRecord, unix_timestamp_secs};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LocalAiConfig {
@@ -31,6 +32,38 @@ impl Default for LocalAiConfig {
             ollama_port: 11434,
             openai_compat_ports: vec![8080, 1234],
             preferred_model: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReflectionLens {
+    QuietMirror,
+    ClarifyDecision,
+    Socratic,
+}
+
+impl ReflectionLens {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::QuietMirror => "Quiet Mirror",
+            Self::ClarifyDecision => "Clarify a Decision",
+            Self::Socratic => "Socratic Question",
+        }
+    }
+
+    fn system_prompt(self) -> &'static str {
+        match self {
+            Self::QuietMirror => {
+                "You are a calm, grounded, strictly offline reflection companion inside Vahren Inner Hearth. Offer 2–3 brief, empathetic observations about what feels emotionally central in this entry and 1 gentle open-ended question. Never be preachy, never mention being an AI, and stay under 110 words."
+            }
+            Self::ClarifyDecision => {
+                "You are a crisp, calm thinking partner inside Vahren Inner Hearth. Distill this entry into: (1) What is actually in the writer's control this week, (2) The core tradeoff or unspoken fear, and (3) One small reversible next step. Keep under 120 words, direct and non-judgmental."
+            }
+            Self::Socratic => {
+                "You are a quiet Socratic companion inside Vahren Inner Hearth. Do not give advice. Offer 3 sharp, compassionate questions that help the writer examine their assumptions and clarify what they genuinely want. Keep under 95 words."
+            }
         }
     }
 }
@@ -56,7 +89,18 @@ pub struct LocalAiStatus {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeneratedReflection {
     pub is_real_llm: bool,
+    pub cancelled: bool,
     pub reflection: AiReflection,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WeeklyThreadSummary {
+    pub is_real_llm: bool,
+    pub engine: String,
+    pub model: String,
+    pub entries_analyzed: usize,
+    pub title: String,
+    pub body: String,
 }
 
 /// Returns true if a model identifier is clearly an embedding / rerank model unsuitable for chat.
@@ -72,7 +116,6 @@ pub fn is_embedding_model(name: &str) -> bool {
 
 /// Probes `127.0.0.1` ports for a running Ollama or OpenAI-compatible local LLM daemon.
 pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
-    // 1. Check Ollama on 127.0.0.1:<ollama_port>
     if let Ok(body) = loopback_http_request(
         config.ollama_port,
         "GET",
@@ -110,7 +153,6 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
         }
     }
 
-    // 2. Check OpenAI-compatible local servers (llama.cpp / LM Studio / MLX) on 127.0.0.1
     for &port in &config.openai_compat_ports {
         if let Ok(body) = loopback_http_request(
             port,
@@ -157,108 +199,432 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
         endpoint: "offline://local-only".into(),
         active_model: None,
         models: Vec::new(),
-        guidance: "No local chat model detected on 127.0.0.1 (ports 11434, 8080, 1234). Vahren never calls cloud APIs; run `ollama serve && ollama pull llama3.2` for local neural reflections, or view offline reflective prompts.".into(),
+        guidance: "No local chat model detected on 127.0.0.1 (ports 11434, 8080, 1234). Vahren never calls cloud APIs; run `ollama serve && ollama pull llama3.2` for streaming local reflections, or use offline reflective prompts.".into(),
     }
 }
 
-/// Generates a quiet, private reflection on a journal entry strictly via `127.0.0.1` loopback.
-/// When no local model is running, returns `is_real_llm: false` so the UI displays a clean
-/// transient guide without polluting the saved journal record.
+/// Non-streaming convenience wrapper.
 pub fn generate_quiet_reflection(
     title: &str,
     body: &str,
+    lens: ReflectionLens,
     config: &LocalAiConfig,
 ) -> Result<GeneratedReflection, String> {
+    let never_cancel = AtomicBool::new(false);
+    generate_quiet_reflection_streaming(title, body, lens, config, &never_cancel, |_| {})
+}
+
+/// Streams a private reflection token-by-token strictly over `127.0.0.1` loopback with cancel support.
+pub fn generate_quiet_reflection_streaming(
+    title: &str,
+    body: &str,
+    lens: ReflectionLens,
+    config: &LocalAiConfig,
+    cancel: &AtomicBool,
+    mut on_token: impl FnMut(&str),
+) -> Result<GeneratedReflection, String> {
     let status = probe_local_ai(config);
-    let system_prompt = "You are a calm, respectful, strictly offline private reflection companion inside Vahren Inner Hearth. Offer 2–3 brief, grounded observations and 1 gentle open-ended question to help the writer think clearly. Never be preachy, never mention being an AI, and keep the response under 110 words.";
+    let system_prompt = lens.system_prompt();
     let user_prompt = format!("Entry title: {title}\n\nJournal entry:\n{body}");
 
     match status.kind {
         LocalAiKind::Ollama => {
-            let model = status
-                .active_model
-                .unwrap_or_else(|| "llama3.2".to_string());
-            let req_json = serde_json::json!({
-                "model": model,
-                "system": system_prompt,
-                "prompt": user_prompt,
-                "stream": false,
-                "options": { "temperature": 0.4 }
-            });
-            let resp_body = loopback_http_request(
+            let model = status.active_model.unwrap_or_else(|| "llama3.2".into());
+            let (text, cancelled) = stream_ollama_generate(
                 config.ollama_port,
-                "POST",
-                "/api/generate",
-                Some(&req_json.to_string()),
-                Duration::from_secs(2),
-                Duration::from_secs(45),
+                &model,
+                system_prompt,
+                &user_prompt,
+                cancel,
+                &mut on_token,
             )?;
-            let parsed: Value = serde_json::from_str(&resp_body)
-                .map_err(|e| format!("Invalid Ollama JSON response: {e}"))?;
-            let text = parsed
-                .get("response")
-                .and_then(|v| v.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "Ollama returned an empty reflection".to_string())?;
-
+            if text.trim().is_empty() && !cancelled {
+                return Err("Ollama returned an empty reflection".into());
+            }
             Ok(GeneratedReflection {
                 is_real_llm: true,
+                cancelled,
                 reflection: AiReflection {
                     created_at: unix_timestamp_secs(),
                     engine: "ollama (127.0.0.1 loopback)".into(),
                     model,
-                    prompt_summary: "Quiet local reflection".into(),
-                    response: text,
+                    prompt_summary: lens.label().into(),
+                    response: text.trim().to_string(),
                 },
             })
         }
         LocalAiKind::OpenAiCompat => {
             let port = parse_loopback_port(&status.endpoint).unwrap_or(8080);
-            let model = status
-                .active_model
-                .unwrap_or_else(|| "local-model".to_string());
-            let req_json = serde_json::json!({
-                "model": model,
-                "temperature": 0.4,
-                "messages": [
-                    { "role": "system", "content": system_prompt },
-                    { "role": "user", "content": user_prompt }
-                ]
-            });
-            let resp_body = loopback_http_request(
+            let model = status.active_model.unwrap_or_else(|| "local-model".into());
+            let (text, cancelled) = stream_openai_chat(
                 port,
-                "POST",
-                "/v1/chat/completions",
-                Some(&req_json.to_string()),
-                Duration::from_secs(2),
-                Duration::from_secs(45),
+                &model,
+                system_prompt,
+                &user_prompt,
+                cancel,
+                &mut on_token,
             )?;
-            let parsed: Value = serde_json::from_str(&resp_body)
-                .map_err(|e| format!("Invalid local OpenAI-compatible JSON response: {e}"))?;
-            let text = parsed
-                .pointer("/choices/0/message/content")
-                .and_then(|v| v.as_str())
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .ok_or_else(|| "Local server returned an empty completion".to_string())?;
-
+            if text.trim().is_empty() && !cancelled {
+                return Err("Local server returned an empty completion".into());
+            }
             Ok(GeneratedReflection {
                 is_real_llm: true,
+                cancelled,
                 reflection: AiReflection {
                     created_at: unix_timestamp_secs(),
                     engine: format!("local-llm (127.0.0.1:{port})"),
                     model,
-                    prompt_summary: "Quiet local reflection".into(),
-                    response: text,
+                    prompt_summary: lens.label().into(),
+                    response: text.trim().to_string(),
                 },
             })
         }
         LocalAiKind::OfflinePrompts => Ok(GeneratedReflection {
             is_real_llm: false,
-            reflection: build_transparent_offline_reflection(title, body),
+            cancelled: false,
+            reflection: build_transparent_offline_reflection(title, body, lens),
         }),
     }
+}
+
+/// Synthesizes recent `Inner Hearth` entries (up to 7 entries) into a private **Weekly Thread**.
+pub fn generate_weekly_thread(
+    entries: &[JournalRecord],
+    config: &LocalAiConfig,
+    cancel: &AtomicBool,
+    mut on_token: impl FnMut(&str),
+) -> Result<WeeklyThreadSummary, String> {
+    if entries.is_empty() {
+        return Err("Write at least one Inner Hearth entry before generating a Weekly Thread.".into());
+    }
+    let slice = &entries[..entries.len().min(7)];
+    let status = probe_local_ai(config);
+
+    let system_prompt = "You are a quiet, deeply respectful private weekly mirror inside Vahren Inner Hearth. Synthesize these recent private journal entries into four brief Markdown sections: ### Recurring Themes (3 bullets), ### Unresolved Tension (1 concise observation), ### Quiet Win (1 grounded win), and ### Question for Next Week (1 open question). Stay under 210 words.";
+    let mut compiled = String::new();
+    for (idx, r) in slice.iter().enumerate() {
+        let excerpt: String = r.body.chars().take(700).collect();
+        compiled.push_str(&format!(
+            "Entry {}: {}\nTags: {}\n{}\n\n",
+            idx + 1,
+            r.title,
+            if r.tags.is_empty() {
+                "none".into()
+            } else {
+                r.tags.join(", ")
+            },
+            excerpt
+        ));
+    }
+
+    match status.kind {
+        LocalAiKind::Ollama => {
+            let model = status.active_model.unwrap_or_else(|| "llama3.2".into());
+            let (text, _) = stream_ollama_generate(
+                config.ollama_port,
+                &model,
+                system_prompt,
+                &compiled,
+                cancel,
+                &mut on_token,
+            )?;
+            Ok(WeeklyThreadSummary {
+                is_real_llm: true,
+                engine: "ollama (127.0.0.1 loopback)".into(),
+                model,
+                entries_analyzed: slice.len(),
+                title: format!("Weekly Thread ({} entries)", slice.len()),
+                body: text.trim().to_string(),
+            })
+        }
+        LocalAiKind::OpenAiCompat => {
+            let port = parse_loopback_port(&status.endpoint).unwrap_or(8080);
+            let model = status.active_model.unwrap_or_else(|| "local-model".into());
+            let (text, _) = stream_openai_chat(
+                port,
+                &model,
+                system_prompt,
+                &compiled,
+                cancel,
+                &mut on_token,
+            )?;
+            Ok(WeeklyThreadSummary {
+                is_real_llm: true,
+                engine: format!("local-llm (127.0.0.1:{port})"),
+                model,
+                entries_analyzed: slice.len(),
+                title: format!("Weekly Thread ({} entries)", slice.len()),
+                body: text.trim().to_string(),
+            })
+        }
+        LocalAiKind::OfflinePrompts => {
+            let mut tag_counts: HashMap<String, usize> = HashMap::new();
+            let mut total_words = 0usize;
+            let mut questions = Vec::new();
+            for r in slice {
+                total_words += r.body.split_whitespace().count();
+                for t in &r.tags {
+                    *tag_counts.entry(t.clone()).or_insert(0) += 1;
+                }
+                for sentence in r.body.split(['\n', '.']) {
+                    if sentence.contains('?') && questions.len() < 3 {
+                        questions.push(sentence.trim().to_string());
+                    }
+                }
+            }
+            let mut top_tags: Vec<(String, usize)> = tag_counts.into_iter().collect();
+            top_tags.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
+            let tags_str = if top_tags.is_empty() {
+                "No #tags added yet — try tagging entries (e.g. #decision, #family, #health).".into()
+            } else {
+                top_tags
+                    .into_iter()
+                    .take(5)
+                    .map(|(t, c)| format!("#{t} ({c})"))
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            };
+            let q_str = if questions.is_empty() {
+                "- Which single entry from this week still feels unfinished?".into()
+            } else {
+                questions
+                    .into_iter()
+                    .map(|q| format!("- {q}"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+
+            let body = format!(
+                "### Offline Weekly Digest ({count} recent entries · {total_words} words)\n_No local LLM daemon detected on 127.0.0.1 — showing deterministic local digest._\n\n### Active Themes & Tags\n{tags_str}\n\n### Open Questions Raised This Week\n{q_str}\n\n### Quiet Prompt\nRe-read your earliest and latest entry from this week side by side: what shifted, and what stayed steady?",
+                count = slice.len()
+            );
+            Ok(WeeklyThreadSummary {
+                is_real_llm: false,
+                engine: "offline-weekly-digest".into(),
+                model: "deterministic-local".into(),
+                entries_analyzed: slice.len(),
+                title: format!("Weekly Digest ({} entries)", slice.len()),
+                body,
+            })
+        }
+    }
+}
+
+fn stream_ollama_generate(
+    port: u16,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    cancel: &AtomicBool,
+    on_token: &mut impl FnMut(&str),
+) -> Result<(String, bool), String> {
+    let req_json = serde_json::json!({
+        "model": model,
+        "system": system_prompt,
+        "prompt": user_prompt,
+        "stream": true,
+        "options": { "temperature": 0.4 }
+    });
+    let mut accumulated = String::new();
+    let mut cancelled = false;
+
+    loopback_stream_lines(port, "/api/generate", &req_json.to_string(), cancel, |line| {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(tok) = val.get("response").and_then(|v| v.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+                return false;
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            return false;
+        }
+        true
+    })?;
+
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    Ok((accumulated, cancelled))
+}
+
+fn stream_openai_chat(
+    port: u16,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+    cancel: &AtomicBool,
+    on_token: &mut impl FnMut(&str),
+) -> Result<(String, bool), String> {
+    let req_json = serde_json::json!({
+        "model": model,
+        "temperature": 0.4,
+        "stream": true,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_prompt }
+        ]
+    });
+    let mut accumulated = String::new();
+    let mut cancelled = false;
+
+    loopback_stream_lines(
+        port,
+        "/v1/chat/completions",
+        &req_json.to_string(),
+        cancel,
+        |line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                return true;
+            }
+            // Handle both SSE (`data: {...}`) and direct single-JSON non-streaming fallback
+            let json_str = trimmed.strip_prefix("data:").map(str::trim).unwrap_or(trimmed);
+            if json_str == "[DONE]" {
+                return false;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(json_str)
+                && let Some(tok) = val
+                    .pointer("/choices/0/delta/content")
+                    .or_else(|| val.pointer("/choices/0/message/content"))
+                    .and_then(|v| v.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                return false;
+            }
+            true
+        },
+    )?;
+
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    Ok((accumulated, cancelled))
+}
+
+/// Streams HTTP/1.1 response lines strictly over IPv4 `127.0.0.1:<port>`,
+/// handling both `Transfer-Encoding: chunked` and plain streaming bodies.
+fn loopback_stream_lines(
+    port: u16,
+    path: &str,
+    json_body: &str,
+    cancel: &AtomicBool,
+    mut on_line: impl FnMut(&str) -> bool,
+) -> Result<(), String> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))
+        .map_err(|e| format!("Loopback 127.0.0.1:{port} unreachable: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+
+    let body_bytes = json_body.as_bytes();
+    let mut wire = format!(
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body_bytes.len()
+    )
+    .into_bytes();
+    wire.extend_from_slice(body_bytes);
+
+    stream
+        .write_all(&wire)
+        .map_err(|e| format!("Loopback write failed: {e}"))?;
+    stream
+        .flush()
+        .map_err(|e| format!("Loopback flush failed: {e}"))?;
+
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader
+        .read_line(&mut status_line)
+        .map_err(|e| format!("Loopback header read failed: {e}"))?;
+    let status_code: u16 = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    if !(200..300).contains(&status_code) {
+        return Err(format!("Loopback AI server returned HTTP {status_code}"));
+    }
+
+    let mut is_chunked = false;
+    loop {
+        let mut hdr = String::new();
+        let n = reader
+            .read_line(&mut hdr)
+            .map_err(|e| format!("Header read error: {e}"))?;
+        if n == 0 || hdr == "\r\n" || hdr == "\n" {
+            break;
+        }
+        let lower = hdr.to_ascii_lowercase();
+        if lower.starts_with("transfer-encoding:") && lower.contains("chunked") {
+            is_chunked = true;
+        }
+    }
+
+    if !is_chunked {
+        let mut line = String::new();
+        while !cancel.load(Ordering::Relaxed) {
+            line.clear();
+            let n = reader.read_line(&mut line).unwrap_or(0);
+            if n == 0 {
+                break;
+            }
+            if !on_line(&line) {
+                break;
+            }
+        }
+        return Ok(());
+    }
+
+    // Chunked transfer streaming decoder emitting complete lines as chunks arrive
+    let mut line_buf = String::new();
+    while !cancel.load(Ordering::Relaxed) {
+        let mut size_line = String::new();
+        let n = reader.read_line(&mut size_line).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        let size_hex = size_line.split(';').next().unwrap_or("").trim();
+        let Ok(chunk_size) = usize::from_str_radix(size_hex, 16) else {
+            break;
+        };
+        if chunk_size == 0 {
+            break;
+        }
+        let mut chunk = vec![0u8; chunk_size];
+        if reader.read_exact(&mut chunk).is_err() {
+            break;
+        }
+        // Consume trailing CRLF after chunk payload
+        let mut crlf = [0u8; 2];
+        let _ = reader.read_exact(&mut crlf);
+
+        line_buf.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = line_buf.find('\n') {
+            let line: String = line_buf.drain(..=pos).collect();
+            if !on_line(&line) {
+                return Ok(());
+            }
+        }
+    }
+    if !line_buf.trim().is_empty() {
+        let _ = on_line(&line_buf);
+    }
+    Ok(())
 }
 
 fn choose_model(models: &[String], preferred: Option<&str>) -> Option<String> {
@@ -274,38 +640,40 @@ fn parse_loopback_port(endpoint: &str) -> Option<u16> {
     endpoint.rsplit(':').next()?.parse().ok()
 }
 
-fn build_transparent_offline_reflection(title: &str, body: &str) -> AiReflection {
-    let words: Vec<&str> = body.split_whitespace().collect();
-    let word_count = words.len();
+fn build_transparent_offline_reflection(
+    title: &str,
+    body: &str,
+    lens: ReflectionLens,
+) -> AiReflection {
+    let word_count = body.split_whitespace().count();
     let lower = body.to_lowercase();
 
     let mut prompts = Vec::new();
-    if lower.contains('?') {
-        prompts.push("You raised an open question here — if you didn't have to decide today, what single small experiment would clarify it?");
-    }
-    if lower.contains("worry")
-        || lower.contains("anxious")
-        || lower.contains("stress")
-        || lower.contains("afraid")
-        || lower.contains("overwhelm")
-    {
-        prompts.push("Which part of what feels heavy right now is genuinely within your control this week, and which part can be set down for tonight?");
-    }
-    if lower.contains("family")
-        || lower.contains("friend")
-        || lower.contains("partner")
-        || lower.contains("kids")
-        || lower.contains("mom")
-        || lower.contains("dad")
-    {
-        prompts.push("Is there something unsaid here that would be worth sharing directly — or is keeping it quietly for yourself right now what serves you best?");
-    }
-    if prompts.is_empty() {
-        prompts.push("What feels most true in this entry when you re-read the first and last sentences side by side?");
+    match lens {
+        ReflectionLens::ClarifyDecision => {
+            prompts.push("What is the smallest reversible experiment you could run in the next 48 hours?");
+            prompts.push("Which constraint here is truly fixed, and which one is an assumption you haven't tested?");
+        }
+        ReflectionLens::Socratic => {
+            prompts.push("If a close friend wrote these exact words to you, what question would you gently ask them first?");
+            prompts.push("What are you protecting yourself from right now — and is it still a real threat?");
+        }
+        ReflectionLens::QuietMirror => {
+            if lower.contains('?') {
+                prompts.push("You raised an open question — what would feel calmer if you didn't have to resolve it tonight?");
+            }
+            if lower.contains("worry") || lower.contains("anxious") || lower.contains("stress") || lower.contains("overwhelm") {
+                prompts.push("Which part of what feels heavy is within your control this week, and what can you set down tonight?");
+            }
+            if prompts.is_empty() {
+                prompts.push("Re-read the first and last sentence of this entry side by side — what feels most true right now?");
+            }
+        }
     }
 
     let response = format!(
-        "Offline Reflective Prompt ({word_count} words under \"{title}\" — no local LLM running on 127.0.0.1):\n\n• {}",
+        "Offline {} Guide ({word_count} words under \"{title}\" — no local LLM running on 127.0.0.1):\n\n• {}",
+        lens.label(),
         prompts.join("\n• ")
     );
 
@@ -313,12 +681,11 @@ fn build_transparent_offline_reflection(title: &str, body: &str) -> AiReflection
         created_at: unix_timestamp_secs(),
         engine: "offline-guide (transient)".into(),
         model: "deterministic-prompts".into(),
-        prompt_summary: "Offline reflective prompt".into(),
+        prompt_summary: lens.label().into(),
         response,
     }
 }
 
-/// Minimal HTTP/1.1 client strictly restricted to IPv4 loopback `127.0.0.1:<port>`.
 fn loopback_http_request(
     port: u16,
     method: &str,

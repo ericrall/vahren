@@ -16,6 +16,14 @@ cp "$APP_ROOT/target/release/vahren-desktop" "$BUNDLE_DIR/Contents/MacOS/Vahren"
 chmod +x "$BUNDLE_DIR/Contents/MacOS/Vahren"
 cp "$APP_ROOT/src-tauri/icons/icon.icns" "$BUNDLE_DIR/Contents/Resources/icon.icns"
 
+if command -v swiftc >/dev/null 2>&1 && [ -f "$APP_ROOT/src-tauri/biometric/vahren-touchid.swift" ]; then
+  echo "Compiling native macOS Touch ID helper..."
+  swiftc -O "$APP_ROOT/src-tauri/biometric/vahren-touchid.swift" \
+    -o "$BUNDLE_DIR/Contents/MacOS/vahren-touchid" \
+    -framework LocalAuthentication -framework Security
+  chmod +x "$BUNDLE_DIR/Contents/MacOS/vahren-touchid"
+fi
+
 cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

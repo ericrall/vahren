@@ -74,12 +74,25 @@ pub fn render_markdown_export(
             other => other,
         };
         writeln!(md, "## {}", rec.title).ok();
+        let tags_line = if rec.tags.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n- **Tags:** {}",
+                rec.tags
+                    .iter()
+                    .map(|t| format!("#{t}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        };
         writeln!(
             md,
-            "- **Folder:** {section_label}\n- **ID:** `{}`\n- **Created:** `{}`\n- **Updated:** `{}`{}",
+            "- **Folder:** {section_label}\n- **ID:** `{}`\n- **Created:** `{}`\n- **Updated:** `{}`{}{}",
             rec.id,
             format_iso_utc(rec.created_at),
             format_iso_utc(rec.updated_at),
+            tags_line,
             if rec.pbee_sealed {
                 "\n- **Protection:** Tier-0 PBEE (USB Safety Key Split)"
             } else {

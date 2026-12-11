@@ -47,6 +47,7 @@ pub struct ExportedShardSummary {
     pub index: u8,
     pub label: String,
     pub path: String,
+    pub instructions_path: String,
     pub checksum_short: String,
 }
 
@@ -98,17 +99,58 @@ pub fn generate_heirloom_shard_files(
     estate_root: &[u8; 32],
     output_dir: &Path,
 ) -> Result<Vec<ExportedShardSummary>, String> {
+    generate_heirloom_shard_files_custom(estate_root, output_dir, None)
+}
+
+/// Splits `estate_root` via `vahren_core::heirloom::shamir_split` (3-of-5 `GF(256)`)
+/// and writes 5 separate guardian packet folders — each containing one checksummed
+/// `.vahren-shard` file and a warm, 1-page printable `INSTRUCTIONS-FOR-GUARDIAN.html` sheet.
+///
+/// Crucially, `inner_hearth_root` is NEVER passed to this function — enforcing cryptographic
+/// `INCINERATE` isolation by construction.
+pub fn generate_heirloom_shard_files_custom(
+    estate_root: &[u8; 32],
+    output_dir: &Path,
+    guardian_names: Option<[String; 5]>,
+) -> Result<Vec<ExportedShardSummary>, String> {
     fs::create_dir_all(output_dir)
         .map_err(|e| format!("Failed creating shard output directory: {e}"))?;
 
-    let labels: Vec<&str> = DEFAULT_SHARD_LABELS.iter().map(|(_, l)| *l).collect();
-    let shards = shamir_split(estate_root, 3, 5, &labels)
+    let resolved_labels: Vec<String> = match guardian_names {
+        Some(names) => names
+            .into_iter()
+            .enumerate()
+            .map(|(i, n)| {
+                let clean = n.trim();
+                if clean.is_empty() {
+                    DEFAULT_SHARD_LABELS[i].1.to_string()
+                } else {
+                    format!("Shard {}: {clean}", i + 1)
+                }
+            })
+            .collect(),
+        None => DEFAULT_SHARD_LABELS
+            .iter()
+            .map(|(_, l)| (*l).to_string())
+            .collect(),
+    };
+    let label_refs: Vec<&str> = resolved_labels.iter().map(String::as_str).collect();
+    let shards = shamir_split(estate_root, 3, 5, &label_refs)
         .map_err(|e| format!("GF(256) Shamir split failed: {e:?}"))?;
 
     let created_at = unix_timestamp_secs();
+    let created_iso = format_iso_utc(created_at);
     let mut summaries = Vec::with_capacity(5);
 
-    for (shard, (filename, _)) in shards.iter().zip(DEFAULT_SHARD_LABELS.iter()) {
+    for (i, (shard, (default_filename, _))) in
+        shards.iter().zip(DEFAULT_SHARD_LABELS.iter()).enumerate()
+    {
+        let slug = sanitize_filename(&resolved_labels[i].to_ascii_lowercase().replace(' ', "-"));
+        let folder_name = format!("packet-{}-{}", i + 1, slug.trim_matches('-'));
+        let packet_dir = output_dir.join(folder_name);
+        fs::create_dir_all(&packet_dir)
+            .map_err(|e| format!("Failed creating guardian packet dir: {e}"))?;
+
         let shard_hex = hex::encode(&shard.bytes);
         let checksum_blake3 = compute_shard_checksum(shard.index, &shard.bytes);
 
@@ -124,21 +166,91 @@ pub fn generate_heirloom_shard_files(
             notice: "Vahren 3-of-5 Heirloom Recovery Shard. Alone this file reveals zero bits of information. Store each shard in a SEPARATE physical location or with a separate guardian. Any 3 distinct shards unlock ONLY 'Pass to Family' (BEQUEATH) records and attachments — private Inner Hearth journals remain mathematically unreadable forever.".to_string(),
         };
 
-        let path = output_dir.join(filename);
+        let path = packet_dir.join(default_filename);
         let serialized = serde_json::to_string_pretty(&payload)
             .map_err(|e| format!("Failed serializing shard: {e}"))?;
         fs::write(&path, serialized)
             .map_err(|e| format!("Failed writing shard {}: {e}", path.display()))?;
 
+        let instructions_path = packet_dir.join("INSTRUCTIONS-FOR-GUARDIAN.html");
+        let instructions_html = render_guardian_instruction_html(
+            shard.index,
+            &shard.label,
+            default_filename,
+            &checksum_blake3[..16],
+            &created_iso,
+        );
+        fs::write(&instructions_path, instructions_html.as_bytes())
+            .map_err(|e| format!("Failed writing guardian instructions: {e}"))?;
+
         summaries.push(ExportedShardSummary {
             index: shard.index,
             label: shard.label.clone(),
             path: path.display().to_string(),
+            instructions_path: instructions_path.display().to_string(),
             checksum_short: checksum_blake3[..12].to_string(),
         });
     }
 
     Ok(summaries)
+}
+
+fn render_guardian_instruction_html(
+    index: u8,
+    label: &str,
+    filename: &str,
+    checksum_prefix: &str,
+    created_iso: &str,
+) -> String {
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    format!(
+        r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Vahren Family Handoff — {label}</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, Georgia, sans-serif; color: #111; max-width: 680px; margin: 36px auto; padding: 0 24px; line-height: 1.6; }}
+  h1 {{ font-family: Georgia, serif; border-bottom: 2px solid #111; padding-bottom: 10px; }}
+  .box {{ background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px 18px; margin: 16px 0; }}
+  code {{ font-family: ui-monospace, monospace; background: #e2e8f0; padding: 2px 6px; border-radius: 4px; font-size: 13px; }}
+</style>
+</head>
+<body>
+  <h1>Vahren Family Handoff Packet (#{index} of 5)</h1>
+  <p><strong>Assigned To:</strong> {label}</p>
+  <div class="box">
+    <strong>What You Are Holding:</strong><br/>
+    You have been entrusted with <strong>1 of 5 blind recovery keys</strong> (<code>{filename}</code>).
+    By itself, this file contains mathematically zero readable information — you cannot open anything alone, and losing it does not compromise anyone's privacy.
+  </div>
+  <h3>How Family Recovery Works (When Needed)</h3>
+  <ol>
+    <li>Bring together <strong>any 3 of the 5</strong> <code>.vahren-shard</code> files from the trusted guardians / locations.</li>
+    <li>Open <strong>Vahren</strong> on the computer holding <code>vault.db</code> (you do <em>not</em> need a passphrase).</li>
+    <li>Click <strong>Recover with 3 Shards…</strong> on the lock screen and select the 3 shard files.</li>
+    <li>Click <strong>Save Recovered Family Pack to Folder…</strong> to export every <em>Family &amp; Life</em> note, deed, PDF, and farewell letter cleanly to disk.</li>
+  </ol>
+  <p style="font-size:13px;color:#475569;">
+    <em>Privacy Boundary:</em> Private <strong>Inner Hearth</strong> journal entries are cryptographically excluded from these shards and remain private forever.
+  </p>
+  <p style="font-family:ui-monospace,monospace;font-size:11.5px;color:#64748b;margin-top:24px;">
+    Created (UTC): {created_iso} · Shard Checksum (BLAKE3): {checksum_prefix}… · GF(256) 3-of-5 Shamir
+  </p>
+</body>
+</html>
+"#,
+        index = index,
+        label = esc(label),
+        filename = esc(filename),
+        checksum_prefix = esc(checksum_prefix),
+        created_iso = esc(created_iso),
+    )
 }
 
 struct ReconstructedEstate {

@@ -1,32 +1,54 @@
-//! Vahren `v0.1.1` Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.2.0` Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
-//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, and strict 127.0.0.1-only AI.
+//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, strict 127.0.0.1 streaming AI,
+//! encrypted attachments & voice memos, 24-word Emergency Recovery Sheet, and native macOS Touch ID.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
-use serde::Serialize;
-use tauri::{AppHandle, Manager, State};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
 use vahren_vault::heirloom::{ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport};
 use vahren_vault::import::ImportSummary;
-use vahren_vault::local_ai::LocalAiStatus;
-use vahren_vault::store::{AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof};
+use vahren_vault::local_ai::{LocalAiStatus, ReflectionLens, WeeklyThreadSummary};
+use vahren_vault::recovery_kit::GeneratedRecoveryKit;
+use vahren_vault::store::{
+    AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, SanctuaryPulse, SearchHit,
+};
 use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
 
 struct AppState {
     vault: Arc<Mutex<SanctuaryVault>>,
+    ai_cancel: Arc<AtomicBool>,
 }
 
 #[derive(Debug, Serialize)]
 struct VerifiedRecoveryBundle {
     report: HeirRecoveryReport,
     shard_paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct TouchIdStatus {
+    supported: bool,
+    enrolled: bool,
+    enabled: bool,
+    detail: String,
+}
+
+#[derive(Debug, Serialize)]
+struct VoiceMemoSaved {
+    attachment: AttachmentMeta,
+    transcript: Option<String>,
 }
 
 fn default_vault_path() -> PathBuf {
@@ -39,6 +61,28 @@ fn default_vault_path() -> PathBuf {
         return dirs.data_dir().join("vault.db");
     }
     PathBuf::from("vahren-vault.db")
+}
+
+fn find_touchid_helper() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let sibling = exe.parent()?.join("vahren-touchid");
+    if sibling.exists() {
+        return Some(sibling);
+    }
+    None
+}
+
+fn touchid_account_for(vault: &Arc<Mutex<SanctuaryVault>>) -> String {
+    vault
+        .lock()
+        .map(|g| g.db_path_hash())
+        .unwrap_or_else(|_| "default".into())
+}
+
+fn purge_touchid_keychain(account: &str) {
+    if let Some(helper) = find_touchid_helper() {
+        let _ = Command::new(helper).args(["purge", account]).output();
+    }
 }
 
 async fn run_on_main_dialog<T, F>(app: AppHandle, f: F) -> Result<T, String>
@@ -78,6 +122,135 @@ fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
     guard.status()
+}
+
+#[tauri::command]
+fn touchid_status(state: State<'_, AppState>) -> TouchIdStatus {
+    let Some(helper) = find_touchid_helper() else {
+        return TouchIdStatus {
+            supported: false,
+            enrolled: false,
+            enabled: false,
+            detail: "Touch ID available when launched from bundled Vahren.app on macOS.".into(),
+        };
+    };
+    let account = touchid_account_for(&state.vault);
+    match Command::new(helper).args(["status", &account]).output() {
+        Ok(out) if out.status.success() => serde_json::from_slice(&out.stdout).unwrap_or(TouchIdStatus {
+            supported: false,
+            enrolled: false,
+            enabled: false,
+            detail: "Unable to parse Touch ID helper status.".into(),
+        }),
+        _ => TouchIdStatus {
+            supported: false,
+            enrolled: false,
+            enabled: false,
+            detail: "Touch ID unavailable on this device.".into(),
+        },
+    }
+}
+
+#[tauri::command]
+async fn touchid_enable(
+    state: State<'_, AppState>,
+    passphrase: String,
+) -> Result<TouchIdStatus, String> {
+    let helper = find_touchid_helper()
+        .ok_or_else(|| "Launch from bundled Vahren.app on macOS to enable Touch ID.".to_string())?;
+    let vault = state.vault.clone();
+    let account = touchid_account_for(&vault);
+
+    // Verify the passphrase actually unlocks Slot 0 before storing in macOS Keychain
+    let pw_check = passphrase.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let status = guard.unlock(&pw_check)?;
+        if status.mode != Some(VaultMode::Real) {
+            return Err("Touch ID can only be enabled for your Sanctuary passphrase.".into());
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("Verify failed: {e}"))??;
+
+    let res = tauri::async_runtime::spawn_blocking(move || {
+        let mut child = Command::new(&helper)
+            .args(["enable", &account])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Failed launching Touch ID helper: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin
+                .write_all(passphrase.as_bytes())
+                .map_err(|e| format!("Failed writing to Touch ID helper: {e}"))?;
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|e| format!("Touch ID wait failed: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "Touch ID enable cancelled.".into()
+            } else {
+                err
+            });
+        }
+        let status_out = Command::new(&helper)
+            .args(["status", &account])
+            .output()
+            .map_err(|e| format!("Status refresh failed: {e}"))?;
+        serde_json::from_slice::<TouchIdStatus>(&status_out.stdout)
+            .map_err(|e| format!("Invalid Touch ID status JSON: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Touch ID task failed: {e}"))??;
+
+    Ok(res)
+}
+
+#[tauri::command]
+async fn touchid_unlock(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, String> {
+    let helper = find_touchid_helper()
+        .ok_or_else(|| "Touch ID unavailable outside bundled Vahren.app.".to_string())?;
+    let vault = state.vault.clone();
+    let account = touchid_account_for(&vault);
+
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let out = Command::new(&helper)
+            .args(["unlock", &account])
+            .output()
+            .map_err(|e| format!("Touch ID launch failed: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "Touch ID authentication cancelled.".into()
+            } else {
+                err
+            });
+        }
+        let pw = String::from_utf8(out.stdout)
+            .map_err(|_| "Invalid UTF-8 returned from Keychain".to_string())?;
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.unlock(&pw)
+    })
+    .await
+    .map_err(|e| format!("Touch ID unlock failed: {e}"))??;
+
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+fn touchid_disable(state: State<'_, AppState>) -> TouchIdStatus {
+    let account = touchid_account_for(&state.vault);
+    purge_touchid_keychain(&account);
+    touchid_status(state)
 }
 
 #[tauri::command]
@@ -126,7 +299,16 @@ async fn unlock_sanctuary(
 }
 
 #[tauri::command]
-fn lock_sanctuary(app: AppHandle, state: State<'_, AppState>) -> Result<VaultStatus, String> {
+fn lock_sanctuary(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    constitutional_lockdown: Option<bool>,
+) -> Result<VaultStatus, String> {
+    state.ai_cancel.store(true, Ordering::Relaxed);
+    if constitutional_lockdown.unwrap_or(false) {
+        let account = touchid_account_for(&state.vault);
+        purge_touchid_keychain(&account);
+    }
     let mut guard = state
         .vault
         .lock()
@@ -142,6 +324,7 @@ async fn change_passphrase(
     current_passphrase: String,
     new_passphrase: String,
 ) -> Result<(), String> {
+    let account = touchid_account_for(&state.vault);
     let vault = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault
@@ -150,7 +333,84 @@ async fn change_passphrase(
         guard.change_passphrase(&current_passphrase, &new_passphrase)
     })
     .await
-    .map_err(|e| format!("Passphrase rotation task failed: {e}"))?
+    .map_err(|e| format!("Passphrase rotation task failed: {e}"))??;
+    // Purge stale Touch ID Keychain entry after rotating passphrase
+    purge_touchid_keychain(&account);
+    Ok(())
+}
+
+#[tauri::command]
+async fn generate_recovery_kit_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<GeneratedRecoveryKit>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Save Printable 24-Word Personal Recovery Sheet (HTML)")
+            .set_file_name("vahren-emergency-recovery-sheet.html")
+            .add_filter("Printable HTML", &["html"])
+            .save_file()
+    })
+    .await?;
+
+    let Some(dest) = picked else {
+        return Ok(None);
+    };
+
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let kit = guard.generate_recovery_kit(Some(&dest))?;
+    Ok(Some(kit))
+}
+
+#[tauri::command]
+async fn recover_with_mnemonic(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mnemonic: String,
+    new_passphrase: String,
+) -> Result<VaultStatus, String> {
+    let account = touchid_account_for(&state.vault);
+    let vault = state.vault.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.recover_with_mnemonic(&mnemonic, &new_passphrase)
+    })
+    .await
+    .map_err(|e| format!("Recovery task failed: {e}"))??;
+    purge_touchid_keychain(&account);
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn backup_encrypted_vault_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<(String, u64)>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Save Atomic Encrypted Vault Backup Snapshot")
+            .set_file_name("vahren-vault-backup.db")
+            .add_filter("Vahren Encrypted SQLite", &["db"])
+            .save_file()
+    })
+    .await?;
+
+    let Some(dest) = picked else {
+        return Ok(None);
+    };
+
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let bytes = guard.backup_encrypted_vault(&dest)?;
+    Ok(Some((dest.display().to_string(), bytes)))
 }
 
 #[tauri::command]
@@ -242,6 +502,25 @@ fn list_chamber(state: State<'_, AppState>, chamber: String) -> Result<ListRecor
 }
 
 #[tauri::command]
+fn search_all_chambers(state: State<'_, AppState>, query: String) -> Result<Vec<SearchHit>, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.search_all_chambers(&query)
+}
+
+#[tauri::command]
+fn sanctuary_pulse(state: State<'_, AppState>) -> Result<SanctuaryPulse, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.sanctuary_pulse()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn save_entry(
     state: State<'_, AppState>,
     chamber: String,
@@ -249,12 +528,22 @@ fn save_entry(
     title: String,
     body: String,
     use_pbee: bool,
+    tags: Option<Vec<String>>,
+    created_at_override: Option<u64>,
 ) -> Result<JournalRecord, String> {
     let guard = state
         .vault
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.save_entry(&chamber, existing_id.as_deref(), title, body, use_pbee)
+    guard.save_entry_full(
+        &chamber,
+        existing_id.as_deref(),
+        title,
+        body,
+        use_pbee,
+        tags,
+        created_at_override,
+    )
 }
 
 #[tauri::command]
@@ -337,6 +626,40 @@ async fn attach_file_dialog(
 }
 
 #[tauri::command]
+fn save_voice_memo(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+    audio_bytes: Vec<u8>,
+    mime_type: String,
+) -> Result<VoiceMemoSaved, String> {
+    let ext = if mime_type.contains("mp4") || mime_type.contains("m4a") {
+        "m4a"
+    } else if mime_type.contains("wav") {
+        "wav"
+    } else {
+        "webm"
+    };
+    let ts = vahren_vault::store::unix_timestamp_secs();
+    let filename = format!("voice-memo-{ts}.{ext}");
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let attachment = guard.add_attachment_bytes(
+        &chamber,
+        &record_id,
+        filename,
+        mime_type,
+        audio_bytes,
+    )?;
+    Ok(VoiceMemoSaved {
+        attachment,
+        transcript: None,
+    })
+}
+
+#[tauri::command]
 fn list_attachments(
     state: State<'_, AppState>,
     chamber: String,
@@ -347,6 +670,19 @@ fn list_attachments(
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
     guard.list_attachments(&chamber, &record_id)
+}
+
+#[tauri::command]
+fn read_attachment_bytes(
+    state: State<'_, AppState>,
+    chamber: String,
+    attachment_id: String,
+) -> Result<(AttachmentMeta, Vec<u8>), String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.read_attachment_bytes(&chamber, &attachment_id)
 }
 
 #[tauri::command]
@@ -417,30 +753,65 @@ async fn probe_local_ai(state: State<'_, AppState>) -> Result<LocalAiStatus, Str
 }
 
 #[tauri::command]
+fn cancel_local_ai(state: State<'_, AppState>) {
+    state.ai_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
 async fn reflect_on_entry(
+    app: AppHandle,
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
+    lens: Option<ReflectionLens>,
 ) -> Result<ReflectResult, String> {
     let vault = state.vault.clone();
+    let cancel = state.ai_cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let chosen_lens = lens.unwrap_or(ReflectionLens::QuietMirror);
+
     tauri::async_runtime::spawn_blocking(move || {
         let guard = vault
             .lock()
             .map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.reflect_on_entry(&chamber, &record_id)
+        guard.reflect_on_entry_streaming(&chamber, &record_id, chosen_lens, &cancel, |tok| {
+            let _ = app.emit("ai-token", tok);
+        })
     })
     .await
     .map_err(|e| format!("Local AI reflection failed: {e}"))?
 }
 
 #[tauri::command]
+async fn generate_weekly_thread(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<WeeklyThreadSummary, String> {
+    let vault = state.vault.clone();
+    let cancel = state.ai_cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.generate_weekly_thread_streaming(&cancel, |tok| {
+            let _ = app.emit("ai-weekly-token", tok);
+        })
+    })
+    .await
+    .map_err(|e| format!("Weekly Thread generation failed: {e}"))?
+}
+
+#[tauri::command]
 async fn export_heirloom_shards_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
+    guardian_names: Option<[String; 5]>,
 ) -> Result<Option<Vec<ExportedShardSummary>>, String> {
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
-            .set_title("Choose Folder to Export 5 Recovery Shards (Distribute Separately)")
+            .set_title("Choose Folder to Export 5 Individual Guardian Packets")
             .pick_folder()
     })
     .await?;
@@ -453,7 +824,7 @@ async fn export_heirloom_shards_dialog(
         .vault
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
-    let shards = guard.generate_heirloom_shards(dir)?;
+    let shards = guard.generate_heirloom_shards_named(dir, guardian_names)?;
     Ok(Some(shards))
 }
 
@@ -673,34 +1044,48 @@ fn main() {
     let vault = SanctuaryVault::open(&path).expect("failed to open Vahren SQLite sanctuary");
     let state = AppState {
         vault: Arc::new(Mutex::new(vault)),
+        ai_cancel: Arc::new(AtomicBool::new(false)),
     };
 
     tauri::Builder::default()
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             vault_status,
+            touchid_status,
+            touchid_enable,
+            touchid_unlock,
+            touchid_disable,
             create_sanctuary,
             unlock_sanctuary,
             lock_sanctuary,
             change_passphrase,
+            generate_recovery_kit_dialog,
+            recover_with_mnemonic,
+            backup_encrypted_vault_dialog,
             configure_decoy,
             set_idle_lock_minutes,
             set_preferred_ai_model,
             choose_and_pair_token_dir,
             detach_token_dir,
             list_chamber,
+            search_all_chambers,
+            sanctuary_pulse,
             save_entry,
             trash_entry,
             restore_entry,
             permanently_shred_entry,
             delete_reflection,
             attach_file_dialog,
+            save_voice_memo,
             list_attachments,
+            read_attachment_bytes,
             save_attachment_dialog,
             delete_attachment,
             inspect_disk_proof,
             probe_local_ai,
+            cancel_local_ai,
             reflect_on_entry,
+            generate_weekly_thread,
             export_heirloom_shards_dialog,
             verify_heir_recovery_dialog,
             export_heir_recovery_pack_dialog,

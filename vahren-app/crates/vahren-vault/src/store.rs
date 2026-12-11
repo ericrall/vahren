@@ -28,12 +28,16 @@ use vahren_core::pbee::NodeShare;
 
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
-    CHAMBER_INNER_HEARTH, CHAMBER_REAL_CONFIG, KdfParams, MAX_ATTACHMENT_BYTES, SealedHeaderSlot,
-    UnlockedKeys, VaultMode, decrypt_attachment_aead, decrypt_record_aead, encrypt_attachment_aead,
-    encrypt_record_aead, new_record_id, pbee_materialize_from_token_dir, pbee_seal_to_token_dir,
-    random_32_bytes, random_chaff_header_slot, seal_header_slot, shred_token_share_file,
-    token_share_path, try_unseal_header_slot,
+    CHAMBER_INNER_HEARTH, CHAMBER_REAL_CONFIG, HEADER_BUNDLE_LEN, KdfParams, MAX_ATTACHMENT_BYTES,
+    SEALED_HEADER_LEN, SealedHeaderSlot, UnlockedKeys, VaultMode, decrypt_attachment_aead,
+    decrypt_record_aead, encrypt_attachment_aead, encrypt_record_aead, new_record_id,
+    pbee_materialize_from_token_dir, pbee_seal_to_token_dir, random_32_bytes,
+    random_chaff_header_slot, seal_header_slot, shred_token_share_file, token_share_path,
+    try_unseal_header_slot,
 };
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use zeroize::Zeroize;
 
 const REAL_CONFIG_RECORD_ID: &str = "cfg-0000000000000000000000000001";
 const INITIAL_CHAFF_ROWS: usize = 8;
@@ -84,6 +88,7 @@ pub struct RecordDraft<'a> {
     pub body: String,
     pub use_pbee: bool,
     pub reflections: Vec<AiReflection>,
+    pub tags: Vec<String>,
     pub created_at_override: Option<u64>,
     pub trashed_at: Option<u64>,
 }
@@ -101,7 +106,31 @@ pub struct JournalRecord {
     pub pbee_sealed: bool,
     pub reflections: Vec<AiReflection>,
     #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
     pub trashed_at: Option<u64>,
+}
+
+/// Local-only aggregate statistics computed strictly in RAM (zero network, zero entry text).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SanctuaryPulse {
+    pub hearth_entries: usize,
+    pub family_entries: usize,
+    pub total_attachments: usize,
+    pub distinct_active_days_30d: usize,
+    pub pbee_sealed_count: usize,
+    pub has_recovery_kit: bool,
+}
+
+/// Unified search match returned by Global `⌘K` Command Palette across active unlocked chambers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchHit {
+    pub id: String,
+    pub chamber: String,
+    pub title: String,
+    pub snippet: String,
+    pub tags: Vec<String>,
+    pub updated_at: u64,
 }
 
 /// Metadata for an encrypted binary attachment (PDF, photo, document) returned to UI.
@@ -318,6 +347,9 @@ impl EncryptedStore {
 
         self.write_header_slot(&slot0)?;
         self.write_header_slot(&slot1)?;
+        // Always write identical-size Slot 2 (Personal Emergency Recovery Kit chaff until generated)
+        let slot2 = random_chaff_header_slot(2, kdf);
+        self.write_header_slot(&slot2)?;
 
         // Write default encrypted RealVaultConfig (invisible outside Slot 0)
         self.save_real_config(&real_keys, &RealVaultConfig::default())?;
@@ -331,6 +363,132 @@ impl EncryptedStore {
         }
 
         Ok(real_keys)
+    }
+
+    /// Creates an atomic, single-file, 100% encrypted vault snapshot via SQLite `VACUUM INTO`.
+    pub fn backup_encrypted_vault(&self, dest: &Path) -> Result<u64, String> {
+        if dest == self.db_path {
+            return Err("Backup destination cannot overwrite the active vault file".into());
+        }
+        if dest.exists() {
+            fs::remove_file(dest)
+                .map_err(|e| format!("Failed replacing existing backup file: {e}"))?;
+        }
+        self.checkpoint_and_scrub();
+        let dest_str = dest
+            .to_str()
+            .ok_or_else(|| "Invalid UTF-8 backup path".to_string())?;
+        self.conn
+            .execute("VACUUM INTO ?1", params![dest_str])
+            .map_err(|e| format!("Encrypted vault backup failed: {e}"))?;
+        let meta = fs::metadata(dest).map_err(|e| format!("Backup stat failed: {e}"))?;
+        Ok(meta.len())
+    }
+
+    /// Seals the living owner's Real keys into Header Slot 2 under a 24-word Recovery Kit KEK.
+    pub fn seal_recovery_slot(
+        &self,
+        keys: &UnlockedKeys,
+        recovery_kek: &[u8; 32],
+        kdf: KdfParams,
+    ) -> Result<(), String> {
+        if keys.mode != VaultMode::Real {
+            return Err("Recovery sheet unavailable in current mode".into());
+        }
+        let salt = [0u8; 16];
+        let mut nonce_bytes = [0u8; 24];
+        OsRng.fill_bytes(&mut nonce_bytes);
+
+        let mut plaintext = [0u8; HEADER_BUNDLE_LEN];
+        plaintext[..32].copy_from_slice(&keys.primary_root);
+        plaintext[32..].copy_from_slice(&keys.secondary_root);
+
+        let cipher = XChaCha20Poly1305::new(recovery_kek.into());
+        let wrapped_root = cipher
+            .encrypt(
+                XNonce::from_slice(&nonce_bytes),
+                Payload {
+                    msg: &plaintext,
+                    aad: b"vahren-header-slot-v1|2",
+                },
+            )
+            .map_err(|_| "Recovery slot sealing failed".to_string())?;
+        plaintext.zeroize();
+        debug_assert_eq!(wrapped_root.len(), SEALED_HEADER_LEN);
+
+        let slot2 = SealedHeaderSlot {
+            slot_id: 2,
+            salt,
+            kdf,
+            nonce: nonce_bytes,
+            wrapped_root,
+        };
+        self.write_header_slot(&slot2)?;
+        self.checkpoint_and_scrub();
+        Ok(())
+    }
+
+    /// Recovers Real keys from Header Slot 2 using a validated 24-word Recovery Kit KEK
+    /// and re-seals Slot 0 under `new_real_passphrase`.
+    pub fn recover_slot0_with_recovery_kek(
+        &self,
+        recovery_kek: &[u8; 32],
+        new_real_passphrase: &str,
+        kdf: KdfParams,
+    ) -> Result<UnlockedKeys, String> {
+        if new_real_passphrase.trim().len() < 6 {
+            return Err("New passphrase must be at least 6 characters".into());
+        }
+        let slot2 = self
+            .read_header_slot(2)?
+            .ok_or_else(|| "No Emergency Recovery Sheet has been generated for this vault".to_string())?;
+
+        let cipher = XChaCha20Poly1305::new(recovery_kek.into());
+        let mut plain = cipher
+            .decrypt(
+                XNonce::from_slice(&slot2.nonce),
+                Payload {
+                    msg: &slot2.wrapped_root,
+                    aad: b"vahren-header-slot-v1|2",
+                },
+            )
+            .map_err(|_| "Recovery phrase did not match this vault".to_string())?;
+
+        if plain.len() != HEADER_BUNDLE_LEN {
+            plain.zeroize();
+            return Err("Corrupt recovery slot bundle".into());
+        }
+        let mut primary_root = [0u8; 32];
+        let mut secondary_root = [0u8; 32];
+        primary_root.copy_from_slice(&plain[..32]);
+        secondary_root.copy_from_slice(&plain[32..]);
+        plain.zeroize();
+
+        let keys = UnlockedKeys {
+            primary_root,
+            secondary_root,
+            mode: VaultMode::Real,
+        };
+
+        // Ensure new real passphrase doesn't accidentally collide with Slot 1 Decoy
+        if let Some(slot1) = self.read_header_slot(1)?
+            && try_unseal_header_slot(&slot1, new_real_passphrase, VaultMode::Decoy)?.is_some()
+        {
+            return Err("New passphrase cannot match your Travel Decoy passphrase".into());
+        }
+
+        let new_slot0 = seal_header_slot(0, new_real_passphrase, kdf, &keys)?;
+        self.write_header_slot(&new_slot0)?;
+        self.checkpoint_and_scrub();
+        Ok(keys)
+    }
+
+    pub fn has_recovery_slot_configured(&self) -> bool {
+        self.read_header_slot(2)
+            .ok()
+            .flatten()
+            .map(|s| s.salt == [0u8; 16])
+            .unwrap_or(false)
     }
 
     /// Re-wraps Slot 0 header with a brand-new passphrase while preserving `InnerHearthRoot`
@@ -585,6 +743,7 @@ impl EncryptedStore {
             body,
             use_pbee,
             reflections,
+            tags,
             created_at_override,
             trashed_at,
         } = draft;
@@ -622,6 +781,12 @@ impl EncryptedStore {
             now
         };
 
+        let clean_tags: Vec<String> = tags
+            .into_iter()
+            .map(|t| t.trim().trim_start_matches('#').to_ascii_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+
         let record = JournalRecord {
             id: record_id.clone(),
             chamber: chamber.to_string(),
@@ -636,6 +801,7 @@ impl EncryptedStore {
             updated_at: now,
             pbee_sealed: pbee_active,
             reflections,
+            tags: clean_tags,
             trashed_at,
         };
 
@@ -795,6 +961,7 @@ impl EncryptedStore {
                 body: rec.body,
                 use_pbee: rec.pbee_sealed,
                 reflections: rec.reflections,
+                tags: rec.tags,
                 created_at_override: Some(rec.created_at),
                 trashed_at: Some(unix_timestamp_secs()),
             },
@@ -820,6 +987,7 @@ impl EncryptedStore {
                 body: rec.body,
                 use_pbee: rec.pbee_sealed,
                 reflections: rec.reflections,
+                tags: rec.tags,
                 created_at_override: Some(rec.created_at),
                 trashed_at: None,
             },
@@ -884,6 +1052,7 @@ impl EncryptedStore {
                 body: rec.body,
                 use_pbee: rec.pbee_sealed,
                 reflections: rec.reflections,
+                tags: rec.tags,
                 created_at_override: Some(rec.created_at),
                 trashed_at: rec.trashed_at,
             },
@@ -910,6 +1079,7 @@ impl EncryptedStore {
                         body: rec.body,
                         use_pbee: false,
                         reflections: rec.reflections,
+                        tags: rec.tags,
                         created_at_override: Some(rec.created_at),
                         trashed_at: rec.trashed_at,
                     },
@@ -918,6 +1088,83 @@ impl EncryptedStore {
             }
         }
         Ok(converted)
+    }
+
+    /// Searches across ALL active chambers in the currently unlocked mode (`⌘K` Command Palette).
+    pub fn search_all_chambers(
+        &self,
+        keys: &UnlockedKeys,
+        query: &str,
+    ) -> Result<Vec<SearchHit>, String> {
+        let q = query.trim().to_ascii_lowercase();
+        let chambers: &[&str] = match keys.mode {
+            VaultMode::Real => &[CHAMBER_INNER_HEARTH, CHAMBER_FAMILY_ESTATE],
+            VaultMode::Decoy => &[
+                CHAMBER_DECOY_NOTES,
+                CHAMBER_DECOY_PACKING,
+                CHAMBER_DECOY_RECIPES,
+            ],
+        };
+        let mut hits = Vec::new();
+        for &ch in chambers {
+            let listed = self.list_records(keys, ch)?;
+            for rec in listed.records {
+                let matched = q.is_empty()
+                    || rec.title.to_ascii_lowercase().contains(&q)
+                    || rec.body.to_ascii_lowercase().contains(&q)
+                    || rec.tags.iter().any(|t| t.contains(q.trim_start_matches('#')));
+                if matched {
+                    let snippet: String = rec.body.chars().take(110).collect();
+                    hits.push(SearchHit {
+                        id: rec.id,
+                        chamber: rec.chamber,
+                        title: rec.title,
+                        snippet,
+                        tags: rec.tags,
+                        updated_at: rec.updated_at,
+                    });
+                }
+            }
+        }
+        hits.sort_by_key(|h| std::cmp::Reverse(h.updated_at));
+        hits.truncate(40);
+        Ok(hits)
+    }
+
+    /// Computes zero-network local-only aggregate stats for Design Partner interviews.
+    pub fn compute_sanctuary_pulse(&self, keys: &UnlockedKeys) -> Result<SanctuaryPulse, String> {
+        if keys.mode != VaultMode::Real {
+            return Err("Pulse unavailable in current mode".into());
+        }
+        let hearth = self.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        let family = self.list_records(keys, CHAMBER_FAMILY_ESTATE)?;
+        let cfg = self.load_real_config(keys)?;
+        let cutoff = unix_timestamp_secs().saturating_sub(30 * 86_400);
+
+        let mut days = HashSet::new();
+        let mut total_attachments = 0usize;
+        for r in &hearth.records {
+            if r.created_at >= cutoff {
+                days.insert(r.created_at / 86_400);
+            }
+            if let Ok(atts) = self.list_attachments(keys, CHAMBER_INNER_HEARTH, &r.id) {
+                total_attachments += atts.len();
+            }
+        }
+        for r in &family.records {
+            if let Ok(atts) = self.list_attachments(keys, CHAMBER_FAMILY_ESTATE, &r.id) {
+                total_attachments += atts.len();
+            }
+        }
+
+        Ok(SanctuaryPulse {
+            hearth_entries: hearth.records.len() + hearth.detached_pbee_records.len(),
+            family_entries: family.records.len(),
+            total_attachments,
+            distinct_active_days_30d: days.len(),
+            pbee_sealed_count: cfg.pbee_record_ids.len(),
+            has_recovery_kit: self.has_recovery_slot_configured(),
+        })
     }
 
     // -------------------------------------------------------------------------
@@ -933,6 +1180,26 @@ impl EncryptedStore {
     ) -> Result<AttachmentMeta, String> {
         let data = fs::read(file_path)
             .map_err(|e| format!("Failed reading attachment {}: {e}", file_path.display()))?;
+        let filename = file_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("attachment.bin")
+            .to_string();
+        let mime_type = guess_mime_type(&filename).to_string();
+        self.add_attachment_bytes(keys, chamber, record_id, filename, mime_type, data)
+    }
+
+    /// Stores raw in-RAM bytes (e.g., offline voice memo or file) directly as a 4 KiB-padded
+    /// `XChaCha20-Poly1305` encrypted attachment without writing plaintext to disk.
+    pub fn add_attachment_bytes(
+        &self,
+        keys: &UnlockedKeys,
+        chamber: &str,
+        record_id: &str,
+        filename: String,
+        mime_type: String,
+        data: Vec<u8>,
+    ) -> Result<AttachmentMeta, String> {
         if data.len() > MAX_ATTACHMENT_BYTES {
             return Err(format!(
                 "Attachment exceeds maximum size of {} MiB",
@@ -940,12 +1207,6 @@ impl EncryptedStore {
             ));
         }
 
-        let filename = file_path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("attachment.bin")
-            .to_string();
-        let mime_type = guess_mime_type(&filename).to_string();
         let meta = AttachmentMeta {
             id: new_record_id(),
             record_id: record_id.to_string(),
@@ -981,6 +1242,39 @@ impl EncryptedStore {
             .map_err(|e| format!("Failed storing encrypted attachment: {e}"))?;
 
         Ok(meta)
+    }
+
+    /// Decrypts an encrypted attachment strictly into RAM (for offline audio playback / previews).
+    pub fn read_attachment_bytes(
+        &self,
+        keys: &UnlockedKeys,
+        chamber: &str,
+        attachment_id: &str,
+    ) -> Result<(AttachmentMeta, Vec<u8>), String> {
+        let bucket_tag = keys.chamber_bucket_tag(chamber);
+        let chamber_key = keys.chamber_key(chamber);
+        let row = self
+            .conn
+            .query_row(
+                "SELECT attachment_id, record_id, bucket_tag, nonce, blob
+                 FROM attachments WHERE attachment_id = ?1 AND bucket_tag = ?2",
+                params![attachment_id, bucket_tag.as_slice()],
+                parse_raw_attachment_row,
+            )
+            .optional()
+            .map_err(|e| format!("Failed loading attachment: {e}"))?
+            .ok_or_else(|| "Attachment not found".to_string())?;
+
+        let plain = decrypt_attachment_aead(
+            &chamber_key,
+            &row.id,
+            &row.bucket_tag,
+            &row.nonce,
+            &row.blob,
+        )?;
+        let payload: EncryptedAttachmentPayload =
+            serde_json::from_slice(&plain).map_err(|e| format!("Attachment decode error: {e}"))?;
+        Ok((payload.meta, payload.data))
     }
 
     pub fn list_attachments(
@@ -1165,6 +1459,7 @@ impl EncryptedStore {
                 body: "- Pick up 3/8\" drywall anchors and painter's tape\n- Drop off winter coats at dry cleaner before 5pm\n- Return library books on Sunday".into(),
                 use_pbee: false,
                 reflections: Vec::new(),
+                tags: vec!["errands".into()],
                 created_at_override: None,
                 trashed_at: None,
             },
@@ -1178,6 +1473,7 @@ impl EncryptedStore {
                 body: "- Passport + boarding pass\n- USB-C charger + travel adapter\n- Light rain shell, running shoes, extra socks\n- Noise-canceling headphones & paperback".into(),
                 use_pbee: false,
                 reflections: Vec::new(),
+                tags: vec!["travel".into()],
                 created_at_override: None,
                 trashed_at: None,
             },
@@ -1191,6 +1487,7 @@ impl EncryptedStore {
                 body: "Pat dry, rub with olive oil, kosher salt, cracked pepper, lemon zest, and thyme. Roast at 425°F (220°C) for 48–55 minutes until golden. Rest 15 minutes before carving.".into(),
                 use_pbee: false,
                 reflections: Vec::new(),
+                tags: vec!["dinner".into()],
                 created_at_override: None,
                 trashed_at: None,
             },
@@ -1286,6 +1583,12 @@ fn guess_mime_type(filename: &str) -> &'static str {
         "image/jpeg"
     } else if lower.ends_with(".webp") {
         "image/webp"
+    } else if lower.ends_with(".webm") {
+        "audio/webm"
+    } else if lower.ends_with(".m4a") || lower.ends_with(".mp4") {
+        "audio/mp4"
+    } else if lower.ends_with(".wav") {
+        "audio/wav"
     } else if lower.ends_with(".txt") || lower.ends_with(".md") {
         "text/plain"
     } else {
