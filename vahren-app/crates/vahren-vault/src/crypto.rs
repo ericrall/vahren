@@ -3,11 +3,11 @@
 //! Enforces:
 //! - Memory-hard Argon2id passphrase key derivation (`KdfParams`).
 //! - Dual-slot fixed-size vault headers (Slot 0 = Real, Slot 1 = Decoy or uniform TRNG noise)
-//!   for true plausible deniability on disk.
+//!   for plausible deniability on disk.
 //! - Key-isolated `InnerHearthRoot` (`INCINERATE`) vs. `EstateRoot` (`BEQUEATH`) matching
 //!   `vahren_core::heirloom::HeirloomKeyHierarchy`'s exact domain separation.
-//! - 512-byte bucket-padded `XChaCha20-Poly1305` AEAD envelopes so exact note lengths and
-//!   plaintext metadata never leak to SQLite.
+//! - Fixed bucket-padded `XChaCha20-Poly1305` AEAD envelopes (512 B for records, 4 KiB for
+//!   attachments) so exact lengths and plaintext metadata never leak to SQLite.
 //! - Two-location Tier-0 PBEE (`S_node` in SQLite, `S_token` on paired physical token/USB folder)
 //!   delegated directly to `vahren_core::pbee`.
 
@@ -29,6 +29,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 /// Every encrypted record payload is padded to a multiple of 512 bytes before AEAD encryption.
 pub const RECORD_PADDING_BUCKET: usize = 512;
 
+/// Every encrypted binary attachment is padded to a multiple of 4 KiB before AEAD encryption.
+pub const ATTACHMENT_PADDING_BUCKET: usize = 4096;
+
+/// Maximum single attachment size (25 MiB) to keep SQLite blobs responsive in RAM.
+pub const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+
 /// Fixed 64-byte root bundle sealed inside each header slot (two 32-byte keys).
 pub const HEADER_BUNDLE_LEN: usize = 64;
 
@@ -38,6 +44,7 @@ pub const SEALED_HEADER_LEN: usize = HEADER_BUNDLE_LEN + 16;
 /// Domain-separated chamber identifiers used inside encrypted metadata & key derivation.
 pub const CHAMBER_INNER_HEARTH: &str = "inner-hearth";
 pub const CHAMBER_FAMILY_ESTATE: &str = "family-estate";
+pub const CHAMBER_REAL_CONFIG: &str = "real-config";
 pub const CHAMBER_DECOY_NOTES: &str = "decoy-notes";
 pub const CHAMBER_DECOY_PACKING: &str = "decoy-packing";
 pub const CHAMBER_DECOY_RECIPES: &str = "decoy-recipes";
@@ -50,7 +57,7 @@ pub struct KdfParams {
 }
 
 impl KdfParams {
-    /// Production desktop Argon2id parameters: 64 MiB memory, 3 iterations, 1 lane.
+    /// Desktop Argon2id parameters: 64 MiB memory, 3 iterations, 1 lane.
     pub const fn production() -> Self {
         Self {
             m_cost_kib: 65_536,
@@ -106,8 +113,8 @@ impl UnlockedKeys {
     ///
     /// Matches `vahren_core::heirloom::HeirloomKeyHierarchy`'s exact keyed BLAKE3 derivation
     /// (`"VAHREN-CHAMBER-KEY-v1|" || chamber`) so reconstructed 3-of-5 Shamir `estate_root`
-    /// unlocks `family-estate` records directly while `inner-hearth` stays cryptographically
-    /// unreachable.
+    /// unlocks `family-estate` records and attachments directly while `inner-hearth` stays
+    /// cryptographically unreachable.
     pub fn chamber_key(&self, chamber: &str) -> [u8; 32] {
         match (self.mode, chamber) {
             (VaultMode::Real, CHAMBER_FAMILY_ESTATE) => {
@@ -270,10 +277,10 @@ pub fn try_unseal_header_slot(
     }
 }
 
-/// Pads arbitrary plaintext into fixed 512-byte buckets: `[u32 big-endian len][msg][TRNG pad]`.
-pub fn pad_payload(plaintext: &[u8]) -> Vec<u8> {
+/// Pads arbitrary plaintext into fixed bucket multiples: `[u32 big-endian len][msg][CSPRNG pad]`.
+pub fn pad_payload_bucket(plaintext: &[u8], bucket_size: usize) -> Vec<u8> {
     let raw_len = 4 + plaintext.len();
-    let padded_len = raw_len.div_ceil(RECORD_PADDING_BUCKET) * RECORD_PADDING_BUCKET;
+    let padded_len = raw_len.div_ceil(bucket_size) * bucket_size;
     let mut out = vec![0u8; padded_len];
     out[..4].copy_from_slice(&(plaintext.len() as u32).to_be_bytes());
     out[4..4 + plaintext.len()].copy_from_slice(plaintext);
@@ -281,6 +288,10 @@ pub fn pad_payload(plaintext: &[u8]) -> Vec<u8> {
         OsRng.fill_bytes(&mut out[raw_len..]);
     }
     out
+}
+
+pub fn pad_payload(plaintext: &[u8]) -> Vec<u8> {
+    pad_payload_bucket(plaintext, RECORD_PADDING_BUCKET)
 }
 
 /// Removes bucket padding and recovers exact original plaintext bytes.
@@ -295,32 +306,21 @@ pub fn unpad_payload(padded: &[u8]) -> Result<Vec<u8>, String> {
     Ok(padded[4..4 + len].to_vec())
 }
 
-/// Encrypts a record payload with bucket padding + 256-bit `XChaCha20-Poly1305` and record-bound AAD.
+/// Encrypts a record payload with 512-byte bucket padding + 256-bit `XChaCha20-Poly1305`.
 pub fn encrypt_record_aead(
     chamber_key: &[u8; 32],
     record_id: &str,
     bucket_tag: &[u8; 32],
     plaintext: &[u8],
 ) -> Result<([u8; 24], Vec<u8>), String> {
-    let mut nonce_bytes = [0u8; 24];
-    OsRng.fill_bytes(&mut nonce_bytes);
-
-    let mut padded = pad_payload(plaintext);
-    let aad = build_record_aad(record_id, bucket_tag);
-
-    let cipher = XChaCha20Poly1305::new(chamber_key.into());
-    let ciphertext = cipher
-        .encrypt(
-            XNonce::from_slice(&nonce_bytes),
-            Payload {
-                msg: &padded,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| "Record AEAD encryption failed".to_string())?;
-    padded.zeroize();
-
-    Ok((nonce_bytes, ciphertext))
+    encrypt_bucketed_aead(
+        chamber_key,
+        b"vahren-record-v1|",
+        record_id,
+        bucket_tag,
+        plaintext,
+        RECORD_PADDING_BUCKET,
+    )
 }
 
 /// Decrypts and unpads an AEAD-encrypted record payload.
@@ -331,7 +331,89 @@ pub fn decrypt_record_aead(
     nonce_bytes: &[u8; 24],
     ciphertext: &[u8],
 ) -> Result<Vec<u8>, String> {
-    let aad = build_record_aad(record_id, bucket_tag);
+    decrypt_bucketed_aead(
+        chamber_key,
+        b"vahren-record-v1|",
+        record_id,
+        bucket_tag,
+        nonce_bytes,
+        ciphertext,
+    )
+}
+
+/// Encrypts an attachment payload with 4 KiB bucket padding + 256-bit `XChaCha20-Poly1305`.
+pub fn encrypt_attachment_aead(
+    chamber_key: &[u8; 32],
+    attachment_id: &str,
+    bucket_tag: &[u8; 32],
+    plaintext: &[u8],
+) -> Result<([u8; 24], Vec<u8>), String> {
+    encrypt_bucketed_aead(
+        chamber_key,
+        b"vahren-attachment-v1|",
+        attachment_id,
+        bucket_tag,
+        plaintext,
+        ATTACHMENT_PADDING_BUCKET,
+    )
+}
+
+/// Decrypts and unpads an AEAD-encrypted attachment payload.
+pub fn decrypt_attachment_aead(
+    chamber_key: &[u8; 32],
+    attachment_id: &str,
+    bucket_tag: &[u8; 32],
+    nonce_bytes: &[u8; 24],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, String> {
+    decrypt_bucketed_aead(
+        chamber_key,
+        b"vahren-attachment-v1|",
+        attachment_id,
+        bucket_tag,
+        nonce_bytes,
+        ciphertext,
+    )
+}
+
+fn encrypt_bucketed_aead(
+    chamber_key: &[u8; 32],
+    domain: &[u8],
+    object_id: &str,
+    bucket_tag: &[u8; 32],
+    plaintext: &[u8],
+    bucket_size: usize,
+) -> Result<([u8; 24], Vec<u8>), String> {
+    let mut nonce_bytes = [0u8; 24];
+    OsRng.fill_bytes(&mut nonce_bytes);
+
+    let mut padded = pad_payload_bucket(plaintext, bucket_size);
+    let aad = build_aad(domain, object_id, bucket_tag);
+
+    let cipher = XChaCha20Poly1305::new(chamber_key.into());
+    let ciphertext = cipher
+        .encrypt(
+            XNonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: &padded,
+                aad: &aad,
+            },
+        )
+        .map_err(|_| "AEAD encryption failed".to_string())?;
+    padded.zeroize();
+
+    Ok((nonce_bytes, ciphertext))
+}
+
+fn decrypt_bucketed_aead(
+    chamber_key: &[u8; 32],
+    domain: &[u8],
+    object_id: &str,
+    bucket_tag: &[u8; 32],
+    nonce_bytes: &[u8; 24],
+    ciphertext: &[u8],
+) -> Result<Vec<u8>, String> {
+    let aad = build_aad(domain, object_id, bucket_tag);
     let cipher = XChaCha20Poly1305::new(chamber_key.into());
     let mut padded = cipher
         .decrypt(
@@ -341,16 +423,16 @@ pub fn decrypt_record_aead(
                 aad: &aad,
             },
         )
-        .map_err(|_| "Record authentication failed (wrong key or tampered ciphertext)".to_string())?;
+        .map_err(|_| "Authentication failed (wrong key or tampered ciphertext)".to_string())?;
     let plain = unpad_payload(&padded)?;
     padded.zeroize();
     Ok(plain)
 }
 
-fn build_record_aad(record_id: &str, bucket_tag: &[u8; 32]) -> Vec<u8> {
-    let mut aad = Vec::with_capacity(24 + record_id.len() + 32);
-    aad.extend_from_slice(b"vahren-record-v1|");
-    aad.extend_from_slice(record_id.as_bytes());
+fn build_aad(domain: &[u8], object_id: &str, bucket_tag: &[u8; 32]) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(domain.len() + object_id.len() + 33);
+    aad.extend_from_slice(domain);
+    aad.extend_from_slice(object_id.as_bytes());
     aad.push(b'|');
     aad.extend_from_slice(bucket_tag);
     aad
@@ -359,8 +441,8 @@ fn build_record_aad(record_id: &str, bucket_tag: &[u8; 32]) -> Vec<u8> {
 /// Splits an encrypted record ciphertext into Tier-0 PBEE shares (`S_node` + `S_token`)
 /// and persists `S_token` onto the paired external/physical token directory.
 ///
-/// The stationary `vault.db` receives ONLY `S_node` (`data_share` + `auth_tag`), carrying
-/// provably zero mutual information (`I(M; S_node) = 0`) whenever the token directory is absent.
+/// Note: `v0.1` desktop alpha uses physical USB/folder share presence (`S_token` file)
+/// with OS CSPRNG pads (`OsRng`); hardware UWB ranging + TRNG pads arrive in `v1.0` hardware.
 pub fn pbee_seal_to_token_dir(
     record_id: &str,
     aead_ciphertext: &[u8],
@@ -368,7 +450,7 @@ pub fn pbee_seal_to_token_dir(
 ) -> Result<NodeShare, String> {
     if !token_dir.exists() || !token_dir.is_dir() {
         return Err(format!(
-            "Paired Home Box / Physical Token folder is not connected: {}",
+            "Paired USB Safety Key / token folder is not connected: {}",
             token_dir.display()
         ));
     }
@@ -378,7 +460,7 @@ pub fn pbee_seal_to_token_dir(
     Ok(node_share)
 }
 
-/// Reconstructs the AEAD ciphertext from `S_node` (SQLite) + `S_token` (token directory)
+/// Reconstructs the AEAD ciphertext from `S_node` (SQLite) + `S_token` (USB/token directory)
 /// via `vahren_core::pbee::pbee_materialize`.
 pub fn pbee_materialize_from_token_dir(
     record_id: &str,
@@ -390,13 +472,14 @@ pub fn pbee_materialize_from_token_dir(
     }
 
     let token_share = read_token_share_file(token_dir, record_id)?;
-    let proof = PresenceProof {
-        uwb_distance_meters: 0.35,
+    // Software v0.1 alpha verifies physical presence via mounted `S_token` file possession.
+    let software_presence = PresenceProof {
+        uwb_distance_meters: 0.0,
         fuzzy_extractor_verified: true,
         tamper_mesh_intact: true,
     };
 
-    pbee_materialize(node_share, &token_share, &proof)
+    pbee_materialize(node_share, &token_share, &software_presence)
         .map_err(|e| format!("PBEE materialization rejected: {e:?}"))
 }
 
@@ -459,9 +542,41 @@ pub fn shred_token_share_file(token_dir: &Path, record_id: &str) {
     }
 }
 
-/// Generates a random 128-bit URL-safe hex record ID.
+/// Generates a random 128-bit URL-safe hex object ID.
 pub fn new_record_id() -> String {
     let mut bytes = [0u8; 16];
     OsRng.fill_bytes(&mut bytes);
     hex::encode(bytes)
+}
+
+/// Generates 32 uniform random bytes (used as indistinguishable chaff in `aux_tag`).
+pub fn random_32_bytes() -> [u8; 32] {
+    let mut bytes = [0u8; 32];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}
+
+/// Formats a Unix epoch timestamp into human-readable ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SSZ`)
+/// with zero external date/time crate dependencies.
+pub fn format_iso_utc(epoch_secs: u64) -> String {
+    let secs_in_day = 86_400u64;
+    let days_since_epoch = (epoch_secs / secs_in_day) as i64;
+    let time_of_day = epoch_secs % secs_in_day;
+    let hour = time_of_day / 3600;
+    let minute = (time_of_day % 3600) / 60;
+    let second = time_of_day % 60;
+
+    // Howard Hinnant's civil-from-days algorithm
+    let z = days_since_epoch + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if m <= 2 { y + 1 } else { y };
+
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
 }

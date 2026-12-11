@@ -190,6 +190,29 @@ pub struct PqAnonymousCredential {
     pub kvac_mac: [u8; 32],
 }
 
+/// Blind proof emitted strictly by `SwissEpochMint` over an admitted `commitment` ONLY.
+/// Crucially, the Swiss Mint NEVER receives `token_secret` or `blinding_salt`.
+#[derive(Clone)]
+pub struct BlindEpochProof {
+    pub epoch_id: u64,
+    pub merkle_proof: MerkleInclusionProof,
+    pub kvac_mac: [u8; 32],
+}
+
+impl ClientTokenSecret {
+    /// Finalizes the client-side PQ-KVAC credential locally by combining the client's own
+    /// secret `(token_secret, blinding_salt)` with the blind proof returned by `SwissEpochMint`.
+    pub fn finalize_credential(&self, proof: BlindEpochProof) -> PqAnonymousCredential {
+        PqAnonymousCredential {
+            epoch_id: proof.epoch_id,
+            token_secret: self.token_secret,
+            blinding_salt: self.blinding_salt,
+            merkle_proof: proof.merkle_proof,
+            kvac_mac: proof.kvac_mac,
+        }
+    }
+}
+
 /// Sealed epoch state emitted after batch lexicographic shuffling, ready for credential issuance.
 pub struct SealedEpochBatch {
     pub epoch_id: u64,
@@ -314,15 +337,17 @@ impl SwissEpochMint {
         }
     }
 
-    /// Issues the final post-quantum KVAC credential for a client's admitted commitment.
-    pub fn issue_credential(
+    /// Issues a blind post-quantum KVAC proof for an admitted `commitment` ONLY.
+    /// The client combines this proof with its own `token_secret` and `blinding_salt` locally
+    /// via [`ClientTokenSecret::finalize_credential`] so secrets never cross the server boundary.
+    pub fn issue_blind_proof(
         &self,
         batch: &SealedEpochBatch,
-        client_secret: &ClientTokenSecret,
-    ) -> Result<PqAnonymousCredential, BillingError> {
+        commitment: &[u8; 32],
+    ) -> Result<BlindEpochProof, BillingError> {
         let idx = batch
             .sorted_commitments
-            .binary_search(&client_secret.commitment)
+            .binary_search(commitment)
             .map_err(|_| BillingError::CommitmentNotAdmitted)?;
 
         let merkle_proof = batch
@@ -330,12 +355,10 @@ impl SwissEpochMint {
             .issue_proof(idx, &self.mint_authority)
             .map_err(|_| BillingError::AttestationFailed)?;
 
-        let kvac_mac = compute_kvac_mac(&self.kvac_epoch_key, self.epoch_id, &client_secret.commitment);
+        let kvac_mac = compute_kvac_mac(&self.kvac_epoch_key, self.epoch_id, commitment);
 
-        Ok(PqAnonymousCredential {
+        Ok(BlindEpochProof {
             epoch_id: self.epoch_id,
-            token_secret: client_secret.token_secret,
-            blinding_salt: client_secret.blinding_salt,
             merkle_proof,
             kvac_mac,
         })

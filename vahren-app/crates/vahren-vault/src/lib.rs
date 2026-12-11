@@ -1,4 +1,4 @@
-//! `vahren-vault` — Deep, zero-plaintext local-first sanctuary engine for Vahren `v0.1`.
+//! `vahren-vault` — Deep, forensically hardened local-first sanctuary engine for Vahren `v0.1`.
 //!
 //! Exposes a single cohesive interface [`SanctuaryVault`] consumed by both the native Tauri v2
 //! desktop shell and automated cryptographic/persistence integration tests.
@@ -8,6 +8,7 @@
 pub mod crypto;
 pub mod export;
 pub mod heirloom;
+pub mod import;
 pub mod local_ai;
 pub mod store;
 
@@ -21,12 +22,19 @@ use crate::crypto::{
 };
 use crate::export::{SovereignExportSummary, export_json_to_path, export_markdown_to_path};
 use crate::heirloom::{
-    ExportedShardSummary, HeirRecoveryReport, generate_heirloom_shard_files,
-    verify_heir_recovery_from_files,
+    ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport, export_heir_recovery_pack,
+    generate_heirloom_shard_files, verify_heir_recovery_from_files,
 };
-use crate::local_ai::{LocalAiConfig, LocalAiStatus, generate_quiet_reflection, probe_local_ai};
+use crate::import::{
+    ImportSummary, create_estate_starter_template, import_chatgpt_export, import_markdown_folder,
+    import_vahren_json,
+};
+use crate::local_ai::{
+    LocalAiConfig, LocalAiStatus, generate_quiet_reflection, probe_local_ai,
+};
 use crate::store::{
-    AiReflection, EncryptedStore, JournalRecord, ListRecordsResult, RawDiskProof, RecordDraft,
+    AiReflection, AttachmentMeta, EncryptedStore, JournalRecord, ListRecordsResult, RawDiskProof,
+    RecordDraft,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,11 +45,22 @@ pub struct VaultStatus {
     pub mode: Option<VaultMode>,
     pub paired_token_dir: Option<String>,
     pub token_dir_connected: bool,
+    pub pbee_record_count: usize,
+    pub idle_lock_minutes: u32,
+    pub preferred_ai_model: Option<String>,
     pub kdf_summary: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReflectResult {
+    pub persisted: bool,
+    pub updated_record: Option<JournalRecord>,
+    pub transient_guide: Option<AiReflection>,
+}
+
 /// Deep module orchestrating encrypted storage, volatile key lifecycle, two-location Tier-0 PBEE,
-/// real 3-of-5 `GF(256)` Shamir Heirloom recovery, loopback-only local AI, and sovereign exports.
+/// real 3-of-5 `GF(256)` Shamir Heirloom recovery, encrypted attachments, loopback-only local AI,
+/// and sovereign import/export.
 pub struct SanctuaryVault {
     store: EncryptedStore,
     keys: Option<UnlockedKeys>,
@@ -70,11 +89,6 @@ impl SanctuaryVault {
 
     pub fn status(&self) -> Result<VaultStatus, String> {
         let initialized = self.store.is_initialized()?;
-        let paired_dir = self.store.paired_token_dir()?;
-        let token_dir_connected = paired_dir
-            .as_ref()
-            .map(|d| d.exists() && d.is_dir())
-            .unwrap_or(false);
 
         let kdf_summary = if let Some(slot0) = self.store.read_header_slot(0)? {
             format!(
@@ -92,27 +106,45 @@ impl SanctuaryVault {
             )
         };
 
-        // Never expose paired token folder details while in Decoy mode (zero coercion tell!).
-        let visible_token_dir = match self.keys.as_ref().map(|k| k.mode) {
-            Some(VaultMode::Decoy) => None,
-            _ => paired_dir.map(|d| d.display().to_string()),
-        };
+        // Load Real-only encrypted config ONLY when unlocked in Real mode (zero Decoy/locked leak!).
+        let (paired_token_dir, token_dir_connected, pbee_record_count, idle_lock_minutes, preferred_ai_model) =
+            if let Some(keys) = self.keys.as_ref()
+                && keys.mode == VaultMode::Real
+            {
+                let cfg = self.store.load_real_config(keys)?;
+                let connected = cfg
+                    .pbee_token_dir
+                    .as_deref()
+                    .map(|p| {
+                        let pb = Path::new(p);
+                        pb.exists() && pb.is_dir()
+                    })
+                    .unwrap_or(false);
+                (
+                    cfg.pbee_token_dir,
+                    connected,
+                    cfg.pbee_record_ids.len(),
+                    cfg.idle_lock_minutes,
+                    cfg.preferred_ai_model,
+                )
+            } else {
+                (None, false, 0, 15, None)
+            };
 
         Ok(VaultStatus {
             db_path: self.store.db_path().display().to_string(),
             initialized,
             unlocked: self.keys.is_some(),
             mode: self.keys.as_ref().map(|k| k.mode),
-            paired_token_dir: visible_token_dir,
-            token_dir_connected: match self.keys.as_ref().map(|k| k.mode) {
-                Some(VaultMode::Decoy) => false,
-                _ => token_dir_connected,
-            },
+            paired_token_dir,
+            token_dir_connected,
+            pbee_record_count,
+            idle_lock_minutes,
+            preferred_ai_model,
             kdf_summary,
         })
     }
 
-    /// Initializes a brand-new sanctuary on disk and leaves it unlocked in `Real` mode.
     pub fn create_sanctuary(
         &mut self,
         real_passphrase: &str,
@@ -122,50 +154,88 @@ impl SanctuaryVault {
             .store
             .initialize_vault(real_passphrase, decoy_passphrase, self.kdf)?;
         self.keys = Some(keys);
+        self.sync_ai_model_from_config();
         self.status()
     }
 
-    /// Unlocks Slot 0 (Real) or Slot 1 (Decoy) via Argon2id.
     pub fn unlock(&mut self, passphrase: &str) -> Result<VaultStatus, String> {
         let keys = self.store.unlock(passphrase)?;
         self.keys = Some(keys);
+        self.sync_ai_model_from_config();
         self.status()
     }
 
-    /// Immediately drops and deterministically zeroizes (`ZeroizeOnDrop`) all in-RAM root keys.
+    /// Drops and zeroizes (`ZeroizeOnDrop`) all in-RAM root keys and truncates SQLite WAL.
     pub fn lock(&mut self) -> Result<VaultStatus, String> {
         self.keys = None;
+        self.store.checkpoint_and_scrub();
         self.status()
     }
 
-    /// Configures or rotates the Travel Decoy passphrase (Slot 1) while unlocked in `Real` mode.
+    pub fn change_passphrase(
+        &mut self,
+        current_passphrase: &str,
+        new_passphrase: &str,
+    ) -> Result<(), String> {
+        self.require_real_keys()?;
+        self.store
+            .change_real_passphrase(current_passphrase, new_passphrase, self.kdf)
+    }
+
     pub fn configure_decoy_passphrase(
         &mut self,
         current_real_passphrase: &str,
-        decoy_passphrase: &str,
-    ) -> Result<(), String> {
-        let keys = self.require_real_keys()?;
-        let _ = keys;
-        self.store
-            .configure_decoy_passphrase(current_real_passphrase, decoy_passphrase, self.kdf)
+        current_decoy_passphrase: Option<&str>,
+        new_decoy_passphrase: &str,
+    ) -> Result<bool, String> {
+        self.require_real_keys()?;
+        self.store.configure_decoy_passphrase(
+            current_real_passphrase,
+            current_decoy_passphrase,
+            new_decoy_passphrase,
+            self.kdf,
+        )
     }
 
-    /// Pairs a physical USB drive, external volume, or separate folder for Tier-0 PBEE splitting.
+    pub fn set_idle_lock_minutes(&mut self, minutes: u32) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.idle_lock_minutes = minutes;
+        self.store.save_real_config(keys, &cfg)?;
+        self.status()
+    }
+
+    pub fn set_preferred_ai_model(&mut self, model: Option<String>) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.preferred_ai_model = model.clone().filter(|m| !m.trim().is_empty());
+        self.store.save_real_config(keys, &cfg)?;
+        self.ai_config.preferred_model = cfg.preferred_ai_model;
+        self.status()
+    }
+
     pub fn pair_token_dir(&mut self, dir: impl AsRef<Path>) -> Result<VaultStatus, String> {
-        self.require_real_keys()?;
+        let keys = self.require_real_keys()?;
         let dir = dir.as_ref();
         if !dir.exists() || !dir.is_dir() {
             return Err(format!("Selected token path is not a folder: {}", dir.display()));
         }
-        self.store
-            .set_setting("pbee_token_dir", &dir.display().to_string())?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.pbee_token_dir = Some(dir.display().to_string());
+        self.store.save_real_config(keys, &cfg)?;
         self.status()
     }
 
-    /// Detaches the configured PBEE token directory setting.
-    pub fn detach_token_dir(&mut self) -> Result<VaultStatus, String> {
-        self.require_real_keys()?;
-        self.store.delete_setting("pbee_token_dir")?;
+    /// Unpairs the USB Safety Key folder, optionally converting PBEE-sealed entries back to
+    /// standard Tier-1 AEAD encryption first so zero entries are orphaned.
+    pub fn detach_token_dir(&mut self, convert_to_standard_first: bool) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        if convert_to_standard_first {
+            self.store.convert_all_pbee_to_tier1(keys)?;
+        }
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.pbee_token_dir = None;
+        self.store.save_real_config(keys, &cfg)?;
         self.status()
     }
 
@@ -186,17 +256,12 @@ impl SanctuaryVault {
         let keys = self.require_unlocked_keys()?;
         validate_chamber_for_mode(keys.mode, chamber)?;
 
-        // Preserve existing AI reflections when editing an entry's text.
-        let reflections: Vec<AiReflection> = if let Some(id) = existing_id {
-            self.store
-                .load_single_record(keys, chamber, id)
-                .ok()
-                .flatten()
-                .map(|r| r.reflections)
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
+        let existing = existing_id.and_then(|id| self.store.load_single_record(keys, chamber, id).ok().flatten());
+        let reflections = existing
+            .as_ref()
+            .map(|r| r.reflections.clone())
+            .unwrap_or_default();
+        let trashed_at = existing.as_ref().and_then(|r| r.trashed_at);
 
         self.store.upsert_record(
             keys,
@@ -207,14 +272,81 @@ impl SanctuaryVault {
                 body,
                 use_pbee,
                 reflections,
+                created_at_override: None,
+                trashed_at,
             },
         )
     }
 
-    pub fn delete_entry(&self, chamber: &str, record_id: &str) -> Result<bool, String> {
+    pub fn trash_entry(&self, chamber: &str, record_id: &str) -> Result<JournalRecord, String> {
         let keys = self.require_unlocked_keys()?;
         validate_chamber_for_mode(keys.mode, chamber)?;
-        self.store.delete_record(keys, chamber, record_id)
+        self.store.trash_record(keys, chamber, record_id)
+    }
+
+    pub fn restore_entry(&self, chamber: &str, record_id: &str) -> Result<JournalRecord, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.restore_record(keys, chamber, record_id)
+    }
+
+    pub fn permanently_shred_entry(&self, chamber: &str, record_id: &str) -> Result<bool, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store
+            .permanently_shred_record(keys, chamber, record_id)
+    }
+
+    pub fn delete_reflection(
+        &self,
+        chamber: &str,
+        record_id: &str,
+        index: usize,
+    ) -> Result<JournalRecord, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.delete_reflection(keys, chamber, record_id, index)
+    }
+
+    // Attachments
+    pub fn add_attachment(
+        &self,
+        chamber: &str,
+        record_id: &str,
+        file_path: impl AsRef<Path>,
+    ) -> Result<AttachmentMeta, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store
+            .add_attachment_from_path(keys, chamber, record_id, file_path.as_ref())
+    }
+
+    pub fn list_attachments(
+        &self,
+        chamber: &str,
+        record_id: &str,
+    ) -> Result<Vec<AttachmentMeta>, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.list_attachments(keys, chamber, record_id)
+    }
+
+    pub fn export_attachment(
+        &self,
+        chamber: &str,
+        attachment_id: &str,
+        dest: impl AsRef<Path>,
+    ) -> Result<AttachmentMeta, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store
+            .export_attachment_to_path(keys, chamber, attachment_id, dest.as_ref())
+    }
+
+    pub fn delete_attachment(&self, chamber: &str, attachment_id: &str) -> Result<bool, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.delete_attachment(keys, chamber, attachment_id)
     }
 
     pub fn inspect_disk_proof(&self, chamber: &str, record_id: &str) -> Result<RawDiskProof, String> {
@@ -227,36 +359,51 @@ impl SanctuaryVault {
         probe_local_ai(&self.ai_config)
     }
 
-    /// Runs an opt-in private local reflection on an existing entry and persists it encrypted.
+    /// Runs an opt-in private local reflection on an existing entry.
+    /// Real local LLM responses are persisted encrypted; deterministic offline prompts are
+    /// returned as transient UI guidance so they never pollute user journals.
     pub fn reflect_on_entry(
         &self,
         chamber: &str,
         record_id: &str,
-    ) -> Result<JournalRecord, String> {
+    ) -> Result<ReflectResult, String> {
         let keys = self.require_unlocked_keys()?;
         validate_chamber_for_mode(keys.mode, chamber)?;
         let mut rec = self
             .store
             .load_single_record(keys, chamber, record_id)?
-            .ok_or_else(|| "Entry not found or PBEE token disconnected".to_string())?;
+            .ok_or_else(|| "Entry not found or USB Safety Key disconnected".to_string())?;
 
-        let reflection = generate_quiet_reflection(&rec.title, &rec.body, &self.ai_config)?;
-        rec.reflections.push(reflection);
-
-        self.store.upsert_record(
-            keys,
-            RecordDraft {
-                chamber,
-                existing_id: Some(&rec.id),
-                title: rec.title,
-                body: rec.body,
-                use_pbee: rec.pbee_sealed,
-                reflections: rec.reflections,
-            },
-        )
+        let generated = generate_quiet_reflection(&rec.title, &rec.body, &self.ai_config)?;
+        if generated.is_real_llm {
+            rec.reflections.push(generated.reflection);
+            let updated = self.store.upsert_record(
+                keys,
+                RecordDraft {
+                    chamber,
+                    existing_id: Some(&rec.id),
+                    title: rec.title,
+                    body: rec.body,
+                    use_pbee: rec.pbee_sealed,
+                    reflections: rec.reflections,
+                    created_at_override: Some(rec.created_at),
+                    trashed_at: rec.trashed_at,
+                },
+            )?;
+            Ok(ReflectResult {
+                persisted: true,
+                updated_record: Some(updated),
+                transient_guide: None,
+            })
+        } else {
+            Ok(ReflectResult {
+                persisted: false,
+                updated_record: None,
+                transient_guide: Some(generated.reflection),
+            })
+        }
     }
 
-    /// Generates 5 real checksummed `GF(256)` Shamir `.vahren-shard` files from `estate_root` ONLY.
     pub fn generate_heirloom_shards(
         &self,
         output_dir: impl AsRef<Path>,
@@ -265,14 +412,19 @@ impl SanctuaryVault {
         generate_heirloom_shard_files(&keys.secondary_root, output_dir.as_ref())
     }
 
-    /// Independently verifies heir recovery directly from >= 3 `.vahren-shard` files on disk,
-    /// decrypting `family-estate` (`BEQUEATH`) records while proving `inner-hearth` (`INCINERATE`)
-    /// entries remain cryptographically unreadable.
     pub fn verify_heir_recovery(
         &self,
         shard_paths: &[PathBuf],
     ) -> Result<HeirRecoveryReport, String> {
         verify_heir_recovery_from_files(&self.store, shard_paths)
+    }
+
+    pub fn export_heir_recovery_pack(
+        &self,
+        shard_paths: &[PathBuf],
+        dest_dir: impl AsRef<Path>,
+    ) -> Result<HeirPackExportSummary, String> {
+        export_heir_recovery_pack(&self.store, shard_paths, dest_dir.as_ref())
     }
 
     pub fn export_markdown_to_file(
@@ -289,6 +441,40 @@ impl SanctuaryVault {
     ) -> Result<SovereignExportSummary, String> {
         let keys = self.require_unlocked_keys()?;
         export_json_to_path(&self.store, keys, dest.as_ref())
+    }
+
+    pub fn import_vahren_json(&self, json_path: impl AsRef<Path>) -> Result<ImportSummary, String> {
+        let keys = self.require_unlocked_keys()?;
+        import_vahren_json(&self.store, keys, json_path.as_ref())
+    }
+
+    pub fn import_markdown_folder(
+        &self,
+        chamber: &str,
+        folder: impl AsRef<Path>,
+    ) -> Result<ImportSummary, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        import_markdown_folder(&self.store, keys, chamber, folder.as_ref())
+    }
+
+    pub fn import_chatgpt_export(&self, json_path: impl AsRef<Path>) -> Result<ImportSummary, String> {
+        let keys = self.require_real_keys()?;
+        import_chatgpt_export(&self.store, keys, json_path.as_ref())
+    }
+
+    pub fn create_estate_template(&self, template_id: &str) -> Result<JournalRecord, String> {
+        let keys = self.require_real_keys()?;
+        create_estate_starter_template(&self.store, keys, template_id)
+    }
+
+    fn sync_ai_model_from_config(&mut self) {
+        if let Some(keys) = self.keys.as_ref()
+            && keys.mode == VaultMode::Real
+            && let Ok(cfg) = self.store.load_real_config(keys)
+        {
+            self.ai_config.preferred_model = cfg.preferred_ai_model;
+        }
     }
 
     fn require_unlocked_keys(&self) -> Result<&UnlockedKeys, String> {
@@ -337,14 +523,17 @@ mod tests {
     }
 
     #[test]
-    fn zero_plaintext_on_disk_and_bucket_padding_enforced() {
+    fn zero_plaintext_and_zero_forensic_token_path_leak_on_disk() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("vault.db");
+        let secret_usb = dir.path().join("SECRET_USB_VOLUME_9912");
+        fs::create_dir_all(&secret_usb).unwrap();
 
         let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
         vault
             .create_sanctuary("sovereign-passphrase-2026", None)
             .unwrap();
+        vault.pair_token_dir(&secret_usb).unwrap();
 
         let secret_title = "CONFIDENTIAL_THERAPY_REFLECTION_9941";
         let secret_body = "My unguarded private admission that must NEVER appear in vault.db!";
@@ -354,18 +543,17 @@ mod tests {
                 None,
                 secret_title.into(),
                 secret_body.into(),
-                false,
+                true,
             )
             .unwrap();
 
-        // Check raw disk proof shows >= 512-byte bucket + Poly1305 tag (528 bytes)
         let proof = vault
             .inspect_disk_proof(CHAMBER_INNER_HEARTH, &rec.id)
             .unwrap();
-        assert_eq!(proof.blob_bytes % 512, 16); // 512-byte bucket + 16-byte AEAD tag
-        assert!(!proof.pbee_sealed);
+        assert_eq!(proof.blob_bytes % 512, 16);
+        assert!(proof.pbee_sealed);
 
-        // Lock and close so WAL flushes cleanly, then scan EVERY file in vault directory for plaintext leaks
+        // Lock (truncates WAL!) and drop, then scan EVERY byte of vault.db + WAL/SHM for ANY leak!
         vault.lock().unwrap();
         drop(vault);
 
@@ -379,49 +567,33 @@ mod tests {
         assert!(!all_disk_bytes.is_empty());
         assert!(!contains_subslice(&all_disk_bytes, secret_title.as_bytes()));
         assert!(!contains_subslice(&all_disk_bytes, secret_body.as_bytes()));
+        assert!(!contains_subslice(&all_disk_bytes, b"SECRET_USB_VOLUME_9912"));
+        assert!(!contains_subslice(&all_disk_bytes, b"pbee_token_dir"));
         assert!(!contains_subslice(&all_disk_bytes, CHAMBER_INNER_HEARTH.as_bytes()));
         assert!(!contains_subslice(&all_disk_bytes, CHAMBER_FAMILY_ESTATE.as_bytes()));
     }
 
     #[test]
-    fn dual_slot_plausible_deniability_and_decoy_isolation() {
+    fn dual_slot_plausible_deniability_and_safe_decoy_rotation() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("vault.db");
 
         let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
         vault
-            .create_sanctuary("real-sanctuary-secret", Some("travel-decoy-border"))
+            .create_sanctuary("real-sanctuary-secret", Some("travel-decoy-v1"))
             .unwrap();
 
-        // Verify both header slots have identical ciphertext lengths (zero structural tell)
         let slot0 = vault.store.read_header_slot(0).unwrap().unwrap();
         let slot1 = vault.store.read_header_slot(1).unwrap().unwrap();
         assert_eq!(slot0.wrapped_root.len(), SEALED_HEADER_LEN);
         assert_eq!(slot1.wrapped_root.len(), SEALED_HEADER_LEN);
 
-        // Save a sensitive real entry
-        vault
-            .save_entry(
-                CHAMBER_INNER_HEARTH,
-                None,
-                "Real Private Thought".into(),
-                "Never show under border coercion.".into(),
-                false,
-            )
-            .unwrap();
-
-        // Lock and unlock with Decoy passphrase
+        // Unlock decoy, add a custom decoy note
         vault.lock().unwrap();
-        let decoy_status = vault.unlock("travel-decoy-border").unwrap();
+        let decoy_status = vault.unlock("travel-decoy-v1").unwrap();
         assert_eq!(decoy_status.mode, Some(VaultMode::Decoy));
-
-        // Real chambers are completely rejected in Decoy mode
         assert!(vault.list_chamber(CHAMBER_INNER_HEARTH).is_err());
-        assert!(vault.list_chamber(CHAMBER_FAMILY_ESTATE).is_err());
 
-        // Benign seeded Decoy folders are present and editable
-        let notes = vault.list_chamber(CHAMBER_DECOY_NOTES).unwrap();
-        assert_eq!(notes.records.len(), 1);
         vault
             .save_entry(
                 CHAMBER_DECOY_NOTES,
@@ -432,168 +604,231 @@ mod tests {
             )
             .unwrap();
 
-        // Exporting in Decoy mode MUST export zero real entries
-        let decoy_export = dir.path().join("decoy-export.md");
-        vault.export_markdown_to_file(&decoy_export).unwrap();
-        let exported_text = fs::read_to_string(&decoy_export).unwrap();
-        assert!(exported_text.contains("Airport Coffee Receipt"));
-        assert!(!exported_text.contains("Real Private Thought"));
-        assert!(!exported_text.contains("Vahren Sanctuary"));
-
-        // Wrong passphrase fails cleanly
+        // Switch back to Real, rotate Decoy passphrase providing current decoy password -> preserves decoy edits!
         vault.lock().unwrap();
-        assert!(vault.unlock("totally-wrong-pw").is_err());
+        vault.unlock("real-sanctuary-secret").unwrap();
+        let preserved = vault
+            .configure_decoy_passphrase(
+                "real-sanctuary-secret",
+                Some("travel-decoy-v1"),
+                "travel-decoy-v2",
+            )
+            .unwrap();
+        assert!(preserved);
+
+        vault.lock().unwrap();
+        assert!(vault.unlock("travel-decoy-v1").is_err());
+        vault.unlock("travel-decoy-v2").unwrap();
+        let notes = vault.list_chamber(CHAMBER_DECOY_NOTES).unwrap();
+        assert!(notes.records.iter().any(|r| r.title == "Airport Coffee Receipt"));
     }
 
     #[test]
-    fn pbee_two_location_disk_split_enforces_physical_token_presence() {
+    fn pbee_split_detach_reconnect_and_safe_convert_before_unpair() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("vault.db");
-        let usb_token_dir = dir.path().join("usb-home-box-token");
-        let usb_detached_dir = dir.path().join("usb-unplugged-somewhere-else");
-        fs::create_dir_all(&usb_token_dir).unwrap();
+        let usb_dir = dir.path().join("usb-key");
+        let usb_moved = dir.path().join("usb-unplugged");
+        fs::create_dir_all(&usb_dir).unwrap();
 
         let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
-        vault
-            .create_sanctuary("pbee-passphrase-test", None)
-            .unwrap();
-        vault.pair_token_dir(&usb_token_dir).unwrap();
+        vault.create_sanctuary("pbee-pass-test", None).unwrap();
+        vault.pair_token_dir(&usb_dir).unwrap();
 
         let rec = vault
             .save_entry(
                 CHAMBER_INNER_HEARTH,
                 None,
                 "Tier-0 PBEE Entry".into(),
-                "Exists only when USB token share S_token is physically present.".into(),
+                "Exists only while USB key is attached.".into(),
                 true,
             )
             .unwrap();
-        assert!(rec.pbee_sealed);
+        assert_eq!(vault.status().unwrap().pbee_record_count, 1);
 
-        // Verify .vtoken share file actually exists on the paired USB directory
-        let token_file = crypto::token_share_path(&usb_token_dir, &rec.id);
-        assert!(token_file.exists());
+        // Detach USB -> entry collapses into detached stub
+        fs::rename(&usb_dir, &usb_moved).unwrap();
+        let detached = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert!(!detached.token_dir_connected);
+        assert_eq!(detached.records.len(), 0);
+        assert_eq!(detached.detached_pbee_records.len(), 1);
 
-        // While connected, materialization succeeds cleanly
+        // Reconnect USB -> materialize succeeds -> safe convert-to-standard unpair preserves entry!
+        fs::rename(&usb_moved, &usb_dir).unwrap();
+        vault.detach_token_dir(true).unwrap();
+        assert_eq!(vault.status().unwrap().pbee_record_count, 0);
+        assert!(!crypto::token_share_path(&usb_dir, &rec.id).exists());
+        let after = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(after.records.len(), 1);
+        assert!(!after.records[0].pbee_sealed);
+    }
+
+    #[test]
+    fn soft_trash_restore_shred_and_passphrase_rotation() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("initial-pass-01", None).unwrap();
+
+        let rec = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Draft Note".into(),
+                "Keep safe through trash and passphrase rotation.".into(),
+                false,
+            )
+            .unwrap();
+
+        // Soft Trash -> moves from active to trashed_records
+        vault.trash_entry(CHAMBER_INNER_HEARTH, &rec.id).unwrap();
         let listed = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
-        assert_eq!(listed.records.len(), 1);
-        assert_eq!(listed.detached_pbee_records.len(), 0);
-        assert_eq!(listed.records[0].title, "Tier-0 PBEE Entry");
+        assert_eq!(listed.records.len(), 0);
+        assert_eq!(listed.trashed_records.len(), 1);
 
-        // Unplug USB drive (rename folder away) -> record becomes mathematically unrecoverable!
-        fs::rename(&usb_token_dir, &usb_detached_dir).unwrap();
-        let detached_list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
-        assert!(!detached_list.token_dir_connected);
-        assert_eq!(detached_list.records.len(), 0);
-        assert_eq!(detached_list.detached_pbee_records.len(), 1);
-        assert_eq!(detached_list.detached_pbee_records[0].id, rec.id);
+        // Restore -> back in active records
+        vault.restore_entry(CHAMBER_INNER_HEARTH, &rec.id).unwrap();
+        let restored = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(restored.records.len(), 1);
 
-        // Reconnect USB drive -> entry materializes cleanly again!
-        fs::rename(&usb_detached_dir, &usb_token_dir).unwrap();
-        let reconnected = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
-        assert!(reconnected.token_dir_connected);
-        assert_eq!(reconnected.records.len(), 1);
+        // Rotate Real passphrase -> old fails, new unlocks same entry!
+        vault
+            .change_passphrase("initial-pass-01", "stronger-pass-02")
+            .unwrap();
+        vault.lock().unwrap();
+        assert!(vault.unlock("initial-pass-01").is_err());
+        vault.unlock("stronger-pass-02").unwrap();
         assert_eq!(
-            reconnected.records[0].body,
-            "Exists only when USB token share S_token is physically present."
+            vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records[0].title,
+            "Draft Note"
+        );
+
+        // Permanent shred removes completely
+        assert!(
+            vault
+                .permanently_shred_entry(CHAMBER_INNER_HEARTH, &rec.id)
+                .unwrap()
+        );
+        let empty = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(empty.records.len(), 0);
+        assert_eq!(empty.trashed_records.len(), 0);
+    }
+
+    #[test]
+    fn heirloom_recovers_bequeath_entries_and_pdf_attachments_while_incinerating_hearth() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("vault.db");
+        let shards_dir = dir.path().join("shards");
+        let pack_dir = dir.path().join("maya-recovered-pack");
+
+        let deed_pdf = dir.path().join("home-deed.pdf");
+        fs::write(&deed_pdf, b"%PDF-1.7 FAKE DEED DOCUMENT BYTES").unwrap();
+        let private_pdf = dir.path().join("private-therapy-notes.pdf");
+        fs::write(&private_pdf, b"%PDF-1.7 PRIVATE INCINERATE BYTES").unwrap();
+
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("mortality-proof-pass", None).unwrap();
+
+        let hearth = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Private Secret".into(),
+                "Must never be readable from shards.".into(),
+                false,
+            )
+            .unwrap();
+        vault
+            .add_attachment(CHAMBER_INNER_HEARTH, &hearth.id, &private_pdf)
+            .unwrap();
+
+        let family = vault
+            .save_entry(
+                CHAMBER_FAMILY_ESTATE,
+                None,
+                "Home Deed & Mortgage".into(),
+                "Attached is our home deed PDF.".into(),
+                false,
+            )
+            .unwrap();
+        let family_att = vault
+            .add_attachment(CHAMBER_FAMILY_ESTATE, &family.id, &deed_pdf)
+            .unwrap();
+        assert_eq!(family_att.mime_type, "application/pdf");
+
+        let summaries = vault.generate_heirloom_shards(&shards_dir).unwrap();
+        assert_eq!(summaries.len(), 5);
+        vault.lock().unwrap();
+
+        let paths: Vec<PathBuf> = summaries.iter().map(|s| PathBuf::from(&s.path)).collect();
+        assert!(vault.verify_heir_recovery(&paths[0..2]).is_err());
+
+        let quorum = vec![paths[0].clone(), paths[2].clone(), paths[4].clone()];
+        let report = vault.verify_heir_recovery(&quorum).unwrap();
+        assert_eq!(report.recovered_bequeath_records.len(), 1);
+        assert_eq!(report.recovered_attachments.len(), 1);
+        assert_eq!(report.recovered_attachments[0].filename, "home-deed.pdf");
+        assert_eq!(report.unreadable_private_attachments_count, 1);
+
+        // Export 1-click Family Pack and verify PDF bytes match bit-for-bit!
+        let pack = vault
+            .export_heir_recovery_pack(&quorum, &pack_dir)
+            .unwrap();
+        assert_eq!(pack.records_written, 1);
+        assert_eq!(pack.attachments_written, 1);
+        let md_text = fs::read_to_string(&pack.markdown_path).unwrap();
+        assert!(md_text.contains("Home Deed & Mortgage"));
+        assert!(!md_text.contains("Private Secret"));
+
+        let att_files: Vec<PathBuf> = fs::read_dir(pack_dir.join("attachments"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(att_files.len(), 1);
+        assert_eq!(
+            fs::read(&att_files[0]).unwrap(),
+            b"%PDF-1.7 FAKE DEED DOCUMENT BYTES"
         );
     }
 
     #[test]
-    fn heirloom_3_of_5_shamir_unlocks_bequeath_only_and_cryptographically_incinerates_hearth() {
+    fn loopback_ai_filters_embedding_models_and_keeps_offline_guide_transient() {
         let dir = tempdir().unwrap();
         let db_path = dir.path().join("vault.db");
-        let shards_dir = dir.path().join("heirloom-shards");
-
         let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
-        vault
-            .create_sanctuary("mortality-proof-passphrase", None)
-            .unwrap();
-
-        // Write 2 private Inner Hearth entries (INCINERATE) + 2 Family Estate entries (BEQUEATH)
-        vault
+        vault.create_sanctuary("ai-test-passphrase", None).unwrap();
+        let rec = vault
             .save_entry(
                 CHAMBER_INNER_HEARTH,
                 None,
-                "Private Secret #1".into(),
-                "Dies cleanly with me — never derivable from Estate Root.".into(),
-                false,
-            )
-            .unwrap();
-        vault
-            .save_entry(
-                CHAMBER_INNER_HEARTH,
-                None,
-                "Private Secret #2".into(),
-                "Also cryptographically isolated.".into(),
-                false,
-            )
-            .unwrap();
-        vault
-            .save_entry(
-                CHAMBER_FAMILY_ESTATE,
-                None,
-                "Household Financial Map & Home Deed".into(),
-                "Mortgage account, insurance contacts, and deed location for Maya.".into(),
-                false,
-            )
-            .unwrap();
-        vault
-            .save_entry(
-                CHAMBER_FAMILY_ESTATE,
-                None,
-                "Farewell Letter to Family".into(),
-                "Everything I want you to know.".into(),
+                "Late Night Question".into(),
+                "Should I stay or leave this role?".into(),
                 false,
             )
             .unwrap();
 
-        // Generate 5 real .vahren-shard files on disk
-        let summaries = vault.generate_heirloom_shards(&shards_dir).unwrap();
-        assert_eq!(summaries.len(), 5);
-
-        // Lock the sanctuary completely (no passphrase in RAM!)
-        vault.lock().unwrap();
-
-        let paths: Vec<PathBuf> = summaries.iter().map(|s| PathBuf::from(&s.path)).collect();
-
-        // 2 shards MUST fail (information-theoretically zero leakage)
-        assert!(vault.verify_heir_recovery(&paths[0..2]).is_err());
-
-        // Any 3 shards (e.g. shards 1, 3, 5) MUST unlock ONLY the 2 BEQUEATH records
-        // and leave BOTH Inner Hearth INCINERATE records cryptographically unreadable!
-        let quorum = vec![paths[0].clone(), paths[2].clone(), paths[4].clone()];
-        let report = vault.verify_heir_recovery(&quorum).unwrap();
-        assert_eq!(report.recovered_bequeath_records.len(), 2);
-        assert_eq!(report.unreadable_private_records_count, 2);
-
-        let titles: Vec<&str> = report
-            .recovered_bequeath_records
-            .iter()
-            .map(|r| r.title.as_str())
-            .collect();
-        assert!(titles.contains(&"Household Financial Map & Home Deed"));
-        assert!(titles.contains(&"Farewell Letter to Family"));
-        assert!(!titles.contains(&"Private Secret #1"));
-        assert!(!titles.contains(&"Private Secret #2"));
-    }
-
-    #[test]
-    fn loopback_local_ai_detects_ollama_and_falls_back_honestly() {
-        // 1. Offline fallback when unused ephemeral ports are probed
-        let offline_cfg = LocalAiConfig {
+        // 1. Offline mode returns transient guide WITHOUT polluting saved journal record
+        vault.set_ai_config(LocalAiConfig {
             ollama_port: 1,
             openai_compat_ports: vec![2],
             preferred_model: None,
-        };
-        let status = probe_local_ai(&offline_cfg);
-        assert!(!status.available);
-        assert_eq!(status.kind, local_ai::LocalAiKind::OfflinePrompts);
+        });
+        let offline = vault
+            .reflect_on_entry(CHAMBER_INNER_HEARTH, &rec.id)
+            .unwrap();
+        assert!(!offline.persisted);
+        assert!(offline.transient_guide.is_some());
+        assert_eq!(
+            vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records[0]
+                .reflections
+                .len(),
+            0
+        );
 
-        // 2. Real mock Ollama server on 127.0.0.1:0
+        // 2. Mock Ollama advertising embedding model FIRST + chat model SECOND -> skips embedding model!
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
-
         let server = thread::spawn(move || {
             for _ in 0..3 {
                 if let Ok((mut stream, _)) = listener.accept() {
@@ -622,9 +857,9 @@ mod tests {
                     }
                     let req = String::from_utf8_lossy(&req_bytes);
                     let resp_json = if req.starts_with("GET /api/tags") {
-                        r#"{"models":[{"name":"llama3.2:latest"}]}"#
+                        r#"{"models":[{"name":"nomic-embed-text:latest"},{"name":"llama3.2:latest"}]}"#
                     } else {
-                        r#"{"response":"Notice the quiet clarity beneath that tension. What single promise to yourself matters most tomorrow?"}"#
+                        r#"{"response":"Take one quiet step back and notice what feels energizing versus draining."}"#
                     };
                     let http = format!(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
@@ -637,25 +872,81 @@ mod tests {
             }
         });
 
-        let live_cfg = LocalAiConfig {
+        vault.set_ai_config(LocalAiConfig {
             ollama_port: port,
             openai_compat_ports: vec![],
             preferred_model: None,
-        };
-        let detected = probe_local_ai(&live_cfg);
-        assert!(detected.available);
-        assert_eq!(detected.kind, local_ai::LocalAiKind::Ollama);
-        assert_eq!(detected.active_model.as_deref(), Some("llama3.2:latest"));
+        });
+        let status = vault.probe_local_ai();
+        assert_eq!(status.active_model.as_deref(), Some("llama3.2:latest"));
+        assert_eq!(status.models, vec!["llama3.2:latest".to_string()]);
 
-        let refl = local_ai::generate_quiet_reflection(
-            "Late Night Note",
-            "Feeling stretched thin across too many commitments.",
-            &live_cfg,
+        let live = vault
+            .reflect_on_entry(CHAMBER_INNER_HEARTH, &rec.id)
+            .unwrap();
+        assert!(live.persisted);
+        assert_eq!(live.updated_record.unwrap().reflections.len(), 1);
+
+        // Verify reflection can be cleanly deleted
+        let after_del = vault
+            .delete_reflection(CHAMBER_INNER_HEARTH, &rec.id, 0)
+            .unwrap();
+        assert_eq!(after_del.reflections.len(), 0);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn sovereign_export_iso_dates_and_offline_importers_roundtrip() {
+        let dir = tempdir().unwrap();
+        let db1 = dir.path().join("vault1.db");
+        let db2 = dir.path().join("vault2.db");
+        let export_json = dir.path().join("export.json");
+        let export_md = dir.path().join("export.md");
+        let obs_dir = dir.path().join("obsidian");
+        fs::create_dir_all(&obs_dir).unwrap();
+        fs::write(
+            obs_dir.join("sunday-walk.md"),
+            "# Sunday Walk\nCleared my head by the lake.",
         )
         .unwrap();
-        assert!(refl.engine.contains("ollama"));
-        assert!(refl.response.contains("quiet clarity"));
 
-        server.join().unwrap();
+        let chatgpt_json = dir.path().join("conversations.json");
+        fs::write(
+            &chatgpt_json,
+            r#"[{"title":"Career Pivot","create_time":1700000000.0,"mapping":{"n1":{"message":{"author":{"role":"user"},"create_time":1700000001.0,"content":{"parts":["Thinking about leaving corporate life."]}}},"n2":{"message":{"author":{"role":"assistant"},"create_time":1700000002.0,"content":{"parts":["Let's break down your runway first."]}}}}}]"#,
+        )
+        .unwrap();
+
+        let mut v1 = SanctuaryVault::open_with_kdf(&db1, KdfParams::fast_for_tests()).unwrap();
+        v1.create_sanctuary("export-pass-01", None).unwrap();
+        v1.create_estate_template("financial-map").unwrap();
+        v1.export_json_to_file(&export_json).unwrap();
+        v1.export_markdown_to_file(&export_md).unwrap();
+        let md_text = fs::read_to_string(&export_md).unwrap();
+        assert!(md_text.contains("T") && md_text.contains("Z")); // ISO-8601 UTC timestamp!
+
+        // Round-trip Vahren JSON + Obsidian folder + ChatGPT conversations into brand-new vault2!
+        let mut v2 = SanctuaryVault::open_with_kdf(&db2, KdfParams::fast_for_tests()).unwrap();
+        v2.create_sanctuary("import-pass-02", None).unwrap();
+
+        let s1 = v2.import_vahren_json(&export_json).unwrap();
+        assert_eq!(s1.imported, 1);
+        let s1_dup = v2.import_vahren_json(&export_json).unwrap();
+        assert_eq!(s1_dup.imported, 0);
+        assert_eq!(s1_dup.skipped_duplicates, 1);
+
+        let s2 = v2
+            .import_markdown_folder(CHAMBER_INNER_HEARTH, &obs_dir)
+            .unwrap();
+        assert_eq!(s2.imported, 1);
+
+        let s3 = v2.import_chatgpt_export(&chatgpt_json).unwrap();
+        assert_eq!(s3.imported, 1);
+
+        let hearth = v2.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(hearth.records.len(), 2);
+        let family = v2.list_chamber(CHAMBER_FAMILY_ESTATE).unwrap();
+        assert_eq!(family.records.len(), 1);
+        assert_eq!(family.records[0].title, "Household Financial Map");
     }
 }

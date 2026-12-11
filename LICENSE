@@ -98,8 +98,8 @@ END OF TERMS AND CONDITIONS
 Copyright 2026 Vahren Contributors
 
 Dual-License Notice:
-- Software & reference cryptography (`vahren-core/`, `prototype/`, `site/`):
+- Software & reference cryptography (`vahren-core/`, `vahren-app/`, `prototype/`, `site/`):
   Licensed under the Apache License, Version 2.0 (above).
-- Architecture specifications & research dossiers (`*.md`, `research/`, `launch/`):
+- Architecture specifications, UX/product specs & research dossiers (`*.md`, `research/`, `launch/`, `ux/`, `product/`):
   Licensed under Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
   https://creativecommons.org/licenses/by-sa/4.0/

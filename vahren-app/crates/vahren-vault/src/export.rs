@@ -1,8 +1,7 @@
 //! 1-Click Sovereign Exporter (Markdown & JSON) for Vahren `v0.1`.
 //!
-//! Guarantees zero lock-in from Day 1 AND preserves Decoy plausible deniability:
-//! unlocking in `Decoy` mode exports strictly the Decoy workspace (`Notes / Packing / Recipes`)
-//! with zero reference to any hidden real chambers.
+//! Guarantees zero lock-in from Day 1, formats human-readable ISO-8601 UTC dates,
+//! excludes trashed entries, and preserves Travel Decoy plausible deniability.
 
 use std::fmt::Write as _;
 use std::fs;
@@ -12,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
-    CHAMBER_INNER_HEARTH, UnlockedKeys, VaultMode,
+    CHAMBER_INNER_HEARTH, UnlockedKeys, VaultMode, format_iso_utc,
 };
 use crate::store::{EncryptedStore, JournalRecord, SealedPbeeStub, unix_timestamp_secs};
 
@@ -25,12 +24,12 @@ pub struct SovereignExportSummary {
     pub bytes_written: usize,
 }
 
-#[derive(Debug, Serialize)]
-struct JsonExportBundle {
-    format: &'static str,
-    exported_at: u64,
-    records: Vec<JournalRecord>,
-    detached_pbee_count: usize,
+#[derive(Debug, Serialize, Deserialize)]
+pub struct JsonExportBundle {
+    pub format: String,
+    pub exported_at: u64,
+    pub records: Vec<JournalRecord>,
+    pub detached_pbee_count: usize,
 }
 
 pub fn render_markdown_export(
@@ -39,27 +38,27 @@ pub fn render_markdown_export(
 ) -> Result<(String, usize, usize), String> {
     let (records, detached) = collect_active_mode_records(store, keys)?;
     let mut md = String::new();
+    let exported_iso = format_iso_utc(unix_timestamp_secs());
 
     match keys.mode {
         VaultMode::Real => {
             writeln!(md, "# Vahren Sanctuary — Sovereign Export\n").ok();
             writeln!(
                 md,
-                "_Exported cleanly in open Markdown (Unix epoch {}). Zero lock-in._\n",
-                unix_timestamp_secs()
+                "_Exported cleanly in open Markdown (`{exported_iso}`). Zero lock-in._\n"
             )
             .ok();
         }
         VaultMode::Decoy => {
             writeln!(md, "# Personal Notes — Export\n").ok();
-            writeln!(md, "_Exported at Unix epoch {}._\n", unix_timestamp_secs()).ok();
+            writeln!(md, "_Exported at `{exported_iso}`._\n").ok();
         }
     }
 
     if !detached.is_empty() {
         writeln!(
             md,
-            "> **Note:** {} entry/entries sealed with Tier-0 PBEE were skipped because the paired physical token folder is currently disconnected.\n",
+            "> **Note:** {} entry/entries sealed with a USB Safety Key (Tier-0 PBEE) were skipped because the paired token folder is currently disconnected.\n",
             detached.len()
         )
         .ok();
@@ -67,8 +66,8 @@ pub fn render_markdown_export(
 
     for rec in &records {
         let section_label = match rec.chamber.as_str() {
-            CHAMBER_INNER_HEARTH => "Inner Hearth (Keep Private Forever / INCINERATE)",
-            CHAMBER_FAMILY_ESTATE => "Family & Life (Pass to Family / BEQUEATH)",
+            CHAMBER_INNER_HEARTH => "Inner Hearth (Keep Private Forever)",
+            CHAMBER_FAMILY_ESTATE => "Family & Life (Pass to Family)",
             CHAMBER_DECOY_NOTES => "Notes",
             CHAMBER_DECOY_PACKING => "Packing",
             CHAMBER_DECOY_RECIPES => "Recipes",
@@ -77,11 +76,12 @@ pub fn render_markdown_export(
         writeln!(md, "## {}", rec.title).ok();
         writeln!(
             md,
-            "- **Folder:** {section_label}\n- **ID:** `{}`\n- **Updated:** `{}`{}",
+            "- **Folder:** {section_label}\n- **ID:** `{}`\n- **Created:** `{}`\n- **Updated:** `{}`{}",
             rec.id,
-            rec.updated_at,
+            format_iso_utc(rec.created_at),
+            format_iso_utc(rec.updated_at),
             if rec.pbee_sealed {
-                "\n- **Protection:** Tier-0 PBEE (Hardware Token Split)"
+                "\n- **Protection:** Tier-0 PBEE (USB Safety Key Split)"
             } else {
                 ""
             }
@@ -92,8 +92,11 @@ pub fn render_markdown_export(
         for refl in &rec.reflections {
             writeln!(
                 md,
-                "### Quiet Reflection ({} · {})\n\n{}\n",
-                refl.engine, refl.model, refl.response
+                "### Quiet Reflection ({} · {} · `{}`)\n\n{}\n",
+                refl.engine,
+                refl.model,
+                format_iso_utc(refl.created_at),
+                refl.response
             )
             .ok();
         }
@@ -129,7 +132,7 @@ pub fn export_json_to_path(
     let count = records.len();
     let skipped = detached.len();
     let bundle = JsonExportBundle {
-        format: "vahren-sovereign-export-v1",
+        format: "vahren-sovereign-export-v1".into(),
         exported_at: unix_timestamp_secs(),
         records,
         detached_pbee_count: skipped,

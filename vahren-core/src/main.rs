@@ -139,7 +139,10 @@ fn main() {
     let attestation = attester.attest_payment(envelope).unwrap();
     mint.admit_attested_commitment(&attestation).unwrap();
     let batch = mint.seal_epoch();
-    let cred = mint.issue_credential(&batch, &client_secret).unwrap();
+    let blind_proof = mint
+        .issue_blind_proof(&batch, &client_secret.commitment)
+        .unwrap();
+    let cred = client_secret.finalize_credential(blind_proof);
     let nullifier = origin.redeem(&cred).unwrap();
     println!(
         "[5] PQ RFC 9576 Split KVAC (ML-KEM-1024+SLH-DSA+BLAKE3)    : {:>7.2} ms  (zero RSA, nullifier={}...)",

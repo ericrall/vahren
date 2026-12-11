@@ -4,9 +4,10 @@
 //! - Uses `std::net::TcpStream` bound directly to IPv4 loopback `[127, 0, 0, 1]`.
 //! - Performs ZERO DNS lookups, ZERO TLS handshakes, and has ZERO external network capability.
 //! - Auto-detects local Ollama (`127.0.0.1:11434`) or OpenAI-compatible local servers
-//!   (`llama-server` on `8080`, LM Studio / MLX on `1234`).
-//! - When no local model daemon is running, cleanly discloses `offline_prompts` mode rather
-//!   than faking an LLM response.
+//!   (`llama-server` on `8080`, LM Studio / MLX on `1234`), automatically filtering out
+//!   non-chat embedding models (`*embed*`, `bge-*`, `minilm`).
+//! - When no local model daemon is running, returns a transient offline reflection guide
+//!   (`is_real_llm = false`) so instructional text NEVER pollutes the user's encrypted journal.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -52,6 +53,23 @@ pub struct LocalAiStatus {
     pub guidance: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeneratedReflection {
+    pub is_real_llm: bool,
+    pub reflection: AiReflection,
+}
+
+/// Returns true if a model identifier is clearly an embedding / rerank model unsuitable for chat.
+pub fn is_embedding_model(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("embed")
+        || lower.starts_with("bge-")
+        || lower.contains("/bge-")
+        || lower.contains("minilm")
+        || lower.contains("rerank")
+        || lower.starts_with("e5-")
+}
+
 /// Probes `127.0.0.1` ports for a running Ollama or OpenAI-compatible local LLM daemon.
 pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
     // 1. Check Ollama on 127.0.0.1:<ollama_port>
@@ -74,6 +92,7 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
                             .and_then(|n| n.as_str())
                             .map(ToOwned::to_owned)
                     })
+                    .filter(|name| !is_embedding_model(name))
                     .collect()
             })
             .unwrap_or_default();
@@ -112,6 +131,7 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
                                 .and_then(|id| id.as_str())
                                 .map(ToOwned::to_owned)
                         })
+                        .filter(|name| !is_embedding_model(name))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -137,17 +157,18 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
         endpoint: "offline://local-only".into(),
         active_model: None,
         models: Vec::new(),
-        guidance: "No local LLM daemon detected on 127.0.0.1 (ports 11434, 8080, 1234). Vahren never calls cloud APIs; run `ollama serve && ollama pull llama3.2` for local neural reflections, or use offline reflective prompts now.".into(),
+        guidance: "No local chat model detected on 127.0.0.1 (ports 11434, 8080, 1234). Vahren never calls cloud APIs; run `ollama serve && ollama pull llama3.2` for local neural reflections, or view offline reflective prompts.".into(),
     }
 }
 
-/// Generates a quiet, private reflection on a journal entry strictly via `127.0.0.1` loopback
-/// (or returns a transparently labeled offline structured reflection when no LLM daemon is running).
+/// Generates a quiet, private reflection on a journal entry strictly via `127.0.0.1` loopback.
+/// When no local model is running, returns `is_real_llm: false` so the UI displays a clean
+/// transient guide without polluting the saved journal record.
 pub fn generate_quiet_reflection(
     title: &str,
     body: &str,
     config: &LocalAiConfig,
-) -> Result<AiReflection, String> {
+) -> Result<GeneratedReflection, String> {
     let status = probe_local_ai(config);
     let system_prompt = "You are a calm, respectful, strictly offline private reflection companion inside Vahren Inner Hearth. Offer 2–3 brief, grounded observations and 1 gentle open-ended question to help the writer think clearly. Never be preachy, never mention being an AI, and keep the response under 110 words.";
     let user_prompt = format!("Entry title: {title}\n\nJournal entry:\n{body}");
@@ -181,12 +202,15 @@ pub fn generate_quiet_reflection(
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "Ollama returned an empty reflection".to_string())?;
 
-            Ok(AiReflection {
-                created_at: unix_timestamp_secs(),
-                engine: "ollama (127.0.0.1 loopback)".into(),
-                model,
-                prompt_summary: "Quiet local reflection".into(),
-                response: text,
+            Ok(GeneratedReflection {
+                is_real_llm: true,
+                reflection: AiReflection {
+                    created_at: unix_timestamp_secs(),
+                    engine: "ollama (127.0.0.1 loopback)".into(),
+                    model,
+                    prompt_summary: "Quiet local reflection".into(),
+                    response: text,
+                },
             })
         }
         LocalAiKind::OpenAiCompat => {
@@ -219,15 +243,21 @@ pub fn generate_quiet_reflection(
                 .filter(|s| !s.is_empty())
                 .ok_or_else(|| "Local server returned an empty completion".to_string())?;
 
-            Ok(AiReflection {
-                created_at: unix_timestamp_secs(),
-                engine: format!("local-llm (127.0.0.1:{port})"),
-                model,
-                prompt_summary: "Quiet local reflection".into(),
-                response: text,
+            Ok(GeneratedReflection {
+                is_real_llm: true,
+                reflection: AiReflection {
+                    created_at: unix_timestamp_secs(),
+                    engine: format!("local-llm (127.0.0.1:{port})"),
+                    model,
+                    prompt_summary: "Quiet local reflection".into(),
+                    response: text,
+                },
             })
         }
-        LocalAiKind::OfflinePrompts => Ok(build_transparent_offline_reflection(title, body)),
+        LocalAiKind::OfflinePrompts => Ok(GeneratedReflection {
+            is_real_llm: false,
+            reflection: build_transparent_offline_reflection(title, body),
+        }),
     }
 }
 
@@ -244,8 +274,6 @@ fn parse_loopback_port(endpoint: &str) -> Option<u16> {
     endpoint.rsplit(':').next()?.parse().ok()
 }
 
-/// Transparent local heuristic reflection used ONLY when no local LLM daemon is running.
-/// Explicitly labeled so Vahren never misleads the user about whether an LLM ran.
 fn build_transparent_offline_reflection(title: &str, body: &str) -> AiReflection {
     let words: Vec<&str> = body.split_whitespace().collect();
     let word_count = words.len();
@@ -277,15 +305,15 @@ fn build_transparent_offline_reflection(title: &str, body: &str) -> AiReflection
     }
 
     let response = format!(
-        "Offline Reflection Guide (no local LLM running on 127.0.0.1 — {word_count} words captured under \"{title}\"):\n\n• {}\n\nTip: To enable private local neural reflections with zero cloud traffic, run `ollama serve` with a local model (e.g. `ollama pull llama3.2`).",
+        "Offline Reflective Prompt ({word_count} words under \"{title}\" — no local LLM running on 127.0.0.1):\n\n• {}",
         prompts.join("\n• ")
     );
 
     AiReflection {
         created_at: unix_timestamp_secs(),
-        engine: "offline-prompts (no LLM daemon detected)".into(),
-        model: "deterministic-local".into(),
-        prompt_summary: "Offline reflective guide".into(),
+        engine: "offline-guide (transient)".into(),
+        model: "deterministic-prompts".into(),
+        prompt_summary: "Offline reflective prompt".into(),
         response,
     }
 }

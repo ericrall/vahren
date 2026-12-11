@@ -1,6 +1,6 @@
-//! Vahren `v0.1` Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.1.1` Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
-//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, and strict 127.0.0.1-only AI.
+//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, and strict 127.0.0.1-only AI.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
@@ -9,16 +9,24 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use directories::ProjectDirs;
+use serde::Serialize;
 use tauri::{AppHandle, Manager, State};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
-use vahren_vault::heirloom::{ExportedShardSummary, HeirRecoveryReport};
+use vahren_vault::heirloom::{ExportedShardSummary, HeirPackExportSummary, HeirRecoveryReport};
+use vahren_vault::import::ImportSummary;
 use vahren_vault::local_ai::LocalAiStatus;
-use vahren_vault::store::{JournalRecord, ListRecordsResult, RawDiskProof};
-use vahren_vault::{SanctuaryVault, VaultStatus};
+use vahren_vault::store::{AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof};
+use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
 
 struct AppState {
     vault: Arc<Mutex<SanctuaryVault>>,
+}
+
+#[derive(Debug, Serialize)]
+struct VerifiedRecoveryBundle {
+    report: HeirRecoveryReport,
+    shard_paths: Vec<String>,
 }
 
 fn default_vault_path() -> PathBuf {
@@ -129,20 +137,63 @@ fn lock_sanctuary(app: AppHandle, state: State<'_, AppState>) -> Result<VaultSta
 }
 
 #[tauri::command]
-async fn configure_decoy(
+async fn change_passphrase(
     state: State<'_, AppState>,
-    current_real_passphrase: String,
-    decoy_passphrase: String,
+    current_passphrase: String,
+    new_passphrase: String,
 ) -> Result<(), String> {
     let vault = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault
             .lock()
             .map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.configure_decoy_passphrase(&current_real_passphrase, &decoy_passphrase)
+        guard.change_passphrase(&current_passphrase, &new_passphrase)
+    })
+    .await
+    .map_err(|e| format!("Passphrase rotation task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn configure_decoy(
+    state: State<'_, AppState>,
+    current_real_passphrase: String,
+    current_decoy_passphrase: Option<String>,
+    new_decoy_passphrase: String,
+) -> Result<bool, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.configure_decoy_passphrase(
+            &current_real_passphrase,
+            current_decoy_passphrase.as_deref(),
+            &new_decoy_passphrase,
+        )
     })
     .await
     .map_err(|e| format!("Decoy setup task failed: {e}"))?
+}
+
+#[tauri::command]
+fn set_idle_lock_minutes(state: State<'_, AppState>, minutes: u32) -> Result<VaultStatus, String> {
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.set_idle_lock_minutes(minutes)
+}
+
+#[tauri::command]
+fn set_preferred_ai_model(
+    state: State<'_, AppState>,
+    model: Option<String>,
+) -> Result<VaultStatus, String> {
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.set_preferred_ai_model(model)
 }
 
 #[tauri::command]
@@ -152,7 +203,7 @@ async fn choose_and_pair_token_dir(
 ) -> Result<Option<VaultStatus>, String> {
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
-            .set_title("Choose Physical USB Drive or Home Box Token Folder")
+            .set_title("Choose USB Safety Key or Token Folder")
             .pick_folder()
     })
     .await?;
@@ -170,12 +221,15 @@ async fn choose_and_pair_token_dir(
 }
 
 #[tauri::command]
-fn detach_token_dir(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+fn detach_token_dir(
+    state: State<'_, AppState>,
+    convert_to_standard_first: bool,
+) -> Result<VaultStatus, String> {
     let mut guard = state
         .vault
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.detach_token_dir()
+    guard.detach_token_dir(convert_to_standard_first)
 }
 
 #[tauri::command]
@@ -204,7 +258,33 @@ fn save_entry(
 }
 
 #[tauri::command]
-fn delete_entry(
+fn trash_entry(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<JournalRecord, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.trash_entry(&chamber, &record_id)
+}
+
+#[tauri::command]
+fn restore_entry(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<JournalRecord, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.restore_entry(&chamber, &record_id)
+}
+
+#[tauri::command]
+fn permanently_shred_entry(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
@@ -213,7 +293,101 @@ fn delete_entry(
         .vault
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.delete_entry(&chamber, &record_id)
+    guard.permanently_shred_entry(&chamber, &record_id)
+}
+
+#[tauri::command]
+fn delete_reflection(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+    index: usize,
+) -> Result<JournalRecord, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.delete_reflection(&chamber, &record_id, index)
+}
+
+#[tauri::command]
+async fn attach_file_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<Option<AttachmentMeta>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Attach Encrypted File (PDF, Image, Document)")
+            .pick_file()
+    })
+    .await?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let meta = guard.add_attachment(&chamber, &record_id, path)?;
+    Ok(Some(meta))
+}
+
+#[tauri::command]
+fn list_attachments(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<Vec<AttachmentMeta>, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.list_attachments(&chamber, &record_id)
+}
+
+#[tauri::command]
+async fn save_attachment_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chamber: String,
+    attachment_id: String,
+    default_filename: String,
+) -> Result<Option<String>, String> {
+    let picked = run_on_main_dialog(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Save Decrypted Attachment")
+            .set_file_name(&default_filename)
+            .save_file()
+    })
+    .await?;
+
+    let Some(dest) = picked else {
+        return Ok(None);
+    };
+
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.export_attachment(&chamber, &attachment_id, &dest)?;
+    Ok(Some(dest.display().to_string()))
+}
+
+#[tauri::command]
+fn delete_attachment(
+    state: State<'_, AppState>,
+    chamber: String,
+    attachment_id: String,
+) -> Result<bool, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.delete_attachment(&chamber, &attachment_id)
 }
 
 #[tauri::command]
@@ -247,7 +421,7 @@ async fn reflect_on_entry(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
-) -> Result<JournalRecord, String> {
+) -> Result<ReflectResult, String> {
     let vault = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let guard = vault
@@ -266,7 +440,7 @@ async fn export_heirloom_shards_dialog(
 ) -> Result<Option<Vec<ExportedShardSummary>>, String> {
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
-            .set_title("Choose Folder to Save 5 Heirloom Recovery Shards")
+            .set_title("Choose Folder to Export 5 Recovery Shards (Distribute Separately)")
             .pick_folder()
     })
     .await?;
@@ -287,7 +461,7 @@ async fn export_heirloom_shards_dialog(
 async fn verify_heir_recovery_dialog(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<Option<HeirRecoveryReport>, String> {
+) -> Result<Option<VerifiedRecoveryBundle>, String> {
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
             .set_title("Select 3 or More .vahren-shard Recovery Files")
@@ -305,7 +479,37 @@ async fn verify_heir_recovery_dialog(
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
     let report = guard.verify_heir_recovery(&files)?;
-    Ok(Some(report))
+    let shard_paths = files.iter().map(|p| p.display().to_string()).collect();
+    Ok(Some(VerifiedRecoveryBundle {
+        report,
+        shard_paths,
+    }))
+}
+
+#[tauri::command]
+async fn export_heir_recovery_pack_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    shard_paths: Vec<String>,
+) -> Result<Option<HeirPackExportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Choose Folder to Save Recovered Family Pack (.md + Attachments)")
+            .pick_folder()
+    })
+    .await?;
+
+    let Some(dest_dir) = picked else {
+        return Ok(None);
+    };
+
+    let paths: Vec<PathBuf> = shard_paths.into_iter().map(PathBuf::from).collect();
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let summary = guard.export_heir_recovery_pack(&paths, dest_dir)?;
+    Ok(Some(summary))
 }
 
 #[tauri::command]
@@ -344,6 +548,87 @@ async fn export_sanctuary_dialog(
         guard.export_markdown_to_file(dest)?
     };
     Ok(Some(summary))
+}
+
+#[tauri::command]
+async fn import_vahren_json_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ImportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Import Vahren JSON Export")
+            .add_filter("Vahren JSON", &["json"])
+            .pick_file()
+    })
+    .await?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    Ok(Some(guard.import_vahren_json(path)?))
+}
+
+#[tauri::command]
+async fn import_markdown_folder_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chamber: String,
+) -> Result<Option<ImportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Import Markdown / Obsidian Folder")
+            .pick_folder()
+    })
+    .await?;
+
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    Ok(Some(guard.import_markdown_folder(&chamber, folder)?))
+}
+
+#[tauri::command]
+async fn import_chatgpt_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ImportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Import ChatGPT conversations.json (100% Offline)")
+            .add_filter("ChatGPT JSON", &["json"])
+            .pick_file()
+    })
+    .await?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    Ok(Some(guard.import_chatgpt_export(path)?))
+}
+
+#[tauri::command]
+fn create_estate_template(
+    state: State<'_, AppState>,
+    template_id: String,
+) -> Result<JournalRecord, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.create_estate_template(&template_id)
 }
 
 #[tauri::command]
@@ -397,18 +682,33 @@ fn main() {
             create_sanctuary,
             unlock_sanctuary,
             lock_sanctuary,
+            change_passphrase,
             configure_decoy,
+            set_idle_lock_minutes,
+            set_preferred_ai_model,
             choose_and_pair_token_dir,
             detach_token_dir,
             list_chamber,
             save_entry,
-            delete_entry,
+            trash_entry,
+            restore_entry,
+            permanently_shred_entry,
+            delete_reflection,
+            attach_file_dialog,
+            list_attachments,
+            save_attachment_dialog,
+            delete_attachment,
             inspect_disk_proof,
             probe_local_ai,
             reflect_on_entry,
             export_heirloom_shards_dialog,
             verify_heir_recovery_dialog,
+            export_heir_recovery_pack_dialog,
             export_sanctuary_dialog,
+            import_vahren_json_dialog,
+            import_markdown_folder_dialog,
+            import_chatgpt_dialog,
+            create_estate_template,
             switch_vault_dialog,
         ])
         .run(tauri::generate_context!())

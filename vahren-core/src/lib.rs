@@ -458,11 +458,12 @@ mod tests {
             client_secrets.push(secret);
         }
 
-        // Seal epoch (lexicographic sort destroys arrival-time ordering) and issue PQ-KVAC credential
+        // Seal epoch (lexicographic sort destroys arrival-time ordering) and issue blind PQ-KVAC proof
         let batch = swiss_mint.seal_epoch();
-        let cred = swiss_mint
-            .issue_credential(&batch, &client_secrets[0])
-            .expect("issue PQ-KVAC");
+        let blind_proof = swiss_mint
+            .issue_blind_proof(&batch, &client_secrets[0].commitment)
+            .expect("issue blind PQ-KVAC proof");
+        let cred = client_secrets[0].finalize_credential(blind_proof);
 
         // Swiss Origin redeems validly with zero knowledge of payer
         let _nullifier = swiss_origin

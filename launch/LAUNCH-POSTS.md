@@ -1,107 +1,102 @@
 # Vahren — Ready-to-Post Launch & Outreach Kit
 
-> **Live URLs Wired:** Landing & playable prototype at `https://vahren.rall.digital` (direct prototype: `https://vahren.rall.digital/prototype/vahren-prototype.html`) and public repository at `https://github.com/ericrall/vahren`. Zero UTM tracking parameters or analytics.
+> **Live URLs:** `https://vahren.rall.digital` (prototype: `https://vahren.rall.digital/prototype/vahren-prototype.html`) · Repo: `https://github.com/ericrall/vahren`. Zero third-party requests, zero Google Fonts, zero analytics.
+> **Pre-Flight Reminder:** Only submit `Show HN` after completing Weeks 1–4 technical teardown (Cohort D) and publishing notarized `v0.1.1` binaries + formal trademark knockout (`Vahren` vs. `Varen Technologies`).
 
 ---
 
 ## 1. Hacker News (`Show HN`)
 
 **Title:**
-`Show HN: Vahren – Open blueprint, UX demo, and Rust PoC for a post-Heppner, PBEE digital sanctuary`
+`Show HN: Vahren – Local-first Rust encrypted journal & 3-of-5 heirloom vault (zero RSA, pre-audit alpha)`
 
-**URL:** `https://vahren.rall.digital` (or `https://github.com/ericrall/vahren`)
+**URL:** `https://github.com/ericrall/vahren` (or `https://vahren.rall.digital`)
 
 **Top-Level Author Comment (post immediately after submission):**
-> Hi HN — I spent the past few days trying to answer a concrete design question: *what is the purest organizational, legal, cryptographic, and UX structure that could actually exist to let a normal person store their whole life and private AI reflections with zero blind trust — without DIY self-hosting misery?*
+> Hi HN — I'm building an open-source, local-first sanctuary (`Apache-2.0` / `CC-BY-SA 4.0`, **pre-audit alpha & pre-incorporation RFC — do not trust with life-critical secrets yet**) aimed at two concrete problems that existing cloud apps and DIY setups handle poorly:
 >
-> Two 2026 developments forced the design past standard "E2EE + nice privacy policy" assumptions:
-> 1. ***U.S. v. Heppner* (S.D.N.Y., Feb 2026)** confirmed consumer AI chats enjoy zero attorney-client or work-product privilege and can waive real legal privilege.
-> 2. **Late-2026 AI theorem-proving & PQC shifts** (Anthropic/OpenAI classical weakness disclosure, Chrome's Mar 2027 `ECDSA P-256` CA cutoff, `HAWK` withdrawal, and module-lattice research) highlighted how brittle high "math-to-muddle" public-key assumptions are under Harvest Now, Decrypt Later.
+> 1. **Private AI thinking after *U.S. v. Heppner* (Feb 2026):** Consumer AI chats carry zero legal privilege and can waive existing privilege; meanwhile Obsidian/plain Markdown leaves readable files on disk for Spotlight, backups, or border seizure.
+> 2. **The "hit-by-a-bus" mortality paradox:** Apple Legacy Contact and shared password vaults are all-or-nothing — either your family loses deeds/accounts if you die, or grieving loved ones inherit your rawest private diaries.
 >
-> What's in the repo (`Apache-2.0` / `CC-BY-SA 4.0`, zero trackers — early open RFC + unaudited PoC, not a shipped consumer app yet):
-> - **Disciplined `v0.1` Wedge:** Rather than attempting an "everything app" at once, `v0.1` narrows strictly to a single-player **Private AI Journal (`Inner Hearth`) + Heirloom Estate Vault** (`INCINERATE` private journals / `BEQUEATH` emergency pack via 3-of-5 blind Shamir + 1-tap 5th-Amendment Lockdown + 1-click Markdown/SQLite export) — delivering immediate value to User #1 with zero network effects before expanding to `v0.2` Swiss Sync / Confidential GPU burst and `v1.0` OpenTitan hardware.
-> - **Live playable prototype** (`https://vahren.rall.digital/prototype/vahren-prototype.html`, single zero-build file): test 60s zero-account onboarding, walking 14.5m away to watch Tier-0 PBEE volatile SRAM zeroize into white noise (`I = 0`), 1-tap 5th-Amendment Lockdown + Travel Decoy, counsel-directed *Kovel* Chambers, 3-of-5 Heirloom `INCINERATE`/`BEQUEATH`, and Zero-RSA PQ Split KVAC billing.
-> - **Runnable Zero-RSA Rust reference crate (`vahren-core/`)**: zero `unsafe`, **zero RSA crates anywhere in `Cargo.lock`**, Clippy clean, 8/8 passing adversarial tests using pure-Rust `fips203` (`ML-KEM-1024`), `fips205` (`SLH-DSA-SHAKE-256f`), `x25519-dalek`, `chacha20poly1305`, `zeroize`, `sha3`, and `blake3`. On Apple Silicon (`cargo run --release`): IND-CCA `X-Wing` Triple-Hybrid (`X25519 + ML-KEM-1024 + PSK`) runs in `0.24 ms`; 3-of-5 `GF(256)` Shamir + `INCINERATE` isolation runs in `0.04 ms`; full-epoch Zero-RSA RFC 9576 Split PQ-KVAC (`ML-KEM-1024` blinded relay + `SLH-DSA` lexicographic Epoch Merkle Root + `BLAKE3` KVAC + `SHA3-256` nullifier) runs in `249.69 ms`.
-> - **Six-layer founding architecture + 97-citation research dossiers** covering Swiss *Stiftung* + WY Perpetual Purpose Trust governance, legal realism, and an explicit **Residual Risk Boundary** doc (`06-adversarial-threat-model-and-verification.md`) stating what this still *cannot* solve (compromised unlocked endpoint kernels, physical coercion while co-present, 3-guardian collusion, cloud TEE silicon foundries).
+> **What actually compiles & runs locally today (zero Node/npm, zero `unsafe`, zero RSA crates anywhere in `Cargo.lock`):**
+> - **`vahren-app/` (Native Tauri v2 + Rust desktop alpha, macOS/Linux):**
+>   - Argon2id (`64 MiB`) sealing two identical-length header slots (Slot 0 Real, Slot 1 zero-tell Travel Decoy or uniform random chaff).
+>   - Zero-plaintext SQLite (`PRAGMA secure_delete = ON`, `wal_checkpoint(TRUNCATE)` on lock, keyed BLAKE3 bucket tags, 512-byte random-padded `XChaCha20-Poly1305` records + encrypted PDF/photo attachments, constant-size chaff rows).
+>   - **Two-location Tier-0 PBEE disk split:** Pair any USB drive or external folder; sealed `Inner Hearth` entries XOR-split ciphertext (`S_node` in `vault.db`, `S_token` on USB) so unplugging the drive collapses local records into uniform noise (`I(M; S_node) = 0` with hardware TRNG pads; OS CSPRNG in software alpha).
+>   - **Real 3-of-5 `GF(256)` Shamir `INCINERATE` vs `BEQUEATH`:** Export 5 `.vahren-shard` files derived strictly from `EstateRoot` (never `InnerHearthRoot`). From a locked vault, drop any 3 shards to decrypt & export `Family & Life` entries/attachments while proving `Inner Hearth` fails Poly1305 authentication.
+>   - **Strictly `127.0.0.1` Local AI:** WebView CSP enforces `connect-src 'none'`; Rust `local_ai.rs` connects strictly to raw IPv4 `[127, 0, 0, 1]` (zero DNS/TLS) for Ollama / llama.cpp.
+> - **`vahren-core/` (Zero-RSA Rust crypto reference crate):** `cargo test --release` verifies IND-CCA `X-Wing` Triple-Hybrid (`X25519 + FIPS 203 ML-KEM-1024 + PSK`, `0.24 ms`), `FIPS 205 SLH-DSA` Merkle proofs, 3-of-5 Heirloom isolation (`0.04 ms`), and a Post-Quantum Split KVAC billing PoC inspired by RFC 9576.
+> - **Interactive zero-tracker web prototype & open architectural blueprint:** `https://vahren.rall.digital` (all legal/cloud/hardware layers — Swiss *Stiftung*, Wyoming PPT, Swiss HSM, *Kovel* chambers — are explicitly labeled as planned future architecture, not yet incorporated).
 >
-> I'm specifically looking for ruthless adversarial critique on our `X-Wing` triple combiner, RFC 9576 Split PQ-KVAC non-collusion boundaries, PBEE entropy trade-offs, and `v0.1` wedge scope — and to connect with founding Rust/cryptography collaborators or Swiss/US trust counsel.
+> Looking for ruthless forensic critique on the SQLite plausible-deniability schema, the `X-Wing` triple combiner, the Split PQ-KVAC trust boundary, and whether `v0.1` solves a real problem worth taking to an independent audit.
 
 ---
 
-## 2. r/cryptography Post
+## 2. r/cryptography / Lobste.rs Technical Review Post
 
 **Title:**
-`Zero-RSA Rust PoC + Spec: Presence-Bound Ephemeral Existence (I=0 at rest), IND-CCA X-Wing Triple-Hybrid (ML-KEM-1024 + X25519 + PSK), FIPS 205 SLH-DSA MTCs & Post-Quantum RFC 9576 Split KVAC`
+`Zero-RSA Rust PoC & Local Vault Engine: PBEE XOR Splitting, IND-CCA X-Wing (ML-KEM-1024 + X25519 + PSK), FIPS 205 SLH-DSA MTCs & Split PQ-KVAC`
 
 **Body:**
-> Following the late-2026 AI cryptanalysis news (HAWK's withdrawal, classic `P-256` deprecations, module-lattice papers) and the growing gap between "math-heavy" public-key assumptions and 100-year personal confidentiality under HNDL, I put together an open architecture spec and a runnable pure-Rust reference crate (`vahren-core`, zero `unsafe`, **zero RSA crates anywhere in `Cargo.lock`**, `cargo test --release` passes 8/8):
+> Sharing an open-source, unaudited pure-Rust cryptographic reference crate (`vahren-core`) and encrypted SQLite local vault engine (`vahren-vault`) for adversarial review (zero `unsafe`, **zero RSA crates anywhere in `Cargo.lock`**, CI-verified):
 >
-> - **Tier-0 PBEE (`src/pbee.rs`):** Pure XOR presence splitting (`S_node = M XOR S_token`) across physically disjoint devices with fresh-pad keyed BLAKE3 authentication and `ZeroizeOnDrop` volatile handles gated by UWB proximity + Fuzzy Extractor — `I(M; S) = 0` at rest.
-> - **IND-CCA `X-Wing`-style Triple-Hybrid (`src/hybrid_kem.rs`):** Explicitly binds `ct_x25519`, `pk_x25519`, `ct_pq`, `pk_pq`, and a physically paired 256-bit `PSK` in `SHA3-256` (avoiding Giacon–Heuer–Poettering naive concatenation pitfalls), with a pluggable `PostQuantumKem` trait ready for `HQC-256` / `FrodoKEM-1344`. Runs in `0.24 ms` on Apple Silicon.
-> - **Stateless Hash-Based Root + MTCs (`src/root_trust.rs`):** `FIPS 205 SLH-DSA-SHAKE-256f` root signing amortized via RFC 6962 domain-separated Merkle Tree inclusion proofs.
-> - **Heirloom 3-of-5 `GF(256)` Shamir + Cryptographic `INCINERATE` Isolation (`src/heirloom.rs`):** Proves reconstructed Estate Roots cleanly derive `BEQUEATH` chambers while remaining mathematically unable to derive `INCINERATE` chambers (`0.04 ms`).
-> - **Zero-RSA Post-Quantum Unlinkable Billing (`src/privacy_pass.rs`):** Migrated off RSA-2048 blind signatures to **IETF RFC 9576 Split Attester/Issuer PQ-KVAC** — client seals commitment under `FIPS 203 ML-KEM-1024` + `XChaCha20-Poly1305` for the Swiss Mint, US PBC attests only the opaque ciphertext with `SLH-DSA`, Swiss Mint sorts the epoch batch lexicographically to destroy arrival-time correlation and issues an `SLH-DSA` Merkle proof + 256-bit `BLAKE3` KVAC + `SHA3-256` double-spend nullifier (with a pluggable trait ready for compact single-issuer PQ blind signatures like CAPSS/VOLEitH once standardized).
+> - **Tier-0 PBEE (`vahren-core/src/pbee.rs` + `vahren-vault`):** Pure XOR split (`S_node = M XOR S_token`) with fresh-pad keyed BLAKE3 MAC and `ZeroizeOnDrop` volatile handles. In `vahren-app`, `S_node` stays in SQLite and `S_token` writes to a paired USB drive/folder. *(Note: `I(M; S_node) = 0` holds information-theoretically under physical TRNG pads; current software alpha uses `OsRng` CSPRNG.)*
+> - **IND-CCA `X-Wing`-style Triple-Hybrid (`hybrid_kem.rs`):** Explicitly binds `ct_x25519`, `pk_x25519`, `ct_pq`, `pk_pq`, and a 256-bit `PSK` in `SHA3-256` with a pluggable `PostQuantumKem` agility trait (`HQC-256` / `FrodoKEM-1344` ready). `0.24 ms` on Apple Silicon.
+> - **Stateless Hash-Based Root + MTCs (`root_trust.rs`):** `FIPS 205 SLH-DSA-SHAKE-256f` root signing amortized via RFC 6962 domain-separated Merkle inclusion proofs.
+> - **Heirloom 3-of-5 `GF(256)` Shamir + `INCINERATE` Isolation (`heirloom.rs`):** Reconstructed `EstateRoot` derives `BEQUEATH` chamber keys via keyed BLAKE3 while `InnerHearthRoot` is cryptographically disjoint and never split.
+> - **Split PQ-KVAC PoC inspired by RFC 9576 (`privacy_pass.rs`):** Client seals commitment under `ML-KEM-1024 + XChaCha20-Poly1305` for the Mint; Attester signs only the opaque ciphertext (`SLH-DSA`); Mint sorts epoch batch lexicographically and emits a blind proof (`issue_blind_proof` never sees `token_secret` or `blinding_salt`); client finalizes locally and redeems with `SHA3-256` nullifiers. *(Honest limitation: unlinkability requires operational non-collusion between Attester and Mint, so this only activates once dual-entity ops exist.)*
 >
-> Repo: `https://github.com/ericrall/vahren` | Live prototype: `https://vahren.rall.digital` | Research dossiers (97 primary citations): `/research/`
+> Repo: `https://github.com/ericrall/vahren` | Prototype: `https://vahren.rall.digital` | Explicit Threat Model & Audit Status: `06-adversarial-threat-model-and-verification.md`
 >
-> Explicitly looking for cryptographers to poke holes in the combiner, Split PQ-KVAC trust model, PBEE threat boundaries, and Heirloom recovery invariants.
+> Specifically looking for holes in the SQLite plausible-deniability layout, the `X-Wing` triple combiner, and Split PQ-KVAC edge cases.
 
 ---
 
-## 3. r/selfhosted & r/LocalLLaMA Post
+## 3. Obsidian Forum / r/LocalLLaMA / r/selfhosted Post
 
 **Title:**
-`Designing the "plug-and-play self-hosted sanctuary" for non-technical humans: 1-cable Home Node, 3-Tier Private AI (Local NPU -> Home 70B -> Attested OHTTP GPU), and Heirloom Estate Continuity`
+`Built an open-source, zero-plaintext Rust desktop journal + 3-of-5 heirloom vault with strictly 127.0.0.1 Ollama support (pre-audit alpha)`
 
 **Body:**
-> Most people who want off Big Tech cloud & AI hit a brick wall: DIY self-hosting breaks on updates, ports, backups, and worst of all — **what happens when you die** (your family loses access to everything, or reads raw private diaries you wanted destroyed).
+> I wanted a local-first journal and family emergency vault that solves two things plain Markdown + cloud sync doesn't:
+> 1. **Zero plaintext on disk** (Argon2id + 512-byte padded `XChaCha20-Poly1305` SQLite + optional USB-drive XOR split + zero-tell Travel Decoy workspace).
+> 2. **Clean mortality separation (`INCINERATE` vs `BEQUEATH`)**: export 5 `.vahren-shard` recovery files so any 3 recover your `Family & Life` notes and encrypted PDF deeds directly from a locked vault — while your private `Inner Hearth` journal stays mathematically unreadable forever.
 >
-> We published an open founding blueprint + clickable zero-tracker UX prototype (`https://vahren.rall.digital`) — starting with a focused **`v0.1` wedge** (**Inner Hearth Private AI Journal + Heirloom Vault**, single-player local-first) before expanding toward a full sovereign OS:
-> - **60-second setup:** No email or cloud account; Passkey PRF local start + 1-cable BYO Home Node auto-pairing over short-range UWB/QR (zero port-forwarding, zero DNS).
-> - **3-Tier Private AI Ladder:** ~80% runs offline on your phone/laptop NPU, ~15% on your Home Node (30B–70B overnight over your private Soul Graph), and ~5% optional frontier burst over an independent OHTTP relay into an open-source reproducibly built Confidential GPU (Intel TDX / SEV-SNP + NVIDIA CC) verified client-side before sending a byte.
-> - **Heirloom Estate Protocol:** 3-of-5 blind social recovery with a 30-day abortable liveness gate, where your Inner Hearth (`INCINERATE`) dies cleanly with you while family photos & emergency life admin (`BEQUEATH`) pass smoothly to loved ones.
+> Built in pure Rust (Tauri v2 + bundled SQLite, zero Node/npm, CSP `connect-src 'none'`). Local AI connects strictly over raw IPv4 `127.0.0.1` to local Ollama (`11434`) or `llama-server` (`8080`/`1234`), with 1-click open Markdown & JSON export (and round-trip import) so you're never locked in.
 >
-> Try the live interactive prototype (`https://vahren.rall.digital`) and tell us whether the `v0.1` Inner Hearth + Heirloom wedge hits the right starting point for a non-technical parent or spouse.
+> **Honest status:** Unaudited `v0.1` local alpha — seeking early technical testers to try the encrypted attachments, USB split, and 3-of-5 heir recovery drill before we commission our first external audit.
+>
+> Repo & quickstart: `https://github.com/ericrall/vahren/tree/main/vahren-app`
 
 ---
 
-## 4. X / Bluesky / Mastodon Launch Thread (5 Posts) + 60-Second Video Shot List
+## 4. X / Bluesky / Mastodon Launch Thread (5 Posts — Honest Status Throughout)
 
-**60-Second Screen-Recording Shot List (record at `1440x900`, crisp, no audio needed, short captions):**
-- `0:00–0:12`: Open live prototype -> click through 60s Ritual of Keys (zero email/account) -> land on **Inner Hearth (Gold Aura: Home PBEE Active)**.
-- `0:12–0:26`: Click **Walk Away (14.5m → Zeroize PBEE)** -> watch journal entries instantly dissolve into uniform white noise (`SRAM: 0 Bytes`, `I = 0`) -> click **Return Home** to re-materialize.
-- `0:26–0:40`: Click **1-Tap Lockdown** -> enter decoy passphrase (`airport-coffee-12`) -> reveal convincing **Travel Decoy** with zero hint of the hidden Sanctuary.
-- `0:40–0:52`: Switch to **Heirloom & Recovery** -> trigger Verified Estate Handoff -> watch Inner Hearth show **`SHREDDED / INCINERATED`** while Life Admin & Family Memories **`BEQUEATH`**.
-- `0:52–1:00`: Terminal split-screen running `cargo run --release` showing `0.24 ms` `X-Wing ML-KEM-1024 + X25519 + PSK`, zero RSA crates, & `8/8 tests passed`.
-
-**Thread:**
-- **1/5:** In 2026, federal courts confirmed your AI chats have zero legal privilege (*U.S. v. Heppner*), and AI theorem provers are accelerating attacks on classical cryptography. What would the *purest possible* Digital Sanctuary look like — with plug-and-play simplicity? We open-sourced the full blueprint, playable prototype, and zero-RSA Rust PoC today: `https://vahren.rall.digital` *(attach 60s video)*
-- **2/5:** The core cryptographic shift is **Presence-Bound Ephemeral Existence (PBEE)**. Your Tier-0 thoughts are split via pure XOR across your Home Node and carried Token (`I = 0` at rest). Walk 2 meters away and locked SRAM zeroizes. Even an infinite AI math god stealing your server gets pure white noise.
-- **3/5:** Legal honesty matters more than privacy-policy theater. Vahren combines zero-yield subpoena non-possession, 1-tap 5th-Amendment Lockdown + Travel Decoy, and real attorney/clinician **Kovel Privileged Chambers** air-gapped from your personal AI so statutory privilege actually survives.
-- **4/5:** Governance is permanently unsellable: a **Swiss Art. 80 Stiftung** holds the open protocol & relays, while a **Wyoming Perpetual Purpose Trust** + **Class G Golden Share Council** block VC exits, acquisitions, and bankruptcy data sales. Paid tiers use **Zero-RSA Post-Quantum RFC 9576 Split KVAC** (`ML-KEM-1024` + `SLH-DSA` + `BLAKE3`) so billing is severed post-quantum from your vault.
-- **5/5:** To avoid the "everything app" trap, **`v0.1` starts razor-sharp**: a single-player **Private AI Journal (`Inner Hearth`) + Heirloom Vault** (`INCINERATE`/`BEQUEATH`). Play the zero-tracker UX demo (`https://vahren.rall.digital`) or run `cargo test --release && cargo run --release` on `vahren-core` (`https://github.com/ericrall/vahren`) — zero `unsafe`, zero RSA, `0.24 ms` `X-Wing` Triple-Hybrid. Tear it apart!
+- **1/5:** Consumer AI chats have zero legal privilege (*U.S. v. Heppner*, 2026), and all-or-nothing legacy tools force a painful choice between leaving your family locked out or exposing your rawest private diaries. I open-sourced **Vahren** — an open blueprint, zero-tracker UX demo, and pre-audit `v0.1` Rust desktop alpha: `https://vahren.rall.digital`
+- **2/5:** What actually runs on disk today (`vahren-app/`, zero Node, zero RSA, CSP `connect-src 'none'`): Argon2id dual-slot encrypted SQLite (with a zero-tell Travel Decoy), encrypted PDF/photo estate attachments, `127.0.0.1`-only Ollama/llama.cpp reflections, and 1-click open Markdown/JSON export.
+- **3/5:** Two primitives you can test live today: (1) **USB PBEE splitting** — unplug your paired USB folder and local `Inner Hearth` entries collapse into uniform noise (`S_node`); (2) **3-of-5 `GF(256)` Shamir Heirloom recovery** — drop 3 shards on a locked vault to unlock `Family & Life` while `Inner Hearth` stays mathematically unreadable.
+- **4/5:** Why open architecture before incorporation? Our long-term blueprint maps a steward-owned Swiss *Stiftung* + Wyoming Perpetual Purpose Trust, `$6/mo` Swiss Sync, and metered Confidential AI — **none of those entities or servers exist yet.** We're validating the `v0.1` local app with 100 Design Partners and funding Audit #1 first.
+- **5/5:** Zero third-party requests (not even Google Fonts), zero `unsafe`, zero RSA crates in `Cargo.lock`. Inspect `vahren-core` & `vahren-app` (`https://github.com/ericrall/vahren`) — ruthless cryptographer and UX critique welcome!
 
 ---
 
-## 5. Direct 5-Line Outreach Templates (Grants, Stewards & Counsel)
+## 5. Direct Outreach Templates (Grants & Legal Counsel)
 
-### A. Open-Source / Privacy Grant Program (NLnet, OTF, Mozilla)
-> Subject: Open-source PQC + Presence-Bound Personal Vault Spec & Rust Reference Crate (`vahren-core`)
+### A. NLnet NGI0 Commons Grant Inquiry *(Zero U.S.-Gov Funding Taint + Subsidized ROS Audit)*
+> Subject: NGI0 Commons Inquiry: Zero-RSA Rust Cryptographic Vault (`vahren-core` / `vahren-vault`) & Local-First Sovereign Continuity
 >
-> Hi [Name],
+> Hello NLnet team,
 >
-> I'm sharing an open specification and working zero-RSA pure-Rust cryptographic reference crate (`Apache-2.0`) exploring **Presence-Bound Ephemeral Existence** (information-theoretic splitting across local devices), IND-CCA `X-Wing` Triple-Hybrid (`FIPS 203 ML-KEM-1024 + X25519 + PSK` with an `HQC-256` agility slot), `FIPS 205 SLH-DSA` Merkle Tree Certificates, and **Zero-RSA Post-Quantum RFC 9576 Split KVAC** unlinkable billing — anchored around a focused `v0.1` wedge (**Inner Hearth Private AI Journal + Heirloom Vault**).
+> I am preparing an NGI0 Commons proposal for **Vahren** (`Apache-2.0`), a zero-`unsafe`, zero-RSA pure-Rust cryptographic core (`vahren-core`) and local-first encrypted SQLite vault engine (`vahren-vault` + Tauri v2 desktop app) providing:
+> 1. Forensically hardened zero-plaintext local storage with dual-slot Argon2id plausible deniability and two-location XOR PBEE disk splitting (`vahren-core::pbee`).
+> 2. Real 3-of-5 `GF(256)` Shamir estate recovery (`vahren-core::heirloom`) cryptographically isolating `INCINERATE` journals from `BEQUEATH` family records/attachments.
+> 3. Pure-Rust NIST `FIPS 203` (`ML-KEM-1024`) `X-Wing` triple-hybrid transport, `FIPS 205` (`SLH-DSA`) Merkle proofs, and an RFC-9576-inspired Split PQ-KVAC anonymous billing PoC.
 >
-> - Live interactive UX prototype (zero trackers): `https://vahren.rall.digital`
-> - Repository + passing `cargo test --release` crate + 97-citation 2026 PQC/AI-cryptanalysis research: `https://github.com/ericrall/vahren`
->
-> We're preparing Phase 0 steward-owned incorporation (Swiss *Stiftung* + open protocol R&D) and would welcome feedback on whether the cryptographic core and Lean 4 verification roadmap fit [Foundation]'s upcoming funding cycle.
+> Both crates compile, pass CI tests with strict Clippy, and ship with a zero-tracker interactive spec (`https://vahren.rall.digital`) and repository (`https://github.com/ericrall/vahren`). We are specifically interested in a milestone grant supporting forensic hardening, reproducible builds, and a Radically Open Security pre-audit ahead of steward-owned incorporation.
 
-### B. Steward-Ownership / Swiss *Stiftung* & Wyoming PPT Counsel
-> Subject: Dual-jurisdiction Steward-Ownership Architecture Review (Swiss Art. 80 *Stiftung* + WY PPT + Digital Bailment)
+### B. Trademark & Steward-Ownership Counsel Inquiry
+> Subject: U.S. *DuPont* Trademark Clearance (`Vahren` vs. `Varen Technologies`) & Future Steward-Ownership Structure
 >
 > Hello [Name],
 >
-> We have drafted a complete founding legal & technical blueprint for a steward-owned sovereign personal cloud/AI sanctuary anchored by a **Swiss Art. 80 *Stiftung*** (protocol, relays, transparency logs) paired with a **Wyoming Perpetual Purpose Trust** + Class G Golden Share Council holding 100% voting stock of the operating PBC (with 3x-capped non-voting redeemable financing and `11 U.S.C. § 541(d)` digital bailment covenants).
->
-> The draft legal charter (`01`), post-*Heppner* *Kovel* privilege architecture (`02`), playable UX demo (`https://vahren.rall.digital`), and working Rust cryptographic PoC (`https://github.com/ericrall/vahren`) are openly published for review. Would you be open to a 20-minute scoping call on formalizing the Phase 0 charter?
+> Before scaling our open-source local-first encrypted vault project (**Vahren**, `https://github.com/ericrall/vahren`), we need a formal U.S. Class 9/42 *DuPont* phonetic clearance opinion regarding `Varen Technologies` (`VAREN`) and Swiss IGE screening (with `Aldum` screened as our clean fallback candidate). Once we clear our Day-60 design-partner validation gate, we plan to establish a steward-owned Swiss Art. 80 *Stiftung* paired with a Wyoming Perpetual Purpose Trust — happy to share our preliminary legal screening dossier (`research/naming-and-trademark-research.md` and `01-organizational-and-legal-charter.md`).
