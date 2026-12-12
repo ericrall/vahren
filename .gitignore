@@ -24,3 +24,5 @@ Thumbs.db
 .env.*
 node_modules/
 dist/
+*.dmg
+vahren-ios/.build/

@@ -55,6 +55,9 @@ const state = {
   diskProof: null,
   transientGuide: null,
   aiStatus: null,
+  localModels: null,
+  downloadingModelId: null,
+  downloadProgress: null,
   aiLens: "quiet_mirror",
   streamingText: "",
   isStreamingAi: false,
@@ -1617,16 +1620,70 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
-        <h3>3. Guided Reflection &amp; On-Device AI</h3>
+        <h3>3. Private On-Device AI &amp; Offline Voice-to-Text</h3>
         <p>
           ${
             ai && ai.available
-              ? `Connected privately to <strong>${esc(ai.active_model || "your on-device model")}</strong> on this computer. Zero data ever leaves your device.`
-              : `<strong>Built-in Guided Reflection Prompts are active</strong> and work immediately with zero setup. If you also run a local AI desktop app like <em>LM Studio</em> or <em>Ollama</em> on this Mac, Vahren can use it automatically while staying 100% offline.`
+              ? `Connected privately to <strong>${esc(ai.active_model || "your on-device model")}</strong> strictly on your Mac. Zero words ever leave your computer.`
+              : `<strong>Built-in Guided Reflection Prompts are active</strong> with zero setup. Want deeper, personalized AI reflections or automatic offline voice-to-text? Download a verified open-weight model once below — after that, it runs 100% offline forever.`
           }
         </p>
+        ${
+          state.localModels && state.localModels.models
+            ? `<div style="display:flex;flex-direction:column;gap:10px;margin:14px 0;">
+                ${state.localModels.models
+                  .map((m) => {
+                    const isDownloading = state.downloadingModelId === m.id;
+                    const isRunning = state.localModels.running_model_id === m.id;
+                    const prog = isDownloading && state.downloadProgress ? state.downloadProgress : null;
+                    const isChat = m.kind === "chat_llm";
+                    let actionHtml = "";
+                    if (isDownloading) {
+                      actionHtml = `
+                        <div style="display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;">
+                          <div class="strength-track" style="flex:1;"><div class="strength-fill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
+                          <span style="font-family:var(--font-mono);font-size:12px;">${prog ? `${prog.pct}% (${fmtBytes(prog.downloaded_bytes)})` : "Starting…"}</span>
+                          <button type="button" class="btn btn-danger btn-sm" id="btnCancelModelDl">Cancel</button>
+                        </div>`;
+                    } else if (m.installed) {
+                      actionHtml = `
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+                          ${
+                            isChat
+                              ? isRunning
+                                ? `<span class="nav-tag emerald">● Running Offline</span>
+                                   <button type="button" class="btn btn-sm" id="btnStopManagedAi">Stop</button>`
+                                : `<button type="button" class="btn btn-gold btn-sm" data-start-model="${esc(m.id)}">Turn On Private AI</button>`
+                              : `<span class="nav-tag emerald">✓ Ready for Voice Notes</span>`
+                          }
+                          <span style="font-size:11.5px;color:var(--text-muted);">${esc(fmtBytes(m.disk_bytes))}${m.sha256_short ? ` · SHA-256 ${esc(m.sha256_short)}…` : ""}</span>
+                          <button type="button" class="btn btn-danger btn-sm" data-delete-model="${esc(m.id)}">Remove</button>
+                        </div>`;
+                    } else {
+                      actionHtml = `
+                        <div style="margin-top:8px;">
+                          <button type="button" class="btn btn-primary btn-sm" data-download-model="${esc(m.id)}" ${state.downloadingModelId ? "disabled" : ""}>
+                            Download Once (${esc(fmtBytes(m.approx_bytes))})
+                          </button>
+                        </div>`;
+                    }
+                    return `
+                      <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-base);">
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                          <strong>${esc(m.display_name)}</strong>
+                          ${m.recommended ? `<span class="nav-tag gold">Recommended</span>` : ""}
+                        </div>
+                        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">${esc(m.tagline)}</div>
+                        ${actionHtml}
+                      </div>
+                    `;
+                  })
+                  .join("")}
+              </div>`
+            : ""
+        }
         ${modelPickerHtml}
-        <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App</button>
+        <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
       </div>
 
       <details class="adv-details">
@@ -2323,6 +2380,7 @@ function bindWorkspaceEvents() {
         try {
           state.touchId = await invoke("touchid_status");
           state.aiStatus = await invoke("probe_local_ai");
+          state.localModels = await invoke("local_models_status");
         } catch {}
       }
       render();
@@ -2615,7 +2673,68 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnVerifyRecovery")?.addEventListener("click", openEnvelopeCollector);
 
-  // Local AI check
+  // Local AI check & 1-Click On-Device Model Manager
+  document.querySelectorAll("[data-download-model]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const modelId = btn.getAttribute("data-download-model");
+      state.downloadingModelId = modelId;
+      state.downloadProgress = { model_id: modelId, downloaded_bytes: 0, total_bytes: 1, pct: 0 };
+      render();
+      try {
+        state.localModels = await invoke("download_on_device_model", { modelId });
+        state.downloadingModelId = null;
+        state.downloadProgress = null;
+        showToast("Model downloaded & SHA-256 verified! Ready to use 100% offline.", "success");
+        render();
+      } catch (err) {
+        state.downloadingModelId = null;
+        state.downloadProgress = null;
+        showToast(String(err), "error");
+        render();
+      }
+    });
+  });
+  document.getElementById("btnCancelModelDl")?.addEventListener("click", () => {
+    invoke("cancel_model_download").catch(() => {});
+  });
+  document.querySelectorAll("[data-start-model]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const modelId = btn.getAttribute("data-start-model");
+      try {
+        showToast("Starting Private On-Device AI…", "info");
+        state.localModels = await invoke("start_managed_local_ai", { modelId });
+        state.aiStatus = await invoke("probe_local_ai");
+        showToast("Private On-Device AI is running offline on your Mac.", "success");
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+  document.getElementById("btnStopManagedAi")?.addEventListener("click", async () => {
+    try {
+      state.localModels = await invoke("stop_managed_local_ai");
+      state.aiStatus = await invoke("probe_local_ai");
+      showToast("On-Device AI stopped.", "info");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.querySelectorAll("[data-delete-model]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const modelId = btn.getAttribute("data-delete-model");
+      try {
+        state.localModels = await invoke("delete_on_device_model", { modelId });
+        state.aiStatus = await invoke("probe_local_ai");
+        showToast("Model removed from disk.", "info");
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+
   document.getElementById("btnProbeAi")?.addEventListener("click", async () => {
     try {
       state.aiStatus = await invoke("probe_local_ai");
@@ -2856,7 +2975,15 @@ async function startVoiceRecording() {
           mimeType: mime,
         });
         await loadRecordSideData();
-        showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+        if (saved.transcript && saved.transcript.trim()) {
+          const spacer = state.draftBody.trim() ? "\n\n" : "";
+          state.draftBody = `${state.draftBody.trimEnd()}${spacer}**Voice Note Transcript:**\n${saved.transcript.trim()}\n`;
+          state.dirty = true;
+          await flushSaveSilent();
+          showToast(`Voice note saved & transcribed offline (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+        } else {
+          showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+        }
       } catch (err) {
         showToast(String(err), "error");
       }
@@ -3078,7 +3205,13 @@ async function lockNow(reason = "Journal locked.", constitutionalLockdown = fals
   }
 }
 
-// Subscribe to live local AI token streams
+// Subscribe to live local AI token streams & 1-click model download progress
+listenEvent("model-download-progress", (ev) => {
+  if (!state.downloadingModelId) return;
+  state.downloadProgress = ev.payload;
+  if (state.activeTab === "settings") render();
+});
+
 listenEvent("ai-token", (ev) => {
   if (!state.isStreamingAi) return;
   state.streamingText += String(ev.payload || "");

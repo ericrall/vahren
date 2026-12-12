@@ -1,0 +1,19 @@
+[package]
+name = "vahren-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-RSA C-ABI FFI static/dynamic library exposing vahren-vault and vahren-sync to the iOS / iPadOS SwiftUI Companion App."
+
+[lib]
+name = "vahren_ffi"
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+vahren-vault = { path = "../vahren-vault" }
+vahren-sync = { path = "../vahren-sync" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3.15"

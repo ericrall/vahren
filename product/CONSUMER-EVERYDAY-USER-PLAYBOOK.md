@@ -11,7 +11,10 @@
 
 Vahren's underlying Rust engineering (`vahren-vault`, `vahren-core`, `vahren-cli`, `vahren-sync`) is unusually solid, and its core human promise is a compelling consumer category wedge:
 
-> **"Vahren is a private journal for your eyes only — with a separate Family Folder that unlocks for the people you love if anything ever happens to you."**
+> **"Vault-grade security. Paper-notebook simplicity."**
+> *"Protection once reserved for diplomats, attorneys, and security researchers — quantum-ready, 100% offline, mathematically unreadable even by us, and structured so it can never be sold — wrapped in a calm journal that opens in one second with Touch ID and passes your Family Folder cleanly to loved ones."*
+
+**Positioning Mandate (Do NOT Dilute the Moat):** Making Vahren effortless for non-technical humans does **not** mean sounding like "just another cute offline diary." Everyday humans *want* extraordinary security — they just refuse to pay a complexity tax to get it. Lead proudly with Vahren's four unmatched superpowers (Future-Proof Vault Math with Zero Setup, Unsellable Non-Profit Stewardship, Private Diary Dies While Family Folder Lives On, and 1-Click Offline On-Device AI + Voice) explained in plain, visceral English.
 
 However, today's `site/index.html` and `Vahren.app` were built for Hacker News cryptographers, not everyday humans. Even `Calm Mode` leaks raw cryptography, border-detention vocabulary, Terminal commands, and SQLite internals. Worse, the audit uncovered **two real functional macOS UX bugs** (`codesign --sign -` Gatekeeper rejection + a macOS multi-folder picker bug that blocks the Family Handoff Fire Drill, plus a missing `NSMicrophoneUsageDescription` key breaking voice memos). Today, **~99.5% of non-technical humans who visit `vahren.rall.digital` will quit before saving their second journal entry.**
 

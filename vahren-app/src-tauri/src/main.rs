@@ -6,11 +6,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
+use std::fs;
 use std::io::Write;
+use std::net::TcpStream;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
@@ -23,15 +26,51 @@ use vahren_vault::heirloom::{
 };
 use vahren_vault::import::ImportSummary;
 use vahren_vault::local_ai::{LocalAiStatus, ReflectionLens, WeeklyThreadSummary};
+use vahren_vault::local_models::{
+    LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files, find_helper_binary,
+    find_model_spec, list_models_in_dir, model_file_path, verify_installed_model_integrity,
+    verify_model_file_format_and_sha256, write_model_sha_sidecar,
+};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, SanctuaryPulse, SearchHit,
 };
 use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
 
+struct ManagedLlamaState {
+    child: Option<Child>,
+    model_id: Option<String>,
+}
+
+impl ManagedLlamaState {
+    fn stop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        self.model_id = None;
+    }
+}
+
+impl Drop for ManagedLlamaState {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 struct AppState {
     vault: Arc<Mutex<SanctuaryVault>>,
     ai_cancel: Arc<AtomicBool>,
+    model_download_cancel: Arc<AtomicBool>,
+    managed_llama: Arc<Mutex<ManagedLlamaState>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct ModelDownloadProgress {
+    model_id: String,
+    downloaded_bytes: u64,
+    total_bytes: u64,
+    pct: u8,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,6 +118,77 @@ struct TouchIdStatus {
 struct VoiceMemoSaved {
     attachment: AttachmentMeta,
     transcript: Option<String>,
+}
+
+fn default_models_dir() -> PathBuf {
+    let base = default_vault_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("models")
+}
+
+/// Attempts 100% offline speech-to-text via bundled/local `whisper-cli` + `ffmpeg` + `ggml-tiny.en.bin`.
+/// Securely overwrites and deletes temporary audio buffers immediately after transcription.
+fn try_offline_whisper_transcribe(audio_bytes: &[u8], ext: &str) -> Option<String> {
+    let whisper_bin = find_helper_binary("whisper-cli")?;
+    let ffmpeg_bin = find_helper_binary("ffmpeg")?;
+    let spec = find_model_spec("whisper-tiny-en")?;
+    let models_dir = default_models_dir();
+    let model_path = verify_installed_model_integrity(&models_dir, spec).ok()?;
+
+    let tmp_root = std::env::temp_dir().join(format!(
+        "vahren-voice-{}-{}",
+        std::process::id(),
+        vahren_vault::store::unix_timestamp_secs()
+    ));
+    fs::create_dir_all(&tmp_root).ok()?;
+    let in_path = tmp_root.join(format!("in.{ext}"));
+    let wav_path = tmp_root.join("out.wav");
+
+    let mut result = None;
+    if fs::write(&in_path, audio_bytes).is_ok() {
+        let conv = Command::new(&ffmpeg_bin)
+            .args(["-y", "-loglevel", "error", "-i"])
+            .arg(&in_path)
+            .args(["-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le"])
+            .arg(&wav_path)
+            .output();
+        if let Ok(out) = conv
+            && out.status.success()
+            && wav_path.exists()
+            && let Ok(wout) = Command::new(&whisper_bin)
+                .args(["-m"])
+                .arg(&model_path)
+                .args(["-f"])
+                .arg(&wav_path)
+                .args(["-nt", "-np"])
+                .output()
+            && wout.status.success()
+        {
+            let text = String::from_utf8_lossy(&wout.stdout)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !text.is_empty() {
+                result = Some(text);
+            }
+        }
+    }
+
+    // Best-effort zero-overwrite before unlinking temporary audio files
+    for p in [&in_path, &wav_path] {
+        if let Ok(meta) = fs::metadata(p)
+            && let Ok(mut f) = fs::OpenOptions::new().write(true).open(p)
+        {
+            let _ = f.write_all(&vec![0u8; meta.len() as usize]);
+        }
+        let _ = fs::remove_file(p);
+    }
+    let _ = fs::remove_dir_all(&tmp_root);
+    result
 }
 
 fn default_vault_path() -> PathBuf {
@@ -335,6 +445,9 @@ fn lock_sanctuary(
     constitutional_lockdown: Option<bool>,
 ) -> Result<VaultStatus, String> {
     state.ai_cancel.store(true, Ordering::Relaxed);
+    if let Ok(mut managed) = state.managed_llama.lock() {
+        managed.stop();
+    }
     if constitutional_lockdown.unwrap_or(false) {
         let account = touchid_account_for(&state.vault);
         purge_touchid_keychain(&account);
@@ -667,7 +780,7 @@ async fn attach_file_dialog(
 }
 
 #[tauri::command]
-fn save_voice_memo(
+async fn save_voice_memo(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
@@ -683,21 +796,243 @@ fn save_voice_memo(
     };
     let ts = vahren_vault::store::unix_timestamp_secs();
     let filename = format!("voice-memo-{ts}.{ext}");
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let attachment = guard.add_attachment_bytes(
-        &chamber,
-        &record_id,
-        filename,
-        mime_type,
-        audio_bytes,
-    )?;
-    Ok(VoiceMemoSaved {
-        attachment,
-        transcript: None,
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let transcript = try_offline_whisper_transcribe(&audio_bytes, ext);
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let attachment = guard.add_attachment_bytes(
+            &chamber,
+            &record_id,
+            filename,
+            mime_type,
+            audio_bytes,
+        )?;
+        Ok(VoiceMemoSaved {
+            attachment,
+            transcript,
+        })
     })
+    .await
+    .map_err(|e| format!("Voice memo task failed: {e}"))?
+}
+
+#[tauri::command]
+fn local_models_status(state: State<'_, AppState>) -> LocalRuntimeStatus {
+    let models_dir = default_models_dir();
+    let _ = fs::create_dir_all(&models_dir);
+    let running_model_id = state
+        .managed_llama
+        .lock()
+        .ok()
+        .and_then(|mut m| {
+            if let Some(child) = m.child.as_mut()
+                && let Ok(Some(_)) = child.try_wait()
+            {
+                m.child = None;
+                m.model_id = None;
+            }
+            m.model_id.clone()
+        });
+    LocalRuntimeStatus {
+        models_dir: models_dir.display().to_string(),
+        llama_server_path: find_helper_binary("llama-server").map(|p| p.display().to_string()),
+        whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
+        ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
+        running_model_id,
+        models: list_models_in_dir(&models_dir),
+    }
+}
+
+#[tauri::command]
+fn cancel_model_download(state: State<'_, AppState>) {
+    state.model_download_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn download_on_device_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<LocalRuntimeStatus, String> {
+    let spec = find_model_spec(&model_id)
+        .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
+    let models_dir = default_models_dir();
+    fs::create_dir_all(&models_dir)
+        .map_err(|e| format!("Failed creating local models directory: {e}"))?;
+    let part_path = models_dir.join(format!("{}.part", spec.filename));
+    let final_path = model_file_path(&models_dir, spec);
+    let cancel = state.model_download_cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let app_for_task = app.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = fs::remove_file(&part_path);
+        let mut child = Command::new("curl")
+            .args([
+                "-fSL",
+                "--retry",
+                "2",
+                "--connect-timeout",
+                "20",
+                "-o",
+            ])
+            .arg(&part_path)
+            .arg(spec.download_url)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|e| format!("Could not start download helper (curl): {e}"))?;
+
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = fs::remove_file(&part_path);
+                return Err("Download cancelled.".into());
+            }
+            let downloaded = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
+            let pct = downloaded
+                .saturating_mul(100)
+                .checked_div(spec.approx_bytes)
+                .unwrap_or(0)
+                .min(99) as u8;
+            let _ = app_for_task.emit(
+                "model-download-progress",
+                ModelDownloadProgress {
+                    model_id: spec.id.to_string(),
+                    downloaded_bytes: downloaded,
+                    total_bytes: spec.approx_bytes,
+                    pct,
+                },
+            );
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if !status.success() {
+                        let _ = fs::remove_file(&part_path);
+                        return Err(
+                            "Download did not finish — please check your internet connection and try again."
+                                .into(),
+                        );
+                    }
+                    break;
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(250)),
+                Err(e) => {
+                    let _ = child.kill();
+                    let _ = fs::remove_file(&part_path);
+                    return Err(format!("Download monitor failed: {e}"));
+                }
+            }
+        }
+
+        let sha = verify_model_file_format_and_sha256(&part_path, spec.kind, spec.min_valid_bytes)
+            .inspect_err(|_| {
+                let _ = fs::remove_file(&part_path);
+            })?;
+        fs::rename(&part_path, &final_path)
+            .map_err(|e| format!("Failed finalizing model file: {e}"))?;
+        write_model_sha_sidecar(&models_dir, spec, &sha)?;
+        let _ = app_for_task.emit(
+            "model-download-progress",
+            ModelDownloadProgress {
+                model_id: spec.id.to_string(),
+                downloaded_bytes: spec.approx_bytes,
+                total_bytes: spec.approx_bytes,
+                pct: 100,
+            },
+        );
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("Model download task failed: {e}"))??;
+
+    Ok(local_models_status(state))
+}
+
+#[tauri::command]
+fn delete_on_device_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<LocalRuntimeStatus, String> {
+    let spec = find_model_spec(&model_id)
+        .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
+    if let Ok(mut managed) = state.managed_llama.lock()
+        && managed.model_id.as_deref() == Some(model_id.as_str())
+    {
+        managed.stop();
+    }
+    delete_model_files(&default_models_dir(), spec)?;
+    Ok(local_models_status(state))
+}
+
+#[tauri::command]
+async fn start_managed_local_ai(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<LocalRuntimeStatus, String> {
+    let spec = find_model_spec(&model_id)
+        .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
+    if spec.kind != ModelKind::ChatLlm {
+        return Err("Selected model is for voice transcription, not chat reflections.".into());
+    }
+    let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
+        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp` or use the upcoming notarized Vahren .dmg.".to_string()
+    })?;
+    let models_dir = default_models_dir();
+    let managed = state.managed_llama.clone();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let model_path = verify_installed_model_integrity(&models_dir, spec)?;
+        {
+            let mut guard = managed
+                .lock()
+                .map_err(|_| "Managed AI lock poisoned".to_string())?;
+            guard.stop();
+            let child = Command::new(&llama_bin)
+                .args(["-m"])
+                .arg(&model_path)
+                .args([
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    &MANAGED_LLAMA_PORT.to_string(),
+                    "--ctx-size",
+                    "4096",
+                    "--no-webui",
+                ])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Failed starting on-device AI engine: {e}"))?;
+            guard.child = Some(child);
+            guard.model_id = Some(spec.id.to_string());
+        }
+
+        // Wait cleanly up to 12 seconds for 127.0.0.1:18434 to accept local connections
+        let deadline = Instant::now() + Duration::from_secs(12);
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], MANAGED_LLAMA_PORT));
+        while Instant::now() < deadline {
+            if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
+                return Ok::<(), String>(());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        Ok::<(), String>(())
+    })
+    .await
+    .map_err(|e| format!("Failed launching on-device AI: {e}"))??;
+
+    Ok(local_models_status(state))
+}
+
+#[tauri::command]
+fn stop_managed_local_ai(state: State<'_, AppState>) -> LocalRuntimeStatus {
+    if let Ok(mut managed) = state.managed_llama.lock() {
+        managed.stop();
+    }
+    local_models_status(state)
 }
 
 #[tauri::command]
@@ -1168,6 +1503,11 @@ fn main() {
     let state = AppState {
         vault: Arc::new(Mutex::new(vault)),
         ai_cancel: Arc::new(AtomicBool::new(false)),
+        model_download_cancel: Arc::new(AtomicBool::new(false)),
+        managed_llama: Arc::new(Mutex::new(ManagedLlamaState {
+            child: None,
+            model_id: None,
+        })),
     };
 
     tauri::Builder::default()
@@ -1207,6 +1547,12 @@ fn main() {
             delete_attachment,
             inspect_disk_proof,
             probe_local_ai,
+            local_models_status,
+            download_on_device_model,
+            cancel_model_download,
+            delete_on_device_model,
+            start_managed_local_ai,
+            stop_managed_local_ai,
             cancel_local_ai,
             reflect_on_entry,
             generate_weekly_thread,

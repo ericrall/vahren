@@ -30,7 +30,8 @@ impl Default for LocalAiConfig {
     fn default() -> Self {
         Self {
             ollama_port: 11434,
-            openai_compat_ports: vec![8080, 1234],
+            // 18434 = Vahren's managed bundled llama-server loopback port; 8080/1234 = llama.cpp / LM Studio
+            openai_compat_ports: vec![18434, 8080, 1234],
             preferred_model: None,
         }
     }

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vahren — A Truly Private Journal &amp; Family Folder</title>
-  <meta name="description" content="A private journal for your eyes only — with a separate Family Folder that unlocks for the people you love if anything ever happens to you. Free, offline, zero trackers." />
+  <title>Vahren — Vault-Grade Security. Paper-Notebook Simplicity.</title>
+  <meta name="description" content="Quantum-ready, 100% offline ultra-security wrapped in an effortless private journal and Family Folder. Opens in 1 second with Touch ID, built never to be sold, zero trackers." />
   <link rel="canonical" href="https://vahren.rall.digital/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
@@ -444,6 +444,7 @@
         <span class="brand-name">Vahren</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link hide-md" href="#why-vahren">Why Vahren</a>
         <a class="nav-link hide-md" href="#how">How It Works</a>
         <a class="nav-link hide-md" href="#pricing">Pricing</a>
         <a class="nav-link hide-md" href="#download">Download</a>
@@ -457,11 +458,11 @@
     </div>
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
+        <a class="jump-chip" href="#why-vahren">Why Vahren</a>
         <a class="jump-chip" href="#how">How It Works</a>
         <a class="jump-chip" href="#pricing">Pricing</a>
         <a class="jump-chip" href="#download">Download</a>
         <a class="jump-chip" href="#security">Security</a>
-        <a class="jump-chip" href="./prototype/vahren-prototype.html">Try Preview</a>
       </div>
     </nav>
   </header>
@@ -469,15 +470,15 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Private Journal &amp; Family Folder · Free for Mac · No Account Needed</span>
-        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Zero-RSA Rust (NIST FIPS 203 / 205) · Proptest Fuzzed</span>
+        <span class="calm-only">Ultra-Private Journal &amp; Family Folder · Quantum-Ready · Opens in 1 Second</span>
+        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Zero-RSA Rust (NIST FIPS 203 / 205) · C-FFI + SwiftUI iOS SDK</span>
       </div>
       <h1>
-        <span class="calm-only">A truly private journal — and a clear handoff for the people you love.</span>
+        <span class="calm-only">Vault-grade security.<br/>Paper-notebook simplicity.</span>
         <span class="proof-block">A digital sanctuary you never have to trust blindly.</span>
       </h1>
       <p class="calm-only">
-        Write your most honest thoughts in a quiet space that lives strictly on your own computer — never uploaded, never scanned for ads, never used to train AI. Keep essential life documents in a separate <strong>Family Folder</strong> that unlocks cleanly for loved ones if anything ever happens to you.
+        Protection once reserved for diplomats, attorneys, and security researchers — <strong>quantum-ready, 100% offline, mathematically unreadable even by us, and designed so it can never be sold</strong> — wrapped in a calm journal that opens in one second with Touch ID and passes your <strong>Family Folder</strong> cleanly to loved ones.
       </p>
       <p class="proof-block">
         Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy and RSA/P-256 roots fall short. <strong>Vahren</strong> pairs an open steward-ownership blueprint with zero-plaintext local SQLite, two-location PBEE splitting, zero-RSA post-quantum Rust cryptography (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>), and a native macOS desktop app.
@@ -510,6 +511,89 @@
         <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, and <code>Vahren.app</code> compile and pass automated integration + <code>proptest</code> suites today (0 RSA crates, 0 <code>unsafe</code>), but have <strong>not yet completed Audit #1</strong> (<a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet €50k Proposal</a>). Swiss <em>Stiftung</em>, Wyoming PPT, Swiss HSM, and cloud sync relays are architectural targets not yet deployed.
       </div>
     </div>
+
+    <section id="why-vahren">
+      <div class="container">
+        <div class="sec-eyebrow">What Makes Vahren Unlike Anything Else</div>
+        <h2 class="sec-title">Extreme protection — without extreme effort.</h2>
+        <p class="sec-sub">
+          Until now, you had to choose between effortless cloud apps that read your data, or fragile geek setups nobody in your family could ever open. Vahren ends that tradeoff.
+        </p>
+
+        <div class="grid-2">
+          <article class="card" style="border-color:rgba(217,171,84,0.34);">
+            <span class="tag gold">Unmatched Security</span>
+            <h3>Future-Proof Vault Math — Zero Setup</h3>
+            <p>
+              Built from scratch without legacy RSA encryption, with zero cloud accounts, zero trackers, and optional physical USB splitting. Even a future quantum computer, a company breach, or a subpoena against Vahren yields mathematically zero readable words — yet it opens in 1 second with Touch ID.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag blue">Unsellable By Structure</span>
+            <h3>Never Bought Out. Never Trained On.</h3>
+            <p>
+              Most apps promise privacy until they're acquired or chase AI training data. Vahren is architected for permanent non-profit steward ownership so no billionaire, acquirer, or advertiser can ever buy your private life or change the rules later.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag emerald">One-of-a-Kind Mortality Design</span>
+            <h3>Your Private Diary Dies With You. Your Family Folder Lives On.</h3>
+            <p>
+              No other consumer app separates the two. Print 5 sealed <strong>Family Envelopes</strong> with paper codes: no single person can open anything alone, and any 3 unlock a clean printable Family Binder of wills, deeds, and letters — while your personal diary stays sealed forever.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag gold">Effortless Every Day</span>
+            <h3>1-Click Private AI &amp; Voice Notes Strictly On-Device</h3>
+            <p>
+              Write in Warm Paper or Dark Mode, record offline voice notes with automatic local transcription, and reflect with built-in Guided Prompts or 1-click on-device AI — without ever sending a single word to the cloud.
+            </p>
+          </article>
+        </div>
+
+        <div class="card" style="margin-top:20px;padding:20px 24px;">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th>What You Actually Want</th>
+                <th>Big Tech / Cloud AI Apps</th>
+                <th>DIY Self-Hosting</th>
+                <th>Vahren</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="What You Want"><strong>Effortless 1-Second Experience</strong></td>
+                <td data-label="Cloud Apps">Yes</td>
+                <td data-label="DIY">No (servers, YAML, keys)</td>
+                <td data-label="Vahren" class="num">Yes (Touch ID + Paper UI)</td>
+              </tr>
+              <tr>
+                <td data-label="What You Want"><strong>Unreadable Even By Us / Quantum-Ready</strong></td>
+                <td data-label="Cloud Apps">No (subpoenaed / scanned)</td>
+                <td data-label="DIY">Rarely</td>
+                <td data-label="Vahren" class="num">Yes (Zero-RSA + Offline)</td>
+              </tr>
+              <tr>
+                <td data-label="What You Want"><strong>Private Diary Dies, Family Docs Pass On</strong></td>
+                <td data-label="Cloud Apps">No (all-or-nothing)</td>
+                <td data-label="DIY">No (family locked out)</td>
+                <td data-label="Vahren" class="num">Yes (Printable Envelopes)</td>
+              </tr>
+              <tr>
+                <td data-label="What You Want"><strong>Can Never Be Sold Or Turned Into Ads</strong></td>
+                <td data-label="Cloud Apps">No</td>
+                <td data-label="DIY">Yes</td>
+                <td data-label="Vahren" class="num">Yes (Steward Blueprint)</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
 
     <section id="how">
       <div class="container">
@@ -599,14 +683,14 @@
 
         <div class="grid-2">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">Mac App (Apple Silicon)</span>
-            <h3>Vahren for macOS</h3>
+            <span class="tag gold">Mac Desktop Installer (.dmg)</span>
+            <h3>Vahren for macOS (Apple Silicon)</h3>
             <p style="margin-bottom:14px;">
-              Download the Early Preview Mac app, unzip it, and drag <strong>Vahren.app</strong> to Applications. Because this preview isn't Apple-notarized yet, macOS may ask you to approve it once in <em>System Settings &rarr; Privacy &amp; Security</em>.
+              Download the drag-to-Applications <strong>.dmg installer</strong> and open Vahren from Applications. Because this Early Preview isn't Apple-notarized yet, macOS may ask you to click <em>Open Anyway</em> once in <em>System Settings &rarr; Privacy &amp; Security</em>. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is already open in the repo.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">
-                Download v0.2.0-alpha for Mac &rarr;
+                Download Vahren .dmg (v0.2.0-alpha) &rarr;
               </a>
               <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser First</a>
             </div>

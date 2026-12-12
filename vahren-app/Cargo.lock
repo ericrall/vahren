@@ -4287,6 +4287,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vahren-ffi"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vahren-sync",
+ "vahren-vault",
+]
+
+[[package]]
 name = "vahren-sync"
 version = "0.2.0"
 dependencies = [
@@ -4317,6 +4328,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "subtle",
  "tempfile",
  "vahren-core",

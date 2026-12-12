@@ -25,7 +25,7 @@ jobs:
         run: cargo run --release
 
   rust-vault:
-    name: Rust vahren-vault, vahren-cli & vahren-sync (Engine, Proptest, ZK Sync & Zero-RSA)
+    name: Rust vahren-vault, cli, sync & ffi (Engine, Proptest, ZK Sync, C-ABI & Zero-RSA)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,17 +35,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Run vahren-vault, vahren-cli & vahren-sync tests (integration + proptest)
-        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync
-      - name: Run strict Clippy lint checks on vahren-vault, vahren-cli & vahren-sync
-        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync --all-targets -- -D warnings
-      - name: Verify zero RSA crates across vahren-vault, vahren-cli & vahren-sync
+      - name: Run vahren-vault, vahren-cli, vahren-sync & vahren-ffi tests
+        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi
+      - name: Run strict Clippy lint checks on workspace libraries & CLI
+        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi --all-targets -- -D warnings
+      - name: Verify zero RSA crates across vahren-vault, cli, sync & ffi
         run: |
-          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
+          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
             echo "ERROR: RSA crate detected!"
             exit 1
           fi
-          echo "Verified: ZERO RSA crates across vahren-vault, vahren-cli, and vahren-sync."
+          echo "Verified: ZERO RSA crates across all libraries & CLI."
 
   blueprint-integrity:
     name: Blueprint Links & Mermaid Integrity

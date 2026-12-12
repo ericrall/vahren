@@ -24,6 +24,15 @@ if command -v swiftc >/dev/null 2>&1 && [ -f "$APP_ROOT/src-tauri/biometric/vahr
   chmod +x "$BUNDLE_DIR/Contents/MacOS/vahren-touchid"
 fi
 
+# Bundle optional offline AI / voice engines if present on the build host
+for helper in llama-server whisper-cli; do
+  if HELPER_PATH="$(command -v "$helper" 2>/dev/null)"; then
+    echo "Bundling offline sidecar: $helper ($HELPER_PATH)"
+    cp "$HELPER_PATH" "$BUNDLE_DIR/Contents/MacOS/$helper"
+    chmod +x "$BUNDLE_DIR/Contents/MacOS/$helper"
+  fi
+done
+
 cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

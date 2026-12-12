@@ -10,6 +10,7 @@ pub mod export;
 pub mod heirloom;
 pub mod import;
 pub mod local_ai;
+pub mod local_models;
 pub mod recovery_kit;
 pub mod store;
 
