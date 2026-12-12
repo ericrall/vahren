@@ -453,7 +453,12 @@ mod tests {
         assert!(open_counsel_handoff(&env, "wrong-passphrase").is_err());
 
         let mut tampered = env.clone();
-        tampered.ciphertext_hex.replace_range(0..2, "ff");
+        let flipped = if tampered.ciphertext_hex.starts_with("ff") {
+            "00"
+        } else {
+            "ff"
+        };
+        tampered.ciphertext_hex.replace_range(0..2, flipped);
         assert!(open_counsel_handoff(&tampered, "shared-by-phone-2026").is_err());
 
         let dir = tempdir().unwrap();
