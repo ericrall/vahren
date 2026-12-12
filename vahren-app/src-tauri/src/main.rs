@@ -33,9 +33,11 @@ use vahren_vault::local_models::{
 };
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::store::{
-    AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, SanctuaryPulse, SearchHit,
+    AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
+    SearchHit,
 };
 use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
+use zeroize::Zeroize;
 
 struct ManagedLlamaState {
     child: Option<Child>,
@@ -110,6 +112,7 @@ struct VerifiedRecoveryBundle {
 struct TouchIdStatus {
     supported: bool,
     enrolled: bool,
+    entitled: bool,
     enabled: bool,
     detail: String,
 }
@@ -129,7 +132,8 @@ fn default_models_dir() -> PathBuf {
 }
 
 /// Attempts 100% offline speech-to-text via bundled/local `whisper-cli` + `ffmpeg` + `ggml-tiny.en.bin`.
-/// Securely overwrites and deletes temporary audio buffers immediately after transcription.
+/// Performs best-effort zero-overwrite and unlinks temporary audio files immediately after transcription
+/// (note: copy-on-write filesystems like APFS do not guarantee physical flash erasure on unlink).
 fn try_offline_whisper_transcribe(audio_bytes: &[u8], ext: &str) -> Option<String> {
     let whisper_bin = find_helper_binary("whisper-cli")?;
     let ffmpeg_bin = find_helper_binary("ffmpeg")?;
@@ -203,15 +207,6 @@ fn default_vault_path() -> PathBuf {
     PathBuf::from("vahren-vault.db")
 }
 
-fn find_touchid_helper() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let sibling = exe.parent()?.join("vahren-touchid");
-    if sibling.exists() {
-        return Some(sibling);
-    }
-    None
-}
-
 fn touchid_account_for(vault: &Arc<Mutex<SanctuaryVault>>) -> String {
     vault
         .lock()
@@ -219,9 +214,31 @@ fn touchid_account_for(vault: &Arc<Mutex<SanctuaryVault>>) -> String {
         .unwrap_or_else(|_| "default".into())
 }
 
-fn purge_touchid_keychain(account: &str) {
-    if let Some(helper) = find_touchid_helper() {
-        let _ = Command::new(helper).args(["purge", account]).output();
+fn purge_touchid_keychain(vault: &Arc<Mutex<SanctuaryVault>>, account: &str) {
+    vahren_macos_keychain::purge(account);
+    if let Ok(guard) = vault.lock() {
+        guard.delete_touchid_wrap();
+    }
+}
+
+fn current_touchid_status(vault: &Arc<Mutex<SanctuaryVault>>) -> TouchIdStatus {
+    let (account, has_wrap) = vault
+        .lock()
+        .map(|g| (g.db_path_hash(), g.has_touchid_wrap()))
+        .unwrap_or_else(|_| ("default".into(), false));
+    let kc = vahren_macos_keychain::status(&account);
+    let enabled = kc.enabled && has_wrap;
+    let detail = if kc.enabled && !has_wrap {
+        "Touch ID wrap file missing — unlock with passphrase and re-enable Touch ID.".into()
+    } else {
+        kc.detail
+    };
+    TouchIdStatus {
+        supported: kc.supported,
+        enrolled: kc.enrolled,
+        entitled: kc.entitled,
+        enabled,
+        detail,
     }
 }
 
@@ -266,29 +283,7 @@ fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
 
 #[tauri::command]
 fn touchid_status(state: State<'_, AppState>) -> TouchIdStatus {
-    let Some(helper) = find_touchid_helper() else {
-        return TouchIdStatus {
-            supported: false,
-            enrolled: false,
-            enabled: false,
-            detail: "Touch ID available when launched from bundled Vahren.app on macOS.".into(),
-        };
-    };
-    let account = touchid_account_for(&state.vault);
-    match Command::new(helper).args(["status", &account]).output() {
-        Ok(out) if out.status.success() => serde_json::from_slice(&out.stdout).unwrap_or(TouchIdStatus {
-            supported: false,
-            enrolled: false,
-            enabled: false,
-            detail: "Unable to parse Touch ID helper status.".into(),
-        }),
-        _ => TouchIdStatus {
-            supported: false,
-            enrolled: false,
-            enabled: false,
-            detail: "Touch ID unavailable on this device.".into(),
-        },
-    }
+    current_touchid_status(&state.vault)
 }
 
 #[tauri::command]
@@ -296,54 +291,37 @@ async fn touchid_enable(
     state: State<'_, AppState>,
     passphrase: String,
 ) -> Result<TouchIdStatus, String> {
-    let helper = find_touchid_helper()
-        .ok_or_else(|| "Launch from bundled Vahren.app on macOS to enable Touch ID.".to_string())?;
     let vault = state.vault.clone();
     let account = touchid_account_for(&vault);
 
-    // Verify the passphrase actually unlocks Slot 0 before storing in macOS Keychain
-    let pw_check = passphrase.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
-        let status = guard.unlock(&pw_check)?;
-        if status.mode != Some(VaultMode::Real) {
-            return Err("Touch ID can only be enabled for your Sanctuary passphrase.".into());
-        }
-        Ok::<(), String>(())
+    // 1. Verify passphrase unlocks Slot 0 (Real) and seal 64B root bundle under a fresh 32B KEK.
+    //    The raw user passphrase is NEVER written to macOS Keychain or disk.
+    let vault_for_prep = vault.clone();
+    let mut kek = tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault_for_prep
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.prepare_touchid_kek_wrap(&passphrase)
     })
     .await
-    .map_err(|e| format!("Verify failed: {e}"))??;
+    .map_err(|e| format!("Touch ID key wrap task failed: {e}"))??;
 
+    // 2. Store ONLY the random 32B KEK inside macOS Data Protection Keychain (.biometryCurrentSet).
+    let vault_for_store = vault.clone();
     let res = tauri::async_runtime::spawn_blocking(move || {
-        let mut child = Command::new(&helper)
-            .args(["enable", &account])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("Failed launching Touch ID helper: {e}"))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin
-                .write_all(passphrase.as_bytes())
-                .map_err(|e| format!("Failed writing to Touch ID helper: {e}"))?;
+        let store_res = vahren_macos_keychain::store_kek(
+            &account,
+            &kek,
+            "Enable Touch ID Quick-Unlock for Vahren",
+        );
+        kek.zeroize();
+        if let Err(err) = store_res {
+            if let Ok(guard) = vault_for_store.lock() {
+                guard.delete_touchid_wrap();
+            }
+            return Err(err);
         }
-        let out = child
-            .wait_with_output()
-            .map_err(|e| format!("Touch ID wait failed: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(if err.is_empty() {
-                "Touch ID enable cancelled.".into()
-            } else {
-                err
-            });
-        }
-        let status_out = Command::new(&helper)
-            .args(["status", &account])
-            .output()
-            .map_err(|e| format!("Status refresh failed: {e}"))?;
-        serde_json::from_slice::<TouchIdStatus>(&status_out.stdout)
-            .map_err(|e| format!("Invalid Touch ID status JSON: {e}"))
+        Ok(current_touchid_status(&vault_for_store))
     })
     .await
     .map_err(|e| format!("Touch ID task failed: {e}"))??;
@@ -356,28 +334,17 @@ async fn touchid_unlock(
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<VaultStatus, String> {
-    let helper = find_touchid_helper()
-        .ok_or_else(|| "Touch ID unavailable outside bundled Vahren.app.".to_string())?;
     let vault = state.vault.clone();
     let account = touchid_account_for(&vault);
 
     let status = tauri::async_runtime::spawn_blocking(move || {
-        let out = Command::new(&helper)
-            .args(["unlock", &account])
-            .output()
-            .map_err(|e| format!("Touch ID launch failed: {e}"))?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(if err.is_empty() {
-                "Touch ID authentication cancelled.".into()
-            } else {
-                err
-            });
-        }
-        let pw = String::from_utf8(out.stdout)
-            .map_err(|_| "Invalid UTF-8 returned from Keychain".to_string())?;
+        // macOS Data Protection Keychain (.biometryCurrentSet) enforces Touch ID directly
+        // before releasing the random 32-byte KEK.
+        let mut kek = vahren_macos_keychain::read_kek(&account, "Unlock your Vahren sanctuary")?;
         let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.unlock(&pw)
+        let res = guard.unlock_with_touchid_kek(&kek);
+        kek.zeroize();
+        res
     })
     .await
     .map_err(|e| format!("Touch ID unlock failed: {e}"))??;
@@ -389,8 +356,8 @@ async fn touchid_unlock(
 #[tauri::command]
 fn touchid_disable(state: State<'_, AppState>) -> TouchIdStatus {
     let account = touchid_account_for(&state.vault);
-    purge_touchid_keychain(&account);
-    touchid_status(state)
+    purge_touchid_keychain(&state.vault, &account);
+    current_touchid_status(&state.vault)
 }
 
 #[tauri::command]
@@ -450,7 +417,7 @@ fn lock_sanctuary(
     }
     if constitutional_lockdown.unwrap_or(false) {
         let account = touchid_account_for(&state.vault);
-        purge_touchid_keychain(&account);
+        purge_touchid_keychain(&state.vault, &account);
     }
     let mut guard = state
         .vault
@@ -477,9 +444,29 @@ async fn change_passphrase(
     })
     .await
     .map_err(|e| format!("Passphrase rotation task failed: {e}"))??;
-    // Purge stale Touch ID Keychain entry after rotating passphrase
-    purge_touchid_keychain(&account);
+    // Revoke Touch ID Keychain KEK & local wrap after rotating passphrase
+    purge_touchid_keychain(&state.vault, &account);
     Ok(())
+}
+
+#[tauri::command]
+async fn rotate_vault_roots(
+    state: State<'_, AppState>,
+    current_passphrase: String,
+) -> Result<ReKeySummary, String> {
+    let account = touchid_account_for(&state.vault);
+    let vault = state.vault.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.rotate_vault_roots(&current_passphrase)
+    })
+    .await
+    .map_err(|e| format!("Re-key task failed: {e}"))??;
+    // Previous Touch ID KEK wrapped the old roots — revoke it cleanly
+    purge_touchid_keychain(&state.vault, &account);
+    Ok(summary)
 }
 
 #[tauri::command]
@@ -536,7 +523,7 @@ async fn recover_with_mnemonic(
     })
     .await
     .map_err(|e| format!("Recovery task failed: {e}"))??;
-    purge_touchid_keychain(&account);
+    purge_touchid_keychain(&state.vault, &account);
     sync_window_title(&app, &status);
     Ok(status)
 }
@@ -1522,6 +1509,7 @@ fn main() {
             unlock_sanctuary,
             lock_sanctuary,
             change_passphrase,
+            rotate_vault_roots,
             generate_recovery_kit_inline,
             generate_recovery_kit_dialog,
             recover_with_mnemonic,

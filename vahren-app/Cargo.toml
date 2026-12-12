@@ -5,6 +5,7 @@ members = [
     "crates/vahren-cli",
     "crates/vahren-sync",
     "crates/vahren-ffi",
+    "crates/vahren-macos-keychain",
     "src-tauri",
 ]
 

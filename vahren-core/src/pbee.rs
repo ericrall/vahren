@@ -1,14 +1,20 @@
-//! Tier-0 Presence-Bound Ephemeral Existence (PBEE) & Tier-1 Bulk AEAD Vault.
+//! 2-of-2 XOR Presence Split (PBEE Reference) & Tier-1 Bulk AEAD Vault.
 //!
-//! Implements the `SovereignVaultBackend` trait specified in Layer 3:
-//! - Tier-0 records are split via pure XOR (`S_node = M ^ S_token`) with a fresh-pad
-//!   keyed MAC so each physical share independently carries **zero mutual information**
-//!   (`I(M; S_node) = 0`, `I(M; S_token) = 0`), defeating even unbounded AI cryptanalysis.
-//! - Plaintext materializes strictly inside `EphemeralHandle` (`ZeroizeOnDrop`) only when
-//!   live co-presence (`uwb_distance_meters <= 2.0`, Fuzzy Extractor authorization, intact
-//!   tamper mesh) is verified, and is deterministically scrubbed on drop.
-//! - Tier-1 bulk archives use 256-bit `XChaCha20-Poly1305` whose per-object DEKs are sealed
-//!   inside Tier-0 PBEE.
+//! Implements the `SovereignVaultBackend` trait specified in the architecture blueprint:
+//! - Tier-0 records are split via a 2-of-2 XOR one-time pad (`S_node = M ^ S_token`) with a
+//!   fresh-pad keyed `BLAKE3` MAC. Assuming an independent random pad, either share alone reveals
+//!   zero mutual information (`I(M; S_node) = 0`, `I(M; S_token) = 0`).
+//! - **Software Alpha Limitations:** This software reference uses `OsRng` (CSPRNG, computational),
+//!   not hardware TRNG pads. In the desktop alpha, "presence" is a mounted USB/folder path rather
+//!   than dedicated UWB/enclave hardware — live OS malware with read access to both mounted paths
+//!   simultaneously can read both shares.
+//! - Plaintext materializes inside `EphemeralHandle` (`ZeroizeOnDrop`) and is scrubbed from Rust
+//!   RAM on drop.
+//! - Tier-1 bulk archives are computationally encrypted with 256-bit `XChaCha20-Poly1305` whose
+//!   per-object DEKs can be wrapped inside Tier-0.
+//! - `certified_delete` performs **in-memory share zeroization + a signed logical deletion receipt**
+//!   (it is NOT physical flash erasure on APFS/SSD; physical/copy-on-write media requires
+//!   crypto-shredding via key destruction or future quantum certified deletion).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -159,7 +165,8 @@ fn compute_fresh_pad_mac(mac_key: &[u8; 32], ciphertext_share: &[u8]) -> [u8; 32
     *blake3::keyed_hash(mac_key, ciphertext_share).as_bytes()
 }
 
-/// Verifiable cryptographic receipt emitted upon certified chamber deletion.
+/// Signed logical deletion receipt emitted after in-memory zeroization of both shares
+/// (logical receipt only — not physical SSD/APFS erasure).
 #[derive(Debug, Clone)]
 pub struct DeletionReceipt {
     pub chamber_id: ChamberId,

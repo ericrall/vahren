@@ -25,6 +25,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUNDLE_DIR="$APP_ROOT/Vahren.app"
 ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements.plist"
+SIGNED_ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements-signed.plist"
+PROVISION_PROFILE="${VAHREN_PROVISIONING_PROFILE:-$HOME/.apple-signing-archive/vahren-devid.provisionprofile}"
 VERSION="${VAHREN_VERSION:-0.2.0-alpha}"
 ARCH="$(uname -m)"
 OUT_DIR="${VAHREN_DMG_OUT_DIR:-$APP_ROOT/dist}"
@@ -150,6 +152,15 @@ if [ -n "$_SIGN_ID" ]; then
   codesign --force ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} --timestamp --sign "$_SIGN_ID" "$TMP_WORK/chain-primer" >/dev/null
   rm -f "$TMP_WORK/chain-primer"
 
+  ACTIVE_ENTITLEMENTS="$ENTITLEMENTS"
+  if [ -f "$PROVISION_PROFILE" ] && [ -f "$SIGNED_ENTITLEMENTS" ]; then
+    echo "Embedding Developer ID provisioning profile (enables Data Protection Keychain .biometryCurrentSet)..."
+    cp "$PROVISION_PROFILE" "$BUNDLE_DIR/Contents/embedded.provisionprofile"
+    ACTIVE_ENTITLEMENTS="$SIGNED_ENTITLEMENTS"
+  else
+    echo "Warning: No Developer ID provisioning profile found at $PROVISION_PROFILE — signing without Data Protection Keychain entitlements."
+  fi
+
   echo "Signing Vahren.app inside-out with Developer ID + Hardened Runtime..."
   # 1. Sign nested helpers first (Hardened Runtime, no WebView JIT entitlement needed unless main app)
   for bin in "$BUNDLE_DIR/Contents/MacOS/"*; do
@@ -164,12 +175,12 @@ if [ -n "$_SIGN_ID" ]; then
   # 2. Sign main executable with Hardened Runtime + entitlements
   codesign --force --timestamp --options runtime \
     ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
-    --entitlements "$ENTITLEMENTS" \
+    --entitlements "$ACTIVE_ENTITLEMENTS" \
     --sign "$_SIGN_ID" "$BUNDLE_DIR/Contents/MacOS/Vahren"
   # 3. Sign outer .app bundle
   codesign --force --timestamp --options runtime \
     ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
-    --entitlements "$ENTITLEMENTS" \
+    --entitlements "$ACTIVE_ENTITLEMENTS" \
     --sign "$_SIGN_ID" "$BUNDLE_DIR"
 
   codesign --verify --deep --strict --verbose=2 "$BUNDLE_DIR"

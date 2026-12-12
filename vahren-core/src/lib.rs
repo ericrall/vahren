@@ -1,16 +1,16 @@
 //! `vahren-core` — Executable Cryptographic Reference PoC for Vahren.
 //!
 //! Modules:
-//! - [`pbee`]: Tier-0 Information-Theoretic Presence-Bound Ephemeral Existence (`SovereignVaultBackend`)
-//!   + Tier-1 High-Muddle `XChaCha20-Poly1305` bulk archives.
+//! - [`pbee`]: 2-of-2 XOR Presence Split reference (`SovereignVaultBackend`) + Tier-1
+//!   `XChaCha20-Poly1305` bulk archives (software `OsRng` reference; see module docs for hardware gap).
 //! - [`hybrid_kem`]: IND-CCA `X-Wing`-style Triple-Hybrid KEM (`X25519 + FIPS 203 ML-KEM-1024 + Physical PSK`)
-//!   with pluggable non-lattice agility slot.
-//! - [`root_trust`]: Pure hash-based root signing (`FIPS 205 SLH-DSA-SHAKE-256f`), Merkle Tree
+//!   with pluggable agility slot.
+//! - [`root_trust`]: Hash-based root signing (`FIPS 205 SLH-DSA-SHAKE-256f`), Merkle Tree
 //!   Certificates (MTCs) / Binary Transparency Log, and daily Warrant Canaries.
 //! - [`heirloom`]: 3-of-5 `GF(256)` Shamir blind threshold recovery, cryptographic `INCINERATE` vs.
 //!   `BEQUEATH` / `TIME-CAPSULE` isolation, and Swiss HSM 30-day liveness gate.
-//! - [`privacy_pass`]: Post-Quantum IETF RFC 9576 Split Attester/Issuer KVAC
-//!   (`FIPS 203 ML-KEM-1024` blinded relay + `FIPS 205 SLH-DSA` Epoch Merkle Root + `BLAKE3` KVAC).
+//! - [`privacy_pass`]: Post-Quantum IETF RFC 9576 Split-Attester Blinded Token PoC
+//!   (`FIPS 203 ML-KEM-1024` blinded relay + `FIPS 205 SLH-DSA` Epoch Merkle Root + `BLAKE3` epoch MAC).
 
 pub mod heirloom;
 pub mod hybrid_kem;
@@ -412,11 +412,11 @@ mod tests {
     }
 
     // -------------------------------------------------------------------------
-    // 5. Post-Quantum RFC 9576 Split KVAC Unlinkable Billing (Zero RSA / Zero ECC)
+    // 5. Post-Quantum RFC 9576 Split-Attester Blinded Token PoC
     // -------------------------------------------------------------------------
 
     #[test]
-    fn pq_split_kvac_unlinkable_issuance_batch_mix_and_replay_rejection() {
+    fn pq_split_attester_blinded_token_batch_mix_and_replay_rejection() {
         let epoch_id = 42;
         let mut pbc_attester = PaymentAttester::generate().expect("PBC SLH-DSA attester");
         let mut swiss_mint =
@@ -424,7 +424,7 @@ mod tests {
         let mut swiss_origin = SwissOriginVerifier::new(
             epoch_id,
             swiss_mint.mint_public_key_bytes(),
-            swiss_mint.kvac_verifier_key(),
+            swiss_mint.epoch_mac_verifier_key(),
         );
         assert!(swiss_origin.is_post_quantum());
 
@@ -433,23 +433,23 @@ mod tests {
         for _ in 0..4 {
             let (secret, envelope) =
                 ClientTokenSecret::prepare(epoch_id, &swiss_mint.mlkem_ek).expect("prepare");
-            // US PBC attests payment over opaque ML-KEM-1024 ciphertext ONLY (never sees commitment or token!)
+            // Attester signs opaque ML-KEM-1024 ciphertext ONLY (never sees commitment or token!)
             let attestation = pbc_attester
                 .attest_payment(envelope)
                 .expect("PBC attest");
 
-            // Prove PBC transcript never contains plaintext commitment or token_secret
+            // Prove Attester transcript never contains plaintext commitment or token_secret
             let last_transcript = pbc_attester.attested_envelopes.last().unwrap();
             assert_ne!(last_transcript.as_slice(), secret.commitment.as_slice());
             assert_ne!(last_transcript.as_slice(), secret.token_secret.as_slice());
 
-            // Swiss Mint admits attested commitment over OHTTP (zero payer name/card/IP)
+            // Mint admits attested commitment over OHTTP
             let admitted = swiss_mint
                 .admit_attested_commitment(&attestation)
                 .expect("admit");
             assert_eq!(admitted, secret.commitment);
 
-            // Replaying the same PBC payment attestation MUST fail
+            // Replaying the same payment attestation MUST fail
             assert_eq!(
                 swiss_mint.admit_attested_commitment(&attestation).err(),
                 Some(BillingError::TokenAlreadySpent)
@@ -458,26 +458,26 @@ mod tests {
             client_secrets.push(secret);
         }
 
-        // Seal epoch (lexicographic sort destroys arrival-time ordering) and issue blind PQ-KVAC proof
+        // Seal epoch (lexicographic sort destroys arrival-time ordering) and issue epoch proof
         let batch = swiss_mint.seal_epoch();
         let blind_proof = swiss_mint
             .issue_blind_proof(&batch, &client_secrets[0].commitment)
-            .expect("issue blind PQ-KVAC proof");
+            .expect("issue epoch proof");
         let cred = client_secrets[0].finalize_credential(blind_proof);
 
-        // Swiss Origin redeems validly with zero knowledge of payer
+        // Origin redeems validly
         let _nullifier = swiss_origin
             .redeem(&cred)
-            .expect("first PQ-KVAC redeem succeeds");
+            .expect("first redeem succeeds");
         assert_eq!(swiss_origin.spent_count(), 1);
 
-        // Replaying identical credential MUST be blocked by SHA3-256 nullifier set
+        // Replaying identical token MUST be blocked by local SHA3-256 nullifier set
         assert_eq!(
             swiss_origin.redeem(&cred).err(),
             Some(BillingError::TokenAlreadySpent)
         );
 
-        // Tampering with token_secret OR KVAC MAC MUST fail verification
+        // Tampering with token_secret OR epoch MAC MUST fail verification
         let mut forged_secret = cred.clone();
         forged_secret.token_secret[0] ^= 0x01;
         assert_eq!(
@@ -486,7 +486,7 @@ mod tests {
         );
 
         let mut forged_mac = cred.clone();
-        forged_mac.kvac_mac[0] ^= 0x80;
+        forged_mac.epoch_mac[0] ^= 0x80;
         assert_eq!(
             swiss_origin.redeem(&forged_mac).err(),
             Some(BillingError::InvalidCredential)

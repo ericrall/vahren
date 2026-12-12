@@ -22,7 +22,8 @@ use zeroize::Zeroize;
 
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
-    CHAMBER_INNER_HEARTH, KdfParams, UnlockedKeys, VaultMode,
+    CHAMBER_INNER_HEARTH, KdfParams, UnlockedKeys, VaultMode, open_touchid_root_wrap,
+    seal_touchid_root_wrap,
 };
 use crate::export::{SovereignExportSummary, export_json_to_path, export_markdown_to_path};
 use crate::heirloom::{
@@ -45,7 +46,7 @@ use crate::recovery_kit::{
 };
 use crate::store::{
     AiReflection, AttachmentMeta, EncryptedStore, ForensicVaultAudit, JournalRecord,
-    ListRecordsResult, RawDiskProof, RecordDraft, SanctuaryPulse, SearchHit,
+    ListRecordsResult, RawDiskProof, ReKeySummary, RecordDraft, SanctuaryPulse, SearchHit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -209,7 +210,84 @@ impl SanctuaryVault {
     ) -> Result<(), String> {
         self.require_real_keys()?;
         self.store
-            .change_real_passphrase(current_passphrase, new_passphrase, self.kdf)
+            .change_real_passphrase(current_passphrase, new_passphrase, self.kdf)?;
+        self.delete_touchid_wrap();
+        Ok(())
+    }
+
+    /// True crypto-shredding via root-key rotation ("Re-Key & Compact"): rotates `InnerHearthRoot`
+    /// and `EstateRoot`, re-encrypts only surviving notes and attachments, runs `VACUUM`, and
+    /// removes any stale Touch ID root wrap.
+    pub fn rotate_vault_roots(&mut self, current_passphrase: &str) -> Result<ReKeySummary, String> {
+        self.require_real_keys()?;
+        let (new_keys, summary) = self
+            .store
+            .rotate_real_vault_roots(current_passphrase, self.kdf)?;
+        self.keys = Some(new_keys);
+        self.delete_touchid_wrap();
+        self.sync_ai_model_from_config();
+        Ok(summary)
+    }
+
+    /// Sidecar path storing the AEAD-wrapped 64-byte Real root bundle (`VHRNTID1`) for Touch ID.
+    /// Only the random 32-byte KEK lives in macOS Data Protection Keychain behind `.biometryCurrentSet`.
+    pub fn touchid_wrap_path(&self) -> PathBuf {
+        let mut p = self.store.db_path().as_os_str().to_os_string();
+        p.push(".touchid-wrap");
+        PathBuf::from(p)
+    }
+
+    pub fn has_touchid_wrap(&self) -> bool {
+        self.touchid_wrap_path().exists()
+    }
+
+    pub fn delete_touchid_wrap(&self) {
+        let path = self.touchid_wrap_path();
+        if path.exists() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
+    /// Verifies `passphrase` unlocks Slot 0 (`VaultMode::Real`), wraps the 64-byte root key bundle
+    /// under a freshly generated 32-byte random KEK, persists `<vault>.touchid-wrap`, and returns
+    /// ONLY the random KEK for storage in macOS Data Protection Keychain (`.biometryCurrentSet`).
+    /// The user's raw memorized passphrase is NEVER written to Keychain or disk.
+    pub fn prepare_touchid_kek_wrap(&self, passphrase: &str) -> Result<[u8; 32], String> {
+        let verified_keys = self.store.unlock(passphrase)?;
+        if verified_keys.mode != VaultMode::Real {
+            return Err("Touch ID can only be enabled for your Sanctuary passphrase.".into());
+        }
+        let vault_id = self.db_path_hash();
+        let (kek, blob) = seal_touchid_root_wrap(&verified_keys, &vault_id)?;
+        let wrap_path = self.touchid_wrap_path();
+        std::fs::write(&wrap_path, &blob)
+            .map_err(|e| format!("Failed writing Touch ID root wrap: {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&wrap_path, std::fs::Permissions::from_mode(0o600));
+        }
+        Ok(kek)
+    }
+
+    /// Unlocks the sanctuary using a 32-byte KEK released by macOS Data Protection Keychain
+    /// (`.biometryCurrentSet`) without ever reading or storing the user's memorized passphrase.
+    pub fn unlock_with_touchid_kek(&mut self, kek: &[u8; 32]) -> Result<VaultStatus, String> {
+        let wrap_path = self.touchid_wrap_path();
+        let blob = std::fs::read(&wrap_path).map_err(|_| {
+            "Touch ID wrap file missing — unlock with your passphrase and re-enable Touch ID."
+                .to_string()
+        })?;
+        let vault_id = self.db_path_hash();
+        let keys = open_touchid_root_wrap(kek, &vault_id, &blob)?;
+        // Verify unwrapped roots decrypt this vault's RealVaultConfig (rejects stale wraps after Re-Key)
+        self.store.load_real_config(&keys).map_err(|_| {
+            "Touch ID key wrap does not match this vault (it may have been re-keyed). Unlock with passphrase."
+                .to_string()
+        })?;
+        self.keys = Some(keys);
+        self.sync_ai_model_from_config();
+        self.status()
     }
 
     /// Generates a 24-word Emergency Recovery Sheet (Slot 2) for the living owner
@@ -1327,5 +1405,121 @@ mod tests {
         assert!(html.contains("Important Contacts &amp; Will"));
         assert!(html.contains("will.pdf"));
         assert!(!html.contains("NEVER_VISIBLE_IN_FAMILY_BINDER"));
+    }
+
+    #[test]
+    fn touchid_kek_wrap_unlocks_without_storing_passphrase_and_rekey_invalidates_old_keys() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("rekey.db");
+        let shards_dir = dir.path().join("old-shards");
+        let pdf_path = dir.path().join("deed.pdf");
+        fs::write(&pdf_path, b"%PDF-1.4\nHOUSE_DEED_BYTES\n%%EOF").unwrap();
+
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault
+            .create_sanctuary("real-rekey-pass-2026", Some("decoy-rekey-pass-2026"))
+            .unwrap();
+
+        let keep = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Keep This Thought".into(),
+                "Survives re-key cleanly.".into(),
+                false,
+            )
+            .unwrap();
+        let doomed = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Delete Before Rekey".into(),
+                "SECRET_TO_CRYPTO_SHRED".into(),
+                false,
+            )
+            .unwrap();
+        let fam = vault
+            .save_entry(
+                CHAMBER_FAMILY_ESTATE,
+                None,
+                "Home Deed".into(),
+                "Attached PDF.".into(),
+                false,
+            )
+            .unwrap();
+        let att = vault
+            .add_attachment(CHAMBER_FAMILY_ESTATE, &fam.id, &pdf_path)
+            .unwrap();
+
+        // Generate Recovery Sheet & Family Envelopes under OLD roots
+        let old_kit = vault.generate_recovery_kit(None).unwrap();
+        let old_shards = vault.generate_heirloom_shards(&shards_dir).unwrap();
+
+        // Enable Touch ID KEK wrap (random KEK only; raw passphrase is NOT inside the wrap file)
+        let kek = vault
+            .prepare_touchid_kek_wrap("real-rekey-pass-2026")
+            .unwrap();
+        let raw_wrap = fs::read(vault.touchid_wrap_path()).unwrap();
+        assert!(
+            !raw_wrap
+                .windows(b"real-rekey-pass-2026".len())
+                .any(|w| w == b"real-rekey-pass-2026")
+        );
+
+        // Lock and unlock strictly via the random 32B KEK (zero passphrase needed)
+        vault.lock().unwrap();
+        let unlocked_status = vault.unlock_with_touchid_kek(&kek).unwrap();
+        assert_eq!(unlocked_status.mode, Some(VaultMode::Real));
+
+        // Wrong KEK MUST fail
+        let mut wrong_kek = kek;
+        wrong_kek[0] ^= 0xFF;
+        vault.lock().unwrap();
+        assert!(vault.unlock_with_touchid_kek(&wrong_kek).is_err());
+        vault.unlock_with_touchid_kek(&kek).unwrap();
+
+        // Delete the doomed note, then run Re-Key & Compact (crypto-shredding via root rotation)
+        vault
+            .permanently_shred_entry(CHAMBER_INNER_HEARTH, &doomed.id)
+            .unwrap();
+        let summary = vault.rotate_vault_roots("real-rekey-pass-2026").unwrap();
+        assert_eq!(summary.rotated_records, 2);
+        assert_eq!(summary.rotated_attachments, 1);
+        assert!(summary.invalidated_recovery_kit);
+        assert!(!vault.has_touchid_wrap());
+
+        // Surviving entries + attachment decrypt cleanly under new roots
+        let hearth = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(hearth.records.len(), 1);
+        assert_eq!(hearth.records[0].id, keep.id);
+        let family = vault.list_chamber(CHAMBER_FAMILY_ESTATE).unwrap();
+        assert_eq!(family.records.len(), 1);
+        let att_bytes = vault
+            .read_attachment_bytes(CHAMBER_FAMILY_ESTATE, &att.id)
+            .unwrap();
+        assert_eq!(att_bytes.1, b"%PDF-1.4\nHOUSE_DEED_BYTES\n%%EOF");
+
+        // Re-unlock with passphrase works, old Touch ID wrap fails, old Recovery Sheet fails,
+        // old Family Shards recover 0 records under the rotated vault, and Travel Decoy survives!
+        vault.lock().unwrap();
+        assert!(vault.unlock_with_touchid_kek(&kek).is_err());
+        assert!(
+            vault
+                .recover_with_mnemonic(&old_kit.words.join(" "), "should-not-work-2026")
+                .is_err()
+        );
+        let old_shard_paths: Vec<PathBuf> = old_shards[..3]
+            .iter()
+            .map(|s| PathBuf::from(&s.path))
+            .collect();
+        let old_heir_report = vault.verify_heir_recovery(&old_shard_paths).unwrap();
+        assert_eq!(old_heir_report.recovered_bequeath_records.len(), 0);
+
+        let decoy_status = vault.unlock("decoy-rekey-pass-2026").unwrap();
+        assert_eq!(decoy_status.mode, Some(VaultMode::Decoy));
+
+        // Forensic check passes after Re-Key & Compact
+        let audit = SanctuaryVault::forensic_audit_path(&db_path).unwrap();
+        assert!(audit.passed_all_forensic_checks);
     }
 }

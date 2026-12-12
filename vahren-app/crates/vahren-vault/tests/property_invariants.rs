@@ -10,8 +10,9 @@
 use proptest::prelude::*;
 use vahren_vault::crypto::{
     ATTACHMENT_PADDING_BUCKET, CHAMBER_FAMILY_ESTATE, CHAMBER_INNER_HEARTH, RECORD_PADDING_BUCKET,
-    decrypt_attachment_aead, decrypt_record_aead, derive_bucket_tag, derive_chamber_subkey,
-    encrypt_attachment_aead, encrypt_record_aead, pad_payload_bucket, unpad_payload,
+    TOUCHID_WRAP_LEN, UnlockedKeys, VaultMode, decrypt_attachment_aead, decrypt_record_aead,
+    derive_bucket_tag, derive_chamber_subkey, encrypt_attachment_aead, encrypt_record_aead,
+    open_touchid_root_wrap, pad_payload_bucket, seal_touchid_root_wrap, unpad_payload,
 };
 use vahren_vault::heirloom::{decode_shard_paper_code, encode_shard_paper_code};
 use vahren_vault::recovery_kit::{
@@ -192,5 +193,45 @@ proptest! {
         let alt = if last == 'A' { 'B' } else { 'A' };
         tampered.push(alt);
         prop_assert!(decode_shard_paper_code(&tampered).is_err());
+    }
+
+    #[test]
+    fn prop_touchid_kek_root_wrap_roundtrip_aad_and_tamper_rejection(
+        primary in any::<[u8; 32]>(),
+        secondary in any::<[u8; 32]>(),
+        vault_id in "[a-f0-9]{16,32}",
+        flip_idx in 0usize..TOUCHID_WRAP_LEN,
+        flip_mask in 1u8..=255u8,
+    ) {
+        let keys = UnlockedKeys {
+            primary_root: primary,
+            secondary_root: secondary,
+            mode: VaultMode::Real,
+        };
+        let (kek, blob) = seal_touchid_root_wrap(&keys, &vault_id).expect("seal touchid wrap");
+        prop_assert_eq!(blob.len(), TOUCHID_WRAP_LEN);
+
+        // Exact unwrap restores identical Real roots
+        let opened = open_touchid_root_wrap(&kek, &vault_id, &blob).expect("open touchid wrap");
+        prop_assert_eq!(opened.primary_root, primary);
+        prop_assert_eq!(opened.secondary_root, secondary);
+        prop_assert_eq!(opened.mode, VaultMode::Real);
+
+        // Wrong vault_id AAD MUST fail
+        let wrong_vault = format!("{vault_id}x");
+        prop_assert!(open_touchid_root_wrap(&kek, &wrong_vault, &blob).is_err());
+
+        // Flipping ANY single byte in header, nonce, or ciphertext MUST fail
+        let mut tampered = blob;
+        tampered[flip_idx] ^= flip_mask;
+        prop_assert!(open_touchid_root_wrap(&kek, &vault_id, &tampered).is_err());
+
+        // Decoy keys MUST be rejected from Touch ID wrapping
+        let decoy = UnlockedKeys {
+            primary_root: primary,
+            secondary_root: secondary,
+            mode: VaultMode::Decoy,
+        };
+        prop_assert!(seal_touchid_root_wrap(&decoy, &vault_id).is_err());
     }
 }

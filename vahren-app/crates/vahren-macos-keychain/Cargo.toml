@@ -1,0 +1,8 @@
+[package]
+name = "vahren-macos-keychain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "In-process macOS Data Protection Keychain (.biometryCurrentSet) KEK bridge for Vahren desktop."
+
+[dependencies]

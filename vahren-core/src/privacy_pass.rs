@@ -1,32 +1,33 @@
-//! Post-Quantum Unlinkable Paid Conversion — IETF RFC 9576 Split Attester/Issuer
-//! + `FIPS 203 ML-KEM-1024` Blinded Relay + `FIPS 205 SLH-DSA` Epoch Merkle Root
-//! + 256-bit `BLAKE3` Keyed-Verification Anonymous Credential (PQ-KVAC).
+//! Post-Quantum RFC 9576 Split-Attester Blinded Token (PoC)
+//! (`FIPS 203 ML-KEM-1024` blinded relay + `FIPS 205 SLH-DSA` Epoch Merkle Root + `BLAKE3` epoch MAC).
 //!
-//! ## Zero RSA · Zero ECC · Post-Quantum Unforgeability & Unlinkability
-//! Single-party pure symmetric blind MACs are impossible in the plain model, and
-//! single-issuer post-quantum blind signatures (e.g., zkDilithium / CAPSS / VOLEitH)
-//! currently yield 80–175 KB research-grade proofs. Vahren leverages its Layer 1
-//! dual-jurisdiction corporate firewall (`Vahren Operations PBC` vs. `Vahren Stiftung`
-//! + independent OHTTP relay) under the IETF **RFC 9576 Split Attester–Issuer** model:
+//! ## Security Properties & Explicit Limitations (PoC)
+//! This module implements a **split-attester blinded token** prototype inspired by the IETF
+//! **RFC 9576** Attester–Issuer separation model (using no legacy RSA dependencies):
 //!
-//! 1. **Client Blinding:** Client generates random `(token_secret, salt)`, computes a
-//!    hiding commitment `C = SHA3-256("VAHREN-PQKVAC-COMMIT" || token_secret || salt)`,
-//!    and encrypts `C` directly to the Swiss `EpochTokenMint` using **`FIPS 203 ML-KEM-1024`
-//!    + `XChaCha20-Poly1305`**.
-//! 2. **US Payment Attester (`Vahren Operations PBC`):** Confirms fiat payment (Apple Pay /
-//!    Stripe / Voucher) and signs ONLY the opaque `ML-KEM-1024` envelope with `SLH-DSA`.
-//!    PBC never sees `C`, `token_secret`, or the redemption nullifier — even with a quantum computer.
-//! 3. **Swiss Epoch Mint (`Vahren Stiftung`, over OHTTP):** Verifies PBC's payment attestation
-//!    (learning ZERO payer name/card/IP), decrypts `C`, collects all commitments in the epoch,
-//!    **sorts them lexicographically** to destroy arrival-time correlation across the epoch
-//!    anonymity set, signs the single **Epoch Merkle Root** with **`FIPS 205 SLH-DSA-SHAKE-256f`**,
-//!    and issues a **256-bit `BLAKE3` KVAC tag** + Merkle inclusion proof.
-//! 4. **Origin Redemption (Sync Relay / Confidential GPU):** Verifies the `SLH-DSA` epoch root,
-//!    Merkle inclusion of `C`, `BLAKE3` KVAC tag, and enforces a **`SHA3-256` spent nullifier set**
-//!    blocking replay while learning zero payer identity.
+//! 1. **Client Blinding (Relative to Payment Attester):** Client generates random `(token_secret, salt)`,
+//!    computes a hiding commitment `C = SHA3-256("VAHREN-SPLIT-TOKEN-COMMIT-v1\0" || token_secret || salt)`,
+//!    and seals `C` to the Epoch Mint using **`FIPS 203 ML-KEM-1024` + `XChaCha20-Poly1305`**.
+//! 2. **Payment Attester:** Confirms fiat payment and signs ONLY the opaque `ML-KEM-1024` envelope
+//!    with `FIPS 205 SLH-DSA`. The Attester never sees `C`, `token_secret`, or the redemption nullifier.
+//! 3. **Epoch Mint (over OHTTP):** Verifies the Attester's signature, decrypts `C`, collects all
+//!    commitments in the epoch, **sorts them lexicographically** to break arrival-time ordering across
+//!    the batch, signs the **Epoch Merkle Root** with **`FIPS 205 SLH-DSA-SHAKE-256f`**, and computes
+//!    a 256-bit `BLAKE3` epoch MAC + Merkle inclusion proof.
+//! 4. **Origin Redemption:** Verifies the `SLH-DSA` epoch root, Merkle inclusion of `C`, `BLAKE3`
+//!    epoch MAC, and enforces a **`SHA3-256` spent nullifier set**.
 //!
-//! Includes a pluggable [`PqAnonymousCredentialScheme`] trait so single-issuer PQ blind
-//! signatures (CAPSS / VOLEitH) can drop in once NIST/IETF standardize compact proofs.
+//! ### Explicit Limitations (Why This Is NOT a True KVAC)
+//! - **Not issuer-blind:** The Epoch Mint decrypts `C` (blindness holds against the *Payment Attester*,
+//!   not against a Mint that colludes with the Attester or Origin).
+//! - **Origin-linkable across colluding origins:** Because `epoch_mac` and `C` are deterministic per
+//!   token, two colluding origins observing the same credential can link them.
+//! - **Single-verifier nullifier scope:** Each `SwissOriginVerifier` holds a local nullifier set;
+//!   preventing cross-origin double-spend in production requires a shared nullifier log or
+//!   origin-scoped tokens.
+//!
+//! A pluggable [`PqAnonymousCredentialScheme`] trait is provided so a true issuer-blind post-quantum
+//! credential or algebraic KVAC scheme can drop in once audited and standardized.
 
 use std::collections::HashSet;
 
@@ -55,8 +56,8 @@ pub enum BillingError {
     TokenAlreadySpent,
 }
 
-/// Forward-compatible trait for swapping in single-issuer PQ blind signatures (e.g., CAPSS / VOLEitH)
-/// alongside Vahren's production RFC 9576 Split Attester/Issuer PQ-KVAC backend.
+/// Forward-compatible trait for swapping in a true issuer-blind PQ credential / KVAC scheme
+/// alongside this RFC 9576 Split-Attester Blinded Token PoC.
 pub trait PqAnonymousCredentialScheme {
     fn scheme_id(&self) -> &'static str;
     fn is_post_quantum(&self) -> bool;
@@ -179,36 +180,36 @@ impl ClientTokenSecret {
     }
 }
 
-/// Unlinked post-quantum anonymous entitlement credential redeemed over OHTTP at Swiss Origins.
+/// Split-attester blinded entitlement token redeemed over OHTTP at an Origin verifier.
 #[derive(Clone)]
 pub struct PqAnonymousCredential {
     pub epoch_id: u64,
     pub token_secret: [u8; 32],
     pub blinding_salt: [u8; 32],
     pub merkle_proof: MerkleInclusionProof,
-    /// 256-bit `BLAKE3` Keyed-Verification Anonymous Credential tag over `(epoch_id || commitment)`.
-    pub kvac_mac: [u8; 32],
+    /// 256-bit `BLAKE3` keyed epoch MAC over `(epoch_id || commitment)` (deterministic per token).
+    pub epoch_mac: [u8; 32],
 }
 
-/// Blind proof emitted strictly by `SwissEpochMint` over an admitted `commitment` ONLY.
-/// Crucially, the Swiss Mint NEVER receives `token_secret` or `blinding_salt`.
+/// Epoch inclusion proof emitted by `SwissEpochMint` over an admitted `commitment`.
+/// The Mint never receives `token_secret` or `blinding_salt` (though it does observe `commitment`).
 #[derive(Clone)]
 pub struct BlindEpochProof {
     pub epoch_id: u64,
     pub merkle_proof: MerkleInclusionProof,
-    pub kvac_mac: [u8; 32],
+    pub epoch_mac: [u8; 32],
 }
 
 impl ClientTokenSecret {
-    /// Finalizes the client-side PQ-KVAC credential locally by combining the client's own
-    /// secret `(token_secret, blinding_salt)` with the blind proof returned by `SwissEpochMint`.
+    /// Finalizes the client-side blinded token locally by combining the client's own
+    /// `(token_secret, blinding_salt)` with the epoch proof returned by `SwissEpochMint`.
     pub fn finalize_credential(&self, proof: BlindEpochProof) -> PqAnonymousCredential {
         PqAnonymousCredential {
             epoch_id: proof.epoch_id,
             token_secret: self.token_secret,
             blinding_salt: self.blinding_salt,
             merkle_proof: proof.merkle_proof,
-            kvac_mac: proof.kvac_mac,
+            epoch_mac: proof.epoch_mac,
         }
     }
 }
@@ -227,7 +228,7 @@ pub struct SwissEpochMint {
     mlkem_dk: ml_kem_1024::DecapsKey,
     mint_authority: RootAuthority,
     pbc_pk_bytes: Vec<u8>,
-    kvac_epoch_key: [u8; 32],
+    mint_mac_key: [u8; 32],
     admitted_commitments: Vec<[u8; 32]>,
     seen_attestation_digests: HashSet<[u8; 32]>,
 }
@@ -237,8 +238,8 @@ impl SwissEpochMint {
         let (mlkem_ek, mlkem_dk) =
             ml_kem_1024::KG::try_keygen().map_err(|_| BillingError::KeyGenFailed)?;
         let mint_authority = RootAuthority::generate().map_err(|_| BillingError::KeyGenFailed)?;
-        let mut kvac_epoch_key = [0u8; 32];
-        OsRng.fill_bytes(&mut kvac_epoch_key);
+        let mut mint_mac_key = [0u8; 32];
+        OsRng.fill_bytes(&mut mint_mac_key);
 
         Ok(Self {
             epoch_id,
@@ -246,7 +247,7 @@ impl SwissEpochMint {
             mlkem_dk,
             mint_authority,
             pbc_pk_bytes,
-            kvac_epoch_key,
+            mint_mac_key,
             admitted_commitments: Vec::new(),
             seen_attestation_digests: HashSet::new(),
         })
@@ -256,9 +257,9 @@ impl SwissEpochMint {
         self.mint_authority.public_key_bytes()
     }
 
-    /// Exports the shared symmetric KVAC verifier key exclusively to Swiss Origin verifiers (`Vahren Stiftung`).
-    pub fn kvac_verifier_key(&self) -> [u8; 32] {
-        self.kvac_epoch_key
+    /// Exports the shared symmetric epoch MAC verifier key to Origin verifiers.
+    pub fn epoch_mac_verifier_key(&self) -> [u8; 32] {
+        self.mint_mac_key
     }
 
     /// Admits a blinded payment attestation received over an independent OHTTP relay.
@@ -337,9 +338,9 @@ impl SwissEpochMint {
         }
     }
 
-    /// Issues a blind post-quantum KVAC proof for an admitted `commitment` ONLY.
+    /// Issues an epoch inclusion proof and keyed MAC for an admitted `commitment`.
     /// The client combines this proof with its own `token_secret` and `blinding_salt` locally
-    /// via [`ClientTokenSecret::finalize_credential`] so secrets never cross the server boundary.
+    /// via [`ClientTokenSecret::finalize_credential`].
     pub fn issue_blind_proof(
         &self,
         batch: &SealedEpochBatch,
@@ -355,42 +356,42 @@ impl SwissEpochMint {
             .issue_proof(idx, &self.mint_authority)
             .map_err(|_| BillingError::AttestationFailed)?;
 
-        let kvac_mac = compute_kvac_mac(&self.kvac_epoch_key, self.epoch_id, commitment);
+        let epoch_mac = compute_epoch_mac(&self.mint_mac_key, self.epoch_id, commitment);
 
         Ok(BlindEpochProof {
             epoch_id: self.epoch_id,
             merkle_proof,
-            kvac_mac,
+            epoch_mac,
         })
     }
 }
 
 impl Drop for SwissEpochMint {
     fn drop(&mut self) {
-        self.kvac_epoch_key.zeroize();
+        self.mint_mac_key.zeroize();
     }
 }
 
-/// Swiss Origin Service (`Vahren Stiftung` Sync Relay / Confidential GPU) — verifies PQ-KVAC
-/// + `SLH-DSA` Epoch Merkle Root + `SHA3-256` spent nullifier with zero knowledge of payer.
+/// Origin verifier — checks the `BLAKE3` epoch MAC, `SLH-DSA` Epoch Merkle Root, and a local
+/// `SHA3-256` spent nullifier set. (See module docs for cross-origin correlation/double-spend limits.)
 pub struct SwissOriginVerifier {
     expected_epoch_id: u64,
     mint_pk_bytes: Vec<u8>,
-    kvac_epoch_key: [u8; 32],
+    mint_mac_key: [u8; 32],
     spent_nullifiers: HashSet<[u8; 32]>,
 }
 
 impl SwissOriginVerifier {
-    pub fn new(epoch_id: u64, mint_pk_bytes: Vec<u8>, kvac_epoch_key: [u8; 32]) -> Self {
+    pub fn new(epoch_id: u64, mint_pk_bytes: Vec<u8>, mint_mac_key: [u8; 32]) -> Self {
         Self {
             expected_epoch_id: epoch_id,
             mint_pk_bytes,
-            kvac_epoch_key,
+            mint_mac_key,
             spent_nullifiers: HashSet::new(),
         }
     }
 
-    /// Verifies post-quantum KVAC authenticity, epoch Merkle membership, and single-spend nullifier.
+    /// Verifies epoch MAC authenticity, epoch Merkle membership, and local single-spend nullifier.
     pub fn redeem(&mut self, cred: &PqAnonymousCredential) -> Result<[u8; 32], BillingError> {
         if cred.epoch_id != self.expected_epoch_id {
             return Err(BillingError::InvalidCredential);
@@ -402,10 +403,10 @@ impl SwissOriginVerifier {
             return Err(BillingError::InvalidCredential);
         }
 
-        // 2. Verify 256-bit BLAKE3 KVAC tag in constant time
+        // 2. Verify 256-bit BLAKE3 epoch MAC in constant time
         let expected_mac =
-            compute_kvac_mac(&self.kvac_epoch_key, cred.epoch_id, &recomputed_commitment);
-        if expected_mac.ct_eq(&cred.kvac_mac).unwrap_u8() != 1 {
+            compute_epoch_mac(&self.mint_mac_key, cred.epoch_id, &recomputed_commitment);
+        if expected_mac.ct_eq(&cred.epoch_mac).unwrap_u8() != 1 {
             return Err(BillingError::InvalidCredential);
         }
 
@@ -414,7 +415,7 @@ impl SwissOriginVerifier {
             return Err(BillingError::InvalidCredential);
         }
 
-        // 4. Enforce single-use SHA3-256 nullifier
+        // 4. Enforce single-use SHA3-256 nullifier (local to this verifier instance)
         let nullifier = compute_nullifier(&cred.token_secret);
         if !self.spent_nullifiers.insert(nullifier) {
             return Err(BillingError::TokenAlreadySpent);
@@ -430,7 +431,7 @@ impl SwissOriginVerifier {
 
 impl PqAnonymousCredentialScheme for SwissOriginVerifier {
     fn scheme_id(&self) -> &'static str {
-        "RFC9576-SPLIT-MLKEM1024-SLHDSA-MERKLE-BLAKE3-KVAC-v1"
+        "RFC9576-SPLIT-ATTESTER-MLKEM1024-SLHDSA-MERKLE-MAC-POC-v1"
     }
 
     fn is_post_quantum(&self) -> bool {
@@ -440,13 +441,13 @@ impl PqAnonymousCredentialScheme for SwissOriginVerifier {
 
 impl Drop for SwissOriginVerifier {
     fn drop(&mut self) {
-        self.kvac_epoch_key.zeroize();
+        self.mint_mac_key.zeroize();
     }
 }
 
 fn compute_commitment(token_secret: &[u8; 32], salt: &[u8; 32]) -> [u8; 32] {
     let mut h = Sha3_256::new();
-    h.update(b"VAHREN-PQKVAC-COMMIT-v1\x00");
+    h.update(b"VAHREN-SPLIT-TOKEN-COMMIT-v1\x00");
     h.update(token_secret);
     h.update(salt);
     h.finalize().into()
@@ -454,14 +455,14 @@ fn compute_commitment(token_secret: &[u8; 32], salt: &[u8; 32]) -> [u8; 32] {
 
 fn compute_nullifier(token_secret: &[u8; 32]) -> [u8; 32] {
     let mut h = Sha3_256::new();
-    h.update(b"VAHREN-PQKVAC-NULLIFIER-v1\x00");
+    h.update(b"VAHREN-SPLIT-TOKEN-NULLIFIER-v1\x00");
     h.update(token_secret);
     h.finalize().into()
 }
 
-fn compute_kvac_mac(kvac_key: &[u8; 32], epoch_id: u64, commitment: &[u8; 32]) -> [u8; 32] {
-    let mut h = blake3::Hasher::new_keyed(kvac_key);
-    h.update(b"VAHREN-PQKVAC-TAG-v1\x00");
+fn compute_epoch_mac(mac_key: &[u8; 32], epoch_id: u64, commitment: &[u8; 32]) -> [u8; 32] {
+    let mut h = blake3::Hasher::new_keyed(mac_key);
+    h.update(b"VAHREN-SPLIT-TOKEN-MAC-v1\x00");
     h.update(&epoch_id.to_be_bytes());
     h.update(commitment);
     *h.finalize().as_bytes()

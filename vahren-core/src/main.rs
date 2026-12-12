@@ -125,7 +125,7 @@ fn main() {
         t3.elapsed().as_secs_f64() * 1000.0
     );
 
-    // 5. Post-Quantum RFC 9576 Split KVAC Unlinkable Billing (Zero RSA / Zero ECC)
+    // 5. Post-Quantum RFC 9576 Split-Attester Blinded Token PoC
     let t4 = Instant::now();
     let epoch_id = 42;
     let mut attester = PaymentAttester::generate().unwrap();
@@ -133,7 +133,7 @@ fn main() {
     let mut origin = SwissOriginVerifier::new(
         epoch_id,
         mint.mint_public_key_bytes(),
-        mint.kvac_verifier_key(),
+        mint.epoch_mac_verifier_key(),
     );
     let (client_secret, envelope) = ClientTokenSecret::prepare(epoch_id, &mint.mlkem_ek).unwrap();
     let attestation = attester.attest_payment(envelope).unwrap();
@@ -145,7 +145,7 @@ fn main() {
     let cred = client_secret.finalize_credential(blind_proof);
     let nullifier = origin.redeem(&cred).unwrap();
     println!(
-        "[5] PQ RFC 9576 Split KVAC (ML-KEM-1024+SLH-DSA+BLAKE3)    : {:>7.2} ms  (zero RSA, nullifier={}...)",
+        "[5] RFC 9576 Split-Attester Token PoC (ML-KEM+SLH-DSA+MAC) : {:>7.2} ms  (nullifier={}...)",
         t4.elapsed().as_secs_f64() * 1000.0,
         &hex::encode(nullifier)[..16]
     );

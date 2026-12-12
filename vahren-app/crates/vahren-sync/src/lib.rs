@@ -1,11 +1,11 @@
-//! `vahren-sync` — Zero-Knowledge Encrypted Delta Sync & Swiss HSM Shard 5 Liveness Gate (`v0.2a`).
+//! `vahren-sync` — End-to-End Encrypted Blind-Relay Delta Sync & Swiss HSM Shard 5 Liveness Gate (`v0.2a`).
 //!
-//! Transport-agnostic, zero-network, zero-RSA protocol crate proving:
+//! Transport-agnostic, zero-network protocol crate (no legacy RSA dependencies) proving:
 //! - [`envelope`]: Uniform 4 KiB-padded `XChaCha20-Poly1305` hash-chained sync frames with strict
 //!   `InnerHearth` (`INCINERATE`) vs `FamilyEstate` (`BEQUEATH`) stream isolation, zero-tell Decoy
-//!   sync rejection, and zero-data-loss fork-preserving journal merge.
+//!   sync rejection, and order-independent causal-frontier journal merge.
 //! - [`hsm_gate`]: `FIPS 205 SLH-DSA-SHAKE-256f` authenticated owner heartbeat & abort protocol
-//!   protecting the Swiss *Stiftung* 30-day Shard 5 liveness gate against forged or replayed actions.
+//!   protecting the planned Swiss HSM 30-day Shard 5 liveness gate against forged or replayed actions.
 
 #![forbid(unsafe_code)]
 

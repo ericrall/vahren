@@ -7,14 +7,16 @@
 
 ---
 
+> **Validation Update (Pre-Launch Grounding):** Track A (Warm Paper UI, 3-step onboarding, Paper Envelope Codes, Family Binder) and Track B (Apple Developer ID–notarized `.dmg`, in-process `.biometryCurrentSet` Touch ID KEK wrap, 1-click local AI/voice manager, SwiftUI iOS SDK) are now built. Before optimizing theoretical retention funnels or pricing models, the **sole immediate validation gate** is running the uncoached 3-of-5 printed Family Binder rehearsal with 5 real families ([FIVE-FAMILY-REHEARSAL-PROTOCOL.md](./FIVE-FAMILY-REHEARSAL-PROTOCOL.md)).
+
 ## Executive Verdict
 
 Vahren's underlying Rust engineering (`vahren-vault`, `vahren-core`, `vahren-cli`, `vahren-sync`) is unusually solid, and its core human promise is a compelling consumer category wedge:
 
 > **"Vault-grade security. Paper-notebook simplicity."**
-> *"Protection once reserved for diplomats, attorneys, and security researchers — quantum-ready, 100% offline, mathematically unreadable even by us, and structured so it can never be sold — wrapped in a calm journal that opens in one second with Touch ID and passes your Family Folder cleanly to loved ones."*
+> *"Your private diary dies with you; your family folder doesn't — 100% offline on your Mac, open-source with zero lock-in, opening in 1 second with Touch ID and handing wills, deeds, and letters cleanly to loved ones via 3-of-5 printed Family Envelopes."*
 
-**Positioning Mandate (Do NOT Dilute the Moat):** Making Vahren effortless for non-technical humans does **not** mean sounding like "just another cute offline diary." Everyday humans *want* extraordinary security — they just refuse to pay a complexity tax to get it. Lead proudly with Vahren's four unmatched superpowers (Future-Proof Vault Math with Zero Setup, Unsellable Non-Profit Stewardship, Private Diary Dies While Family Folder Lives On, and 1-Click Offline On-Device AI + Voice) explained in plain, visceral English.
+**Positioning Mandate (Honest & Clear):** Making Vahren effortless for non-technical humans means pairing genuine local-first cryptography and legal clarity (*U.S. v. Heppner*) with everyday usability — without overstating pre-incorporation governance blueprints or pre-audit alpha software as finished guarantees.
 
 However, today's `site/index.html` and `Vahren.app` were built for Hacker News cryptographers, not everyday humans. Even `Calm Mode` leaks raw cryptography, border-detention vocabulary, Terminal commands, and SQLite internals. Worse, the audit uncovered **two real functional macOS UX bugs** (`codesign --sign -` Gatekeeper rejection + a macOS multi-folder picker bug that blocks the Family Handoff Fire Drill, plus a missing `NSMicrophoneUsageDescription` key breaking voice memos). Today, **~99.5% of non-technical humans who visit `vahren.rall.digital` will quit before saving their second journal entry.**
 

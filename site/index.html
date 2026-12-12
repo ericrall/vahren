@@ -470,29 +470,32 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Ultra-Private Journal &amp; Family Folder · Quantum-Ready · Opens in 1 Second</span>
-        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Zero-RSA Rust (NIST FIPS 203 / 205) · C-FFI + SwiftUI iOS SDK</span>
+        <span class="calm-only">Local-First Private Journal &amp; Family Folder · Apple-Notarized Mac Preview</span>
+        <span class="proof-only">v0.2.0-alpha · Pre-Audit · Post-Quantum Rust (FIPS 203 / 205) · Signed macOS .dmg + iOS SDK</span>
       </div>
       <h1>
         <span class="calm-only">Vault-grade security.<br/>Paper-notebook simplicity.</span>
-        <span class="proof-block">A digital sanctuary you never have to trust blindly.</span>
+        <span class="proof-block">A local-first journal you don't have to trust blindly.</span>
       </h1>
       <p class="calm-only">
-        Protection once reserved for diplomats, attorneys, and security researchers — <strong>quantum-ready, 100% offline, mathematically unreadable even by us, and designed so it can never be sold</strong> — wrapped in a calm journal that opens in one second with Touch ID and passes your <strong>Family Folder</strong> cleanly to loved ones.
+        <strong>Your private diary dies with you; your family folder doesn't.</strong> 100% offline on your Mac with zero cloud copy, zero accounts, and 1-second Touch ID — plus printable <strong>3-of-5 Family Envelopes</strong> that unlock wills, deeds, and letters for loved ones without exposing your personal journal.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy and RSA/P-256 roots fall short. <strong>Vahren</strong> pairs an open steward-ownership blueprint with zero-plaintext local SQLite, two-location PBEE splitting, zero-RSA post-quantum Rust cryptography (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>), and a native macOS desktop app.
+        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite vault, optional 2-of-2 USB splitting, 3-of-5 <code>GF(256)</code> estate handoff, and post-quantum reference cryptography (<code>FIPS 203 ML-KEM-1024</code>, <code>FIPS 205 SLH-DSA</code>, no legacy RSA dependencies) in a signed, Apple-notarized macOS app.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="#download">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (Free)
+          Download Vahren for Mac (.dmg)
         </a>
         <a class="btn" href="./prototype/vahren-prototype.html">
           <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           Try Interactive Preview in Browser
         </a>
       </div>
+      <p style="margin:10px auto 0;max-width:640px;font-size:12.5px;color:var(--text-muted);text-align:center;">
+        <strong>Pre-Audit Alpha (v0.2.0-alpha):</strong> Signed &amp; notarized by Apple, but <strong>not yet externally security audited</strong>. Do not store life-critical secrets until Audit #1 is complete.
+      </p>
       <div class="trust-strip">
         <span>Apple-notarized Mac .dmg</span>
         <span>·</span>
@@ -510,32 +513,32 @@
       </div>
       <div class="status-note proof-block">
         <strong>Honest Technical Status (v0.2.0-alpha · Pre-Audit · Pre-Incorporation):</strong>
-        <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, and <code>Vahren.app</code> compile and pass automated integration + <code>proptest</code> suites today (0 RSA crates, 0 <code>unsafe</code>), but have <strong>not yet completed Audit #1</strong> (<a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet €50k Proposal</a>). Swiss <em>Stiftung</em>, Wyoming PPT, Swiss HSM, and cloud sync relays are architectural targets not yet deployed.
+        <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, and <code>Vahren.app</code> compile and pass automated integration + <code>proptest</code> suites today (no legacy RSA dependencies), but have <strong>not yet completed Audit #1</strong> (<a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet €50k Proposal</a>). Swiss <em>Stiftung</em>, Wyoming PPT, Swiss HSM, and cloud sync relays are planned architectural targets, not incorporated or deployed today.
       </div>
     </div>
 
     <section id="why-vahren">
       <div class="container">
-        <div class="sec-eyebrow">What Makes Vahren Unlike Anything Else</div>
-        <h2 class="sec-title">Extreme protection — without extreme effort.</h2>
+        <div class="sec-eyebrow">What Makes Vahren Different</div>
+        <h2 class="sec-title">Serious privacy — without the setup tax.</h2>
         <p class="sec-sub">
-          Until now, you had to choose between effortless cloud apps that read your data, or fragile geek setups nobody in your family could ever open. Vahren ends that tradeoff.
+          Until now, you had to choose between effortless cloud apps that hold your data, or DIY setups nobody in your family could ever open. Vahren focuses on one job and does it cleanly.
         </p>
 
         <div class="grid-2">
           <article class="card" style="border-color:rgba(217,171,84,0.34);">
-            <span class="tag gold">Unmatched Security</span>
-            <h3>Future-Proof Vault Math — Zero Setup</h3>
+            <span class="tag gold">Local-First Encryption</span>
+            <h3>Encrypted on Your Mac — Zero Cloud Copy</h3>
             <p>
-              Built from scratch without legacy RSA encryption, with zero cloud accounts, zero trackers, and optional physical USB splitting. Even a future quantum computer, a company breach, or a subpoena against Vahren yields mathematically zero readable words — yet it opens in 1 second with Touch ID.
+              No cloud account, no servers holding your journal, no trackers, and optional 2-of-2 USB folder splitting. Opens in 1 second via macOS Data Protection Keychain Touch ID (<code>.biometryCurrentSet</code> wrapping a random key — your raw password is never stored).
             </p>
           </article>
 
           <article class="card">
-            <span class="tag blue">Unsellable By Structure</span>
-            <h3>Never Bought Out. Never Trained On.</h3>
+            <span class="tag blue">Open Source &amp; Zero Lock-In</span>
+            <h3>Your Files, Open Code, 1-Click Exit</h3>
             <p>
-              Most apps promise privacy until they're acquired or chase AI training data. Vahren is architected for permanent non-profit steward ownership so no billionaire, acquirer, or advertiser can ever buy your private life or change the rules later.
+              Everything is Apache-2.0 open source and exports cleanly to plain Markdown/JSON in one click — plus a standalone zero-GUI CLI (<code>vahren-cli</code>) so heirs can recover documents even if the desktop app disappears. Non-profit steward-ownership is a <em>planned governance blueprint (pre-incorporation)</em> for future cloud relays.
             </p>
           </article>
 
@@ -543,7 +546,7 @@
             <span class="tag emerald">One-of-a-Kind Mortality Design</span>
             <h3>Your Private Diary Dies With You. Your Family Folder Lives On.</h3>
             <p>
-              No other consumer app separates the two. Print 5 sealed <strong>Family Envelopes</strong> with paper codes: no single person can open anything alone, and any 3 unlock a clean printable Family Binder of wills, deeds, and letters — while your personal diary stays sealed forever.
+              Most legacy tools are all-or-nothing. Print 5 sealed <strong>Family Envelopes</strong> with human-typable paper codes: any 1 or 2 reveal nothing, and any 3 unlock a printable Family Binder of wills, deeds, and letters — while your personal journal stays cryptographically separated forever.
             </p>
           </article>
 
@@ -551,7 +554,7 @@
             <span class="tag gold">Effortless Every Day</span>
             <h3>1-Click Private AI &amp; Voice Notes Strictly On-Device</h3>
             <p>
-              Write in Warm Paper or Dark Mode, record offline voice notes with automatic local transcription, and reflect with built-in Guided Prompts or 1-click on-device AI — without ever sending a single word to the cloud.
+              Write in Warm Paper or Dark Mode, record offline voice notes with optional local <code>whisper-cli</code> transcription, and reflect with built-in Guided Prompts or 1-click local AI (<code>127.0.0.1</code> only) — without sending a single word to the cloud.
             </p>
           </article>
         </div>
@@ -563,7 +566,7 @@
                 <th>What You Actually Want</th>
                 <th>Big Tech / Cloud AI Apps</th>
                 <th>DIY Self-Hosting</th>
-                <th>Vahren</th>
+                <th>Vahren (Today)</th>
               </tr>
             </thead>
             <tbody>
@@ -574,22 +577,22 @@
                 <td data-label="Vahren" class="num">Yes (Touch ID + Paper UI)</td>
               </tr>
               <tr>
-                <td data-label="What You Want"><strong>Unreadable Even By Us / Quantum-Ready</strong></td>
+                <td data-label="What You Want"><strong>Local Non-Possession (Zero Cloud Copy)</strong></td>
                 <td data-label="Cloud Apps">No (subpoenaed / scanned)</td>
-                <td data-label="DIY">Rarely</td>
-                <td data-label="Vahren" class="num">Yes (Zero-RSA + Offline)</td>
+                <td data-label="DIY">Yes</td>
+                <td data-label="Vahren" class="num">Yes (100% Offline SQLite)</td>
               </tr>
               <tr>
                 <td data-label="What You Want"><strong>Private Diary Dies, Family Docs Pass On</strong></td>
                 <td data-label="Cloud Apps">No (all-or-nothing)</td>
                 <td data-label="DIY">No (family locked out)</td>
-                <td data-label="Vahren" class="num">Yes (Printable Envelopes)</td>
+                <td data-label="Vahren" class="num">Yes (3-of-5 Paper Envelopes)</td>
               </tr>
               <tr>
-                <td data-label="What You Want"><strong>Can Never Be Sold Or Turned Into Ads</strong></td>
+                <td data-label="What You Want"><strong>No Vendor Lock-In / Open Source</strong></td>
                 <td data-label="Cloud Apps">No</td>
                 <td data-label="DIY">Yes</td>
-                <td data-label="Vahren" class="num">Yes (Steward Blueprint)</td>
+                <td data-label="Vahren" class="num">Yes (Apache-2.0 + CLI)</td>
               </tr>
             </tbody>
           </table>
@@ -599,7 +602,7 @@
 
     <section id="how">
       <div class="container">
-        <div class="sec-eyebrow">Simple On The Surface · Unbreakable Underneath</div>
+        <div class="sec-eyebrow">Calm On The Surface · Verifiable Underneath</div>
         <h2 class="sec-title">Two quiet spaces. One clear promise.</h2>
         <p class="sec-sub">
           Everything you need for private reflection and family preparedness — without accounts, subscriptions, or technical jargon.
@@ -630,7 +633,7 @@
             <p>
               Unlock in 1 second with Touch ID, print a 1-page <strong>Backup Key</strong> so you never get locked out, export a readable copy in one click anytime, and rest easy knowing Vahren is designed never to be sold or mined for ads.
             </p>
-            <div class="proof-block proof-detail">Uniform 3-slot Argon2id/XChaCha20 headers (Real, Travel Decoy, 24-word Recovery), <code>⌘⇧L</code> Touch ID Keychain purge, <code>VACUUM INTO</code> snapshots, and planned Swiss <em>Stiftung</em> + Wyoming PPT steward lock.</div>
+            <div class="proof-block proof-detail">Uniform 3-slot Argon2id/XChaCha20 headers (Real, Travel Decoy, 24-word Recovery), Data Protection Keychain <code>.biometryCurrentSet</code> random-KEK wrap (<code>SecItemDelete</code> on <code>⌘⇧L</code>), Re-Key &amp; Compact crypto-shredding, and <code>VACUUM INTO</code> backups.</div>
           </article>
         </div>
       </div>
@@ -669,7 +672,7 @@
               <li><strong>Automatic 30-Day Family Check-In:</strong> If loved ones ever request your Family Folder, Vahren checks in with you for 30 days first before helping unlock <em>only</em> your Family Folder</li>
               <li>Standard Card / Apple Pay checkout (plus optional anonymous voucher payment)</li>
             </ul>
-            <div class="proof-block proof-detail">Protocol already prototyped offline in <code>vahren-sync</code>: 4 KiB hash-chained frames, fork-preserving merge, Decoy sync ban, and <code>FIPS 205 SLH-DSA</code> authenticated Swiss HSM gate.</div>
+            <div class="proof-block proof-detail">Protocol prototyped offline in <code>vahren-sync</code>: 4 KiB hash-chained E2EE blind-relay frames, causal-frontier merge, Decoy sync ban, and <code>FIPS 205 SLH-DSA</code> authenticated HSM gate (no cloud servers deployed yet).</div>
           </div>
         </div>
       </div>
@@ -697,13 +700,16 @@
               <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">Checksums &amp; Release Notes</a>
               <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser</a>
             </div>
+            <p style="margin:12px 0 0;font-size:12px;color:var(--text-muted);">
+              <strong>Pre-Audit Alpha Caution:</strong> Independent security Audit #1 has not been completed yet. Keep backups and do not rely on alpha builds for life-critical secrets.
+            </p>
           </div>
 
           <div class="card">
             <span class="tag blue">Auditors, Linux &amp; Open Verification</span>
             <h3>Verify Source &amp; Standalone CLI</h3>
             <p style="margin-bottom:14px;">
-              Inspect every line of zero-RSA Rust code, download deterministic Linux (<code>x86_64</code> / <code>aarch64</code>) or macOS <code>vahren-cli</code> binaries with SHA-256 checksums, or review our Audit #1 brief.
+              Inspect every line of Rust code, download deterministic Linux (<code>x86_64</code> / <code>aarch64</code>) or signed macOS <code>vahren-cli</code> binaries with SHA-256 checksums, or review our Audit #1 brief.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit #1 Scope</a>
@@ -743,57 +749,57 @@
         </div>
 
         <details class="tech-details" id="techProofDetails">
-          <summary>Under the Hood: Zero-RSA Post-Quantum Rust Benchmarks &amp; Automated Tests</summary>
+          <summary>Under the Hood: Post-Quantum Rust Primitives, Benchmarks &amp; Automated Tests</summary>
           <p style="margin:0 0 18px;color:var(--text-secondary);font-size:14.5px;">
-            Zero <code>unsafe</code> in vault/CLI/sync, <strong>zero RSA crates in <code>Cargo.lock</code></strong>, zero Clippy warnings, automated <code>proptest</code> fuzzing, and standalone <code>vahren-cli</code> verification (Apple Silicon release build):
+            <code>#![forbid(unsafe_code)]</code> across <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, and <code>vahren-sync</code>, no legacy RSA crates in <code>Cargo.lock</code>, zero Clippy warnings, automated <code>proptest</code> suites, and standalone <code>vahren-cli</code> verification (Apple Silicon release build):
           </p>
           <table class="bench-table">
             <thead>
               <tr>
-                <th>Vahren Layer</th>
+                <th>Vahren Component</th>
                 <th>Verified Primitive</th>
                 <th>Latency</th>
-                <th>Key Guarantee Verified</th>
+                <th>Verified Property &amp; Scope</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td data-label="Vahren Layer"><strong>IND-CCA Triple-Hybrid KEM</strong></td>
+                <td data-label="Vahren Component"><strong>IND-CCA Triple-Hybrid KEM</strong></td>
                 <td data-label="Verified Primitive"><code>X-Wing</code> (<code>X25519</code> + <code>ML-KEM-1024</code> + <code>PSK</code>)</td>
                 <td data-label="Latency" class="num">0.24 ms</td>
-                <td data-label="Key Guarantee">Survives simultaneous ECC &amp; lattice break; pluggable <code>HQC-256</code> slot</td>
+                <td data-label="Verified Property">Combines classical ECC + Module-LWE + PSK; pluggable <code>HQC-256</code> slot</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Family Envelopes (3-of-5)</strong></td>
+                <td data-label="Vahren Component"><strong>Family Envelopes (3-of-5)</strong></td>
                 <td data-label="Verified Primitive"><code>GF(256)</code> Shamir + Paper Codes + <code>INCINERATE</code></td>
                 <td data-label="Latency" class="num">0.04 ms</td>
-                <td data-label="Key Guarantee">2/5 envelopes leak 0 bits; Estate Root cannot derive My Journal</td>
+                <td data-label="Verified Property">1–2/5 envelopes leak 0 bits; Estate Root cannot derive My Journal</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Tier-0 PBEE + Tier-1 AEAD</strong></td>
-                <td data-label="Verified Primitive">XOR Split + <code>ZeroizeOnDrop</code> + <code>XChaCha20</code></td>
+                <td data-label="Vahren Component"><strong>2-of-2 USB Split + Tier-1 AEAD</strong></td>
+                <td data-label="Verified Primitive">XOR Split (<code>OsRng</code>) + <code>ZeroizeOnDrop</code> + <code>XChaCha20</code></td>
                 <td data-label="Latency" class="num">124.96 ms</td>
-                <td data-label="Key Guarantee">Two-location split + fresh-pad MAC catches bitflips; <code>SLH-DSA</code> receipt</td>
+                <td data-label="Verified Property">Isolated share leaks 0 bits; fresh-pad MAC catches bitflips (software mounted-path alpha)</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Hash-Only Root &amp; HSM Gate</strong></td>
+                <td data-label="Vahren Component"><strong>Hash-Only Root &amp; HSM Gate</strong></td>
                 <td data-label="Verified Primitive"><code>FIPS 205 SLH-DSA-SHAKE-256f</code> + Merkle Log</td>
                 <td data-label="Latency" class="num">241.58 ms</td>
-                <td data-label="Key Guarantee">Zero elliptic curves or lattices; authenticates 30-day HSM abort/heartbeat</td>
+                <td data-label="Verified Property">Hash-based root signatures (no ECC/lattices); authenticates HSM abort/heartbeat</td>
               </tr>
               <tr>
-                <td data-label="Vahren Layer"><strong>Zero-RSA Unlinkable Billing</strong></td>
-                <td data-label="Verified Primitive"><code>RFC 9576</code> Split PQ-KVAC (<code>ML-KEM-1024</code> + <code>BLAKE3</code>)</td>
+                <td data-label="Vahren Component"><strong>Split-Attester Blinded Token (PoC)</strong></td>
+                <td data-label="Verified Primitive"><code>RFC 9576</code> Split-Attester (<code>ML-KEM-1024</code> + <code>BLAKE3</code> MAC)</td>
                 <td data-label="Latency" class="num">249.69 ms</td>
-                <td data-label="Key Guarantee">Zero RSA anywhere; lexicographic epoch mix; <code>SHA3-256</code> nullifier</td>
+                <td data-label="Verified Property">Blinds commitment from payment attester; lexicographic epoch mix (not full issuer-blind KVAC)</td>
               </tr>
             </tbody>
           </table>
 
           <div class="cmd-box">
-            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cd ../vahren-app &amp;&amp; cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync</code>
+            <code id="cargoCmd">cd vahren-core &amp;&amp; cargo test --release &amp;&amp; cd ../vahren-app &amp;&amp; cargo test --release --workspace</code>
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-              <span class="tag emerald">Unit + Proptest + CLI + ZK Sync · Zero RSA · Zero Unsafe</span>
+              <span class="tag emerald">Unit + Proptest + CLI + E2EE Sync + Keychain Tests</span>
               <button type="button" class="copy-btn" id="copyCmdBtn" onclick="copyCargoCmd()">Copy</button>
             </div>
           </div>
@@ -803,7 +809,7 @@
   </main>
 
   <footer class="container">
-    <div><strong>Vahren</strong> — Private Journal &amp; Family Folder · Built to never be sold, mined for ads, or used to train AI.</div>
+    <div><strong>Vahren</strong> — Open-Source Local Private Journal &amp; Family Folder · Apache-2.0.</div>
     <div class="footer-links">
       <a class="footer-link" href="https://vahren.rall.digital/">vahren.rall.digital</a>
       <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>

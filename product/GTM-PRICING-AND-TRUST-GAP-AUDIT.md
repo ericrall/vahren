@@ -1,6 +1,8 @@
 # Vahren — Trust-in-Packaging Audit, Year-1 Economics & GTM Playbook
 
-> **Purpose:** Protect Vahren's founding credibility before any public launch (HN, `r/cryptography`, legal/privacy communities), establish a solvent Year-1 capital bridge without compromising steward-ownership, fix underpriced COGS assumptions, and run a disciplined zero-telemetry First-100 Design Partners validation sprint.
+> **Purpose:** Protect Vahren's founding credibility before any public launch, keep claims tightly aligned with shipped code, and validate the core estate-handoff workflow with real families ([FIVE-FAMILY-REHEARSAL-PROTOCOL.md](./FIVE-FAMILY-REHEARSAL-PROTOCOL.md)) before chasing day-two retention or monetization targets.
+>
+> **Status Update:** Google Fonts CDN, pre-audit download warnings, forensic SQLite fixes, notarized macOS `.dmg` (`RALL DIGITAL LLC`), in-process `.biometryCurrentSet` Touch ID KEK wrapping, and RFC 9576 Split-Attester Blinded Token naming fixes have been completed. All theoretical D30 retention / 35% PMF targets below are explicitly **deferred** until 5 real non-technical families complete the printed Family Binder inheritance rehearsal unassisted.
 
 ---
 

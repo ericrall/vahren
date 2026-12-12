@@ -1,0 +1,199 @@
+#![deny(unsafe_code)]
+
+//! In-process macOS Data Protection Keychain (`.biometryCurrentSet`) KEK bridge.
+//!
+//! Stores ONLY a random 32-byte key-encryption key (KEK) behind macOS's
+//! `kSecUseDataProtectionKeychain = true` + `kSecAccessControlBiometryCurrentSet`
+//! access control object. Never stores the user's raw memorized passphrase and
+//! refuses to fall back to the unguarded legacy login Keychain.
+
+#[derive(Debug, Clone)]
+pub struct KeychainTouchIdStatus {
+    pub supported: bool,
+    pub enrolled: bool,
+    pub entitled: bool,
+    pub enabled: bool,
+    pub detail: String,
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use std::ffi::{CStr, CString};
+
+    use super::KeychainTouchIdStatus;
+
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        fn vahren_dpkc_status(
+            account: *const std::ffi::c_char,
+            out_supported: *mut i32,
+            out_enrolled: *mut i32,
+            out_entitled: *mut i32,
+            out_enabled: *mut i32,
+            detail_buf: *mut std::ffi::c_char,
+            detail_cap: usize,
+        ) -> i32;
+
+        fn vahren_dpkc_store_kek(
+            account: *const std::ffi::c_char,
+            kek_32: *const u8,
+            reason: *const std::ffi::c_char,
+            err_buf: *mut std::ffi::c_char,
+            err_cap: usize,
+        ) -> i32;
+
+        fn vahren_dpkc_read_kek(
+            account: *const std::ffi::c_char,
+            reason: *const std::ffi::c_char,
+            out_kek_32: *mut u8,
+            err_buf: *mut std::ffi::c_char,
+            err_cap: usize,
+        ) -> i32;
+
+        fn vahren_dpkc_purge(account: *const std::ffi::c_char);
+    }
+
+    fn read_cstr(buf: &[std::ffi::c_char]) -> String {
+        #[allow(unsafe_code)]
+        let cstr = unsafe { CStr::from_ptr(buf.as_ptr()) };
+        cstr.to_string_lossy().into_owned()
+    }
+
+    pub fn status(account: &str) -> KeychainTouchIdStatus {
+        let Ok(c_acct) = CString::new(account) else {
+            return KeychainTouchIdStatus {
+                supported: false,
+                enrolled: false,
+                entitled: false,
+                enabled: false,
+                detail: "Invalid vault account identifier.".into(),
+            };
+        };
+        let mut supported = 0i32;
+        let mut enrolled = 0i32;
+        let mut entitled = 0i32;
+        let mut enabled = 0i32;
+        let mut detail_buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        unsafe {
+            vahren_dpkc_status(
+                c_acct.as_ptr(),
+                &mut supported,
+                &mut enrolled,
+                &mut entitled,
+                &mut enabled,
+                detail_buf.as_mut_ptr(),
+                detail_buf.len(),
+            );
+        }
+        KeychainTouchIdStatus {
+            supported: supported != 0,
+            enrolled: enrolled != 0,
+            entitled: entitled != 0,
+            enabled: enabled != 0,
+            detail: read_cstr(&detail_buf),
+        }
+    }
+
+    pub fn store_kek(account: &str, kek: &[u8; 32], reason: &str) -> Result<(), String> {
+        let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
+        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+        let mut err_buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            vahren_dpkc_store_kek(
+                c_acct.as_ptr(),
+                kek.as_ptr(),
+                c_reason.as_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            let msg = read_cstr(&err_buf);
+            Err(if msg.is_empty() {
+                format!("Keychain store failed ({rc})")
+            } else {
+                msg
+            })
+        }
+    }
+
+    pub fn read_kek(account: &str, reason: &str) -> Result<[u8; 32], String> {
+        let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
+        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+        let mut out_kek = [0u8; 32];
+        let mut err_buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            vahren_dpkc_read_kek(
+                c_acct.as_ptr(),
+                c_reason.as_ptr(),
+                out_kek.as_mut_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if rc == 0 {
+            Ok(out_kek)
+        } else {
+            let msg = read_cstr(&err_buf);
+            Err(if msg.is_empty() {
+                format!("Touch ID read failed ({rc})")
+            } else {
+                msg
+            })
+        }
+    }
+
+    pub fn purge(account: &str) {
+        if let Ok(c_acct) = CString::new(account) {
+            #[allow(unsafe_code)]
+            unsafe {
+                vahren_dpkc_purge(c_acct.as_ptr());
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod imp {
+    use super::KeychainTouchIdStatus;
+
+    pub fn status(_account: &str) -> KeychainTouchIdStatus {
+        KeychainTouchIdStatus {
+            supported: false,
+            enrolled: false,
+            entitled: false,
+            enabled: false,
+            detail: "Touch ID Data Protection Keychain is available on macOS only.".into(),
+        }
+    }
+
+    pub fn store_kek(_account: &str, _kek: &[u8; 32], _reason: &str) -> Result<(), String> {
+        Err("Touch ID is available on macOS only.".into())
+    }
+
+    pub fn read_kek(_account: &str, _reason: &str) -> Result<[u8; 32], String> {
+        Err("Touch ID is available on macOS only.".into())
+    }
+
+    pub fn purge(_account: &str) {}
+}
+
+pub use imp::{purge, read_kek, status, store_kek};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_probe_is_non_interactive_and_refuses_unentitled_downgrade() {
+        let st = status("vahren-unit-test-nonexistent");
+        // In an unentitled cargo test binary, Data Protection Keychain MUST NOT report enabled.
+        assert!(!st.enabled);
+        assert!(!st.detail.is_empty());
+    }
+}

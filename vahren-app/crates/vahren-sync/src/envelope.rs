@@ -1,4 +1,4 @@
-//! Zero-Knowledge Uniform Encrypted Delta Sync Envelope & Fork-Preserving Journal Merge.
+//! End-to-End Encrypted Blind-Relay Delta Sync Envelope & Causal-Frontier Journal Merge.
 //!
 //! Security & sovereignty invariants:
 //! 1. **Travel Decoy NEVER syncs:** `SyncKeyMaterial::derive_from_unlocked` rejects `VaultMode::Decoy`
@@ -11,10 +11,12 @@
 //!    padded to an exact multiple of 4096 bytes (+ 16B Poly1305 tag) with AAD binding
 //!    `(stream_id, seq, prev_frame_hash)` so a malicious relay cannot drop, reorder, splice, or
 //!    roll back history undetected.
-//! 4. **Zero-Data-Loss Fork-Preserving Merge:** Concurrent offline edits on two devices NEVER
-//!    silently overwrite a human's journal entry — both revisions survive deterministically.
+//! 4. **Order-Independent Causal-Frontier Merge:** Materialized record state is computed as a pure
+//!    deterministic function of the unordered set of received deltas — causal ancestors arriving out
+//!    of order never create phantom conflicts, and concurrent offline edits (including edits racing
+//!    with a `SoftDelete`) never silently drop user writing regardless of arrival order.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -126,7 +128,7 @@ pub enum DeltaOp {
     },
 }
 
-/// Opaque, fixed-bucket encrypted frame persisted by a dumb Swiss/Icelandic zero-knowledge relay.
+/// Opaque, fixed-bucket encrypted frame persisted by a blind E2EE relay (no plaintext access).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UniformSyncFrame {
     pub stream_id: [u8; 32],
@@ -231,7 +233,7 @@ impl UniformSyncFrame {
     }
 }
 
-/// Transport-agnostic dumb Swiss/Icelandic zero-knowledge relay simulator.
+/// Transport-agnostic blind E2EE relay simulator.
 /// Stores ONLY opaque hash-chained [`UniformSyncFrame`]s keyed by 32-byte `stream_id`.
 #[derive(Debug, Default)]
 pub struct DumbSwissRelay {
@@ -318,114 +320,136 @@ pub struct ReplicatedEntry {
     pub deleted: bool,
 }
 
-/// Deterministic, order-independent, zero-data-loss state table for synced journal records.
+/// Deterministic, associative, commutative, idempotent causal-frontier state table for synced records.
 #[derive(Debug, Default, Clone)]
 pub struct ReplicatedJournalState {
     pub entries: BTreeMap<String, ReplicatedEntry>,
+    deltas_by_record: BTreeMap<String, BTreeMap<String, SyncDelta>>,
 }
 
 impl ReplicatedJournalState {
-    /// Applies a verified [`SyncDelta`] deterministically:
-    /// - Fast-forwards cleanly if `base_rev_hash` matches current `rev_hash` (causal descendant).
-    /// - If two devices edited the same entry concurrently offline (divergent `base_rev_hash`
-    ///   with differing content), selects the canonical winner deterministically by
-    ///   `(lamport_ts, device_id, rev_hash)` AND preserves the losing revision as a separate
-    ///   non-destructive conflict copy so zero private writing is ever silently lost.
+    /// Applies a verified [`SyncDelta`] deterministically by adding it to the record's causal DAG
+    /// and recomputing the record's materialized frontier strictly from the unordered set of deltas:
+    /// - Causal descendants (`base_rev_hash == Some(ancestor)`) cleanly supersede their ancestors
+    ///   even if delivered out of order (`[D2, D1]` == `[D1, D2]`, zero phantom conflict copies).
+    /// - Concurrent frontier heads (divergent branches) select a deterministic canonical winner by
+    ///   `(lamport_ts, device_id, rev_hash)` AND preserve every distinct concurrent non-deleted edit
+    ///   (including an edit racing against a concurrent `SoftDelete`) as a non-destructive conflict
+    ///   copy so zero private writing is ever silently lost, regardless of arrival order.
     pub fn apply_delta(&mut self, delta: &SyncDelta) {
         let rev_hash = compute_delta_rev_hash(delta);
+        self.deltas_by_record
+            .entry(delta.record_id.clone())
+            .or_default()
+            .insert(rev_hash, delta.clone());
+        self.recompute_record(&delta.record_id);
+    }
 
-        match &delta.op {
-            DeltaOp::SoftDelete { deleted_at } => {
-                let candidate = ReplicatedEntry {
-                    record_id: delta.record_id.clone(),
-                    rev_hash: rev_hash.clone(),
-                    lamport_ts: delta.lamport_ts,
-                    device_id: delta.device_id.clone(),
-                    title: String::new(),
-                    body: String::new(),
-                    tags: Vec::new(),
-                    updated_at: *deleted_at,
-                    deleted: true,
-                };
-                match self.entries.get(&delta.record_id) {
-                    None => {
-                        self.entries.insert(delta.record_id.clone(), candidate);
-                    }
-                    Some(cur)
-                        if (delta.lamport_ts, &delta.device_id, &rev_hash)
-                            > (cur.lamport_ts, &cur.device_id, &cur.rev_hash) =>
-                    {
-                        self.entries.insert(delta.record_id.clone(), candidate);
-                    }
-                    _ => {}
-                }
+    fn recompute_record(&mut self, record_id: &str) {
+        let conflict_prefix = format!("{record_id}__conflict_");
+        let stale_keys: Vec<String> = self
+            .entries
+            .keys()
+            .filter(|k| k.as_str() == record_id || k.starts_with(&conflict_prefix))
+            .cloned()
+            .collect();
+        for k in stale_keys {
+            self.entries.remove(&k);
+        }
+
+        let Some(revs) = self.deltas_by_record.get(record_id) else {
+            return;
+        };
+        if revs.is_empty() {
+            return;
+        }
+
+        let superseded: BTreeSet<&str> = revs
+            .values()
+            .filter_map(|d| d.base_rev_hash.as_deref())
+            .collect();
+
+        let mut frontier: Vec<ReplicatedEntry> = revs
+            .iter()
+            .filter(|(rev, _)| !superseded.contains(rev.as_str()))
+            .map(|(rev, d)| delta_to_entry(d, rev))
+            .collect();
+
+        // Fallback in the pathological case of a cyclic base_rev_hash graph
+        if frontier.is_empty() {
+            frontier = revs
+                .iter()
+                .map(|(rev, d)| delta_to_entry(d, rev))
+                .collect();
+        }
+
+        frontier.sort_by(|a, b| {
+            (b.lamport_ts, &b.device_id, &b.rev_hash)
+                .cmp(&(a.lamport_ts, &a.device_id, &a.rev_hash))
+        });
+
+        let winner = frontier.remove(0);
+        let winner_deleted = winner.deleted;
+        let winner_title = winner.title.clone();
+        let winner_body = winner.body.clone();
+        let winner_tags = winner.tags.clone();
+        self.entries.insert(winner.record_id.clone(), winner);
+
+        for loser in frontier {
+            if loser.deleted {
+                continue;
             }
-            DeltaOp::UpsertEntry {
-                title,
-                body,
-                tags,
-                updated_at,
-            } => {
-                let incoming = ReplicatedEntry {
-                    record_id: delta.record_id.clone(),
-                    rev_hash: rev_hash.clone(),
-                    lamport_ts: delta.lamport_ts,
-                    device_id: delta.device_id.clone(),
-                    title: title.clone(),
-                    body: body.clone(),
-                    tags: tags.clone(),
-                    updated_at: *updated_at,
-                    deleted: false,
-                };
-
-                let Some(current) = self.entries.get(&delta.record_id).cloned() else {
-                    self.entries.insert(delta.record_id.clone(), incoming);
-                    return;
-                };
-
-                if current.rev_hash == incoming.rev_hash {
-                    return;
-                }
-
-                // Causal fast-forward: incoming explicitly descends from current revision
-                if delta.base_rev_hash.as_deref() == Some(current.rev_hash.as_str()) {
-                    self.entries.insert(delta.record_id.clone(), incoming);
-                    return;
-                }
-
-                // Concurrent offline fork! Choose canonical winner deterministically & preserve loser.
-                let incoming_wins = (incoming.lamport_ts, &incoming.device_id, &incoming.rev_hash)
-                    > (current.lamport_ts, &current.device_id, &current.rev_hash);
-
-                let (winner, loser) = if incoming_wins {
-                    (incoming, current)
-                } else {
-                    (current, incoming)
-                };
-
-                let content_differs = !loser.deleted
-                    && (winner.title != loser.title
-                        || winner.body != loser.body
-                        || winner.tags != loser.tags);
-
-                self.entries.insert(winner.record_id.clone(), winner);
-
-                if content_differs {
-                    let conflict_id = format!(
-                        "{}__conflict_{}",
-                        delta.record_id,
-                        &loser.rev_hash[..loser.rev_hash.len().min(8)]
-                    );
-                    let mut preserved = loser;
-                    preserved.record_id = conflict_id.clone();
-                    preserved.title = format!(
-                        "{} (Conflict copy · {})",
-                        preserved.title, preserved.device_id
-                    );
-                    self.entries.entry(conflict_id).or_insert(preserved);
-                }
+            let content_differs = winner_deleted
+                || winner_title != loser.title
+                || winner_body != loser.body
+                || winner_tags != loser.tags;
+            if content_differs {
+                let conflict_id = format!(
+                    "{}__conflict_{}",
+                    record_id,
+                    &loser.rev_hash[..loser.rev_hash.len().min(8)]
+                );
+                let mut preserved = loser;
+                preserved.record_id = conflict_id.clone();
+                preserved.title = format!(
+                    "{} (Conflict copy · {})",
+                    preserved.title, preserved.device_id
+                );
+                self.entries.insert(conflict_id, preserved);
             }
         }
+    }
+}
+
+fn delta_to_entry(delta: &SyncDelta, rev_hash: &str) -> ReplicatedEntry {
+    match &delta.op {
+        DeltaOp::SoftDelete { deleted_at } => ReplicatedEntry {
+            record_id: delta.record_id.clone(),
+            rev_hash: rev_hash.to_string(),
+            lamport_ts: delta.lamport_ts,
+            device_id: delta.device_id.clone(),
+            title: String::new(),
+            body: String::new(),
+            tags: Vec::new(),
+            updated_at: *deleted_at,
+            deleted: true,
+        },
+        DeltaOp::UpsertEntry {
+            title,
+            body,
+            tags,
+            updated_at,
+        } => ReplicatedEntry {
+            record_id: delta.record_id.clone(),
+            rev_hash: rev_hash.to_string(),
+            lamport_ts: delta.lamport_ts,
+            device_id: delta.device_id.clone(),
+            title: title.clone(),
+            body: body.clone(),
+            tags: tags.clone(),
+            updated_at: *updated_at,
+            deleted: false,
+        },
     }
 }
 

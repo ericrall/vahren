@@ -2,8 +2,10 @@
 //! IETF PLANTS-inspired Merkle Tree Certificates (MTCs) / Binary Transparency Log,
 //! and Daily Beacon-Anchored Warrant Canaries.
 //!
-//! Zero RSA, zero `ECDSA P-256`, zero structured lattices — root security rests
-//! solely on the collision/second-preimage resistance of SHAKE-256 / SHA3-256.
+//! Root-of-trust signatures rely solely on the hash-function security of SHAKE-256 / SHA3-256
+//! (independent of RSA, ECDSA P-256, and lattice assumptions). Key encapsulation elsewhere in
+//! `vahren-core` uses hybrid `X25519 + FIPS 203 ML-KEM-1024` (combining classical ECC with
+//! Module-LWE so an attacker must break both).
 
 use fips205::slh_dsa_shake_256f;
 use fips205::traits::{SerDes, Signer, Verifier};

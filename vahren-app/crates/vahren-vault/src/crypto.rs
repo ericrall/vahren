@@ -8,8 +8,11 @@
 //!   `vahren_core::heirloom::HeirloomKeyHierarchy`'s exact domain separation.
 //! - Fixed bucket-padded `XChaCha20-Poly1305` AEAD envelopes (512 B for records, 4 KiB for
 //!   attachments) so exact lengths and plaintext metadata never leak to SQLite.
-//! - Two-location Tier-0 PBEE (`S_node` in SQLite, `S_token` on paired physical token/USB folder)
-//!   delegated directly to `vahren_core::pbee`.
+//! - Two-location software PBEE (`S_node` in SQLite, `S_token` on a mounted USB/token folder)
+//!   delegated to `vahren_core::pbee` (2-of-2 XOR split using `OsRng` CSPRNG; see `AUDIT-SCOPE.md`
+//!   for software mounted-path limits vs. future dedicated hardware).
+//! - Biometry-gated Touch ID root wrapping (`VHRNTID1`): wraps the 64-byte root key bundle under
+//!   a random 32-byte Keychain KEK so the user's raw memorized passphrase is never stored.
 
 use std::fs;
 use std::io::Write;
@@ -528,7 +531,99 @@ fn read_token_share_file(token_dir: &Path, record_id: &str) -> Result<TokenShare
     Ok(TokenShare { pad_share, mac_key })
 }
 
-/// Best-effort overwrite with zeros before deleting a PBEE token file.
+/// Magic header for Touch ID KEK-wrapped root key sidecar files (`<vault>.touchid-wrap`).
+pub const TOUCHID_WRAP_MAGIC: &[u8; 8] = b"VHRNTID1";
+
+/// Exact byte length of a Touch ID wrapped root bundle: `8B magic || 24B nonce || 80B AEAD`.
+pub const TOUCHID_WRAP_LEN: usize = 8 + 24 + SEALED_HEADER_LEN;
+
+/// Wraps a Real vault's 64-byte root bundle (`primary_root || secondary_root`) under a freshly
+/// generated 32-byte random KEK using `XChaCha20-Poly1305` bound to `vault_id`.
+///
+/// Only the random 32-byte KEK is stored in the macOS Data Protection Keychain behind
+/// `.biometryCurrentSet` — the user's raw memorized passphrase is NEVER persisted.
+pub fn seal_touchid_root_wrap(
+    keys: &UnlockedKeys,
+    vault_id: &str,
+) -> Result<([u8; 32], Vec<u8>), String> {
+    if keys.mode != VaultMode::Real {
+        return Err("Touch ID quick-unlock can only wrap Real sanctuary roots".into());
+    }
+    let mut kek = [0u8; 32];
+    OsRng.fill_bytes(&mut kek);
+    let mut nonce_bytes = [0u8; 24];
+    OsRng.fill_bytes(&mut nonce_bytes);
+
+    let mut plaintext = [0u8; HEADER_BUNDLE_LEN];
+    plaintext[..32].copy_from_slice(&keys.primary_root);
+    plaintext[32..].copy_from_slice(&keys.secondary_root);
+
+    let aad = format!("vahren-touchid-wrap-v1|{vault_id}");
+    let cipher = XChaCha20Poly1305::new((&kek).into());
+    let ciphertext = cipher
+        .encrypt(
+            XNonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: &plaintext,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Touch ID root wrap encryption failed".to_string())?;
+    plaintext.zeroize();
+
+    let mut out = Vec::with_capacity(TOUCHID_WRAP_LEN);
+    out.extend_from_slice(TOUCHID_WRAP_MAGIC);
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&ciphertext);
+    debug_assert_eq!(out.len(), TOUCHID_WRAP_LEN);
+    Ok((kek, out))
+}
+
+/// Unwraps a `VHRNTID1` Touch ID sidecar file using the 32-byte KEK released by macOS
+/// Data Protection Keychain (`.biometryCurrentSet`).
+pub fn open_touchid_root_wrap(
+    kek: &[u8; 32],
+    vault_id: &str,
+    blob: &[u8],
+) -> Result<UnlockedKeys, String> {
+    if blob.len() != TOUCHID_WRAP_LEN || &blob[..8] != TOUCHID_WRAP_MAGIC {
+        return Err("Corrupt or unrecognized Touch ID root wrap file".into());
+    }
+    let nonce_bytes = &blob[8..32];
+    let ciphertext = &blob[32..];
+    let aad = format!("vahren-touchid-wrap-v1|{vault_id}");
+
+    let cipher = XChaCha20Poly1305::new(kek.into());
+    let mut plaintext = cipher
+        .decrypt(
+            XNonce::from_slice(nonce_bytes),
+            Payload {
+                msg: ciphertext,
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Touch ID KEK failed to unwrap vault keys (vault may have been re-keyed)".to_string())?;
+
+    if plaintext.len() != HEADER_BUNDLE_LEN {
+        plaintext.zeroize();
+        return Err("Invalid Touch ID root bundle length".into());
+    }
+    let mut primary_root = [0u8; 32];
+    let mut secondary_root = [0u8; 32];
+    primary_root.copy_from_slice(&plaintext[..32]);
+    secondary_root.copy_from_slice(&plaintext[32..]);
+    plaintext.zeroize();
+
+    Ok(UnlockedKeys {
+        primary_root,
+        secondary_root,
+        mode: VaultMode::Real,
+    })
+}
+
+/// Best-effort zero-overwrite before unlinking a `.vtoken` share file.
+/// Note: on copy-on-write filesystems (APFS) and wear-leveled SSDs, overwriting a file in-place
+/// does NOT guarantee physical media erasure; use Re-Key & Compact for crypto-shredding.
 pub fn shred_token_share_file(token_dir: &Path, record_id: &str) {
     let path = token_share_path(token_dir, record_id);
     if let Ok(meta) = fs::metadata(&path) {

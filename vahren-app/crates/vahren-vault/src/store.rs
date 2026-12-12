@@ -65,6 +65,13 @@ pub struct AiReflection {
     pub response: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ReKeySummary {
+    pub rotated_records: usize,
+    pub rotated_attachments: usize,
+    pub invalidated_recovery_kit: bool,
+}
+
 /// Real-only sanctuary configuration stored strictly encrypted inside `records`
 /// under `CHAMBER_REAL_CONFIG` (never in plaintext SQLite columns).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -733,6 +740,140 @@ impl EncryptedStore {
         Ok(())
     }
 
+    /// True crypto-shredding via root-key rotation ("Re-Key & Compact"):
+    /// generates brand-new `primary_root` (`InnerHearthRoot`) and `secondary_root` (`EstateRoot`),
+    /// re-encrypts ONLY surviving records and attachments under the fresh roots, replaces Slot 0
+    /// under `current_passphrase`, overwrites Slot 2 with uniform CSPRNG chaff (invalidating old
+    /// Recovery Sheets and Family Envelopes), deletes all old Real-chamber rows, and runs `VACUUM`.
+    ///
+    /// Travel Decoy (Slot 1 + decoy notes) is left untouched.
+    pub fn rotate_real_vault_roots(
+        &mut self,
+        current_passphrase: &str,
+        kdf: KdfParams,
+    ) -> Result<(UnlockedKeys, ReKeySummary), String> {
+        let slot0 = self
+            .read_header_slot(0)?
+            .ok_or_else(|| "Vault not initialized".to_string())?;
+        let old_keys = try_unseal_header_slot(&slot0, current_passphrase, VaultMode::Real)?
+            .ok_or_else(|| "Current Sanctuary passphrase is incorrect".to_string())?;
+
+        let old_cfg = self.load_real_config(&old_keys)?;
+        let hearth = self.list_records(&old_keys, CHAMBER_INNER_HEARTH)?;
+        if !hearth.detached_pbee_records.is_empty() {
+            return Err(
+                "Connect your USB Key Drive before running Re-Key & Compact so split entries can be re-sealed."
+                    .into(),
+            );
+        }
+        let family = self.list_records(&old_keys, CHAMBER_FAMILY_ESTATE)?;
+        let attachments = self.list_all_decrypted_attachments(&old_keys)?;
+
+        let mut surviving_records: Vec<JournalRecord> = Vec::new();
+        surviving_records.extend(hearth.records);
+        surviving_records.extend(hearth.trashed_records);
+        surviving_records.extend(family.records);
+        surviving_records.extend(family.trashed_records);
+
+        let had_recovery_kit = old_cfg.has_recovery_kit || self.has_recovery_slot_configured();
+        let new_keys = UnlockedKeys::generate(VaultMode::Real);
+        let new_cfg = RealVaultConfig {
+            pbee_token_dir: old_cfg.pbee_token_dir.clone(),
+            idle_lock_minutes: old_cfg.idle_lock_minutes,
+            preferred_ai_model: old_cfg.preferred_ai_model.clone(),
+            pbee_record_ids: HashSet::new(),
+            has_recovery_kit: false,
+        };
+
+        // Remove all old Real-chamber records, attachments, and RealVaultConfig rows
+        // (leaving Slot 1 Decoy rows and uniform chaff rows untouched).
+        for ch in [
+            CHAMBER_INNER_HEARTH,
+            CHAMBER_FAMILY_ESTATE,
+            CHAMBER_REAL_CONFIG,
+        ] {
+            let old_tag = old_keys.chamber_bucket_tag(ch);
+            self.conn
+                .execute(
+                    "DELETE FROM records WHERE bucket_tag = ?1",
+                    params![old_tag.as_slice()],
+                )
+                .map_err(|e| format!("Failed clearing old chamber rows during re-key: {e}"))?;
+            self.conn
+                .execute(
+                    "DELETE FROM attachments WHERE bucket_tag = ?1",
+                    params![old_tag.as_slice()],
+                )
+                .map_err(|e| format!("Failed clearing old attachment rows during re-key: {e}"))?;
+        }
+
+        // Write fresh RealVaultConfig under new_keys before re-saving records
+        self.save_real_config(&new_keys, &new_cfg)?;
+
+        let rotated_records = surviving_records.len();
+        for rec in surviving_records {
+            let chamber_str = rec.chamber.clone();
+            self.upsert_record(
+                &new_keys,
+                RecordDraft {
+                    chamber: &chamber_str,
+                    existing_id: Some(&rec.id),
+                    title: rec.title,
+                    body: rec.body,
+                    use_pbee: rec.pbee_sealed,
+                    reflections: rec.reflections,
+                    tags: rec.tags,
+                    created_at_override: Some(rec.created_at),
+                    trashed_at: rec.trashed_at,
+                },
+            )?;
+        }
+
+        let rotated_attachments = attachments.len();
+        for att in attachments {
+            let json = serde_json::to_vec(&att)
+                .map_err(|e| format!("Attachment serialize error during re-key: {e}"))?;
+            let chamber_key = new_keys.chamber_key(&att.meta.chamber);
+            let bucket_tag = new_keys.chamber_bucket_tag(&att.meta.chamber);
+            let (nonce, blob) =
+                encrypt_attachment_aead(&chamber_key, &att.meta.id, &bucket_tag, &json)?;
+            self.conn
+                .execute(
+                    "INSERT INTO attachments (attachment_id, record_id, bucket_tag, nonce, blob)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![
+                        att.meta.id,
+                        att.meta.record_id,
+                        bucket_tag.as_slice(),
+                        nonce.as_slice(),
+                        blob.as_slice(),
+                    ],
+                )
+                .map_err(|e| format!("Failed re-sealing attachment during re-key: {e}"))?;
+        }
+
+        // Re-wrap Slot 0 under current_passphrase with the brand-new roots, and scrub Slot 2
+        // to uniform CSPRNG chaff (old Recovery Sheet wrapped the previous roots).
+        let new_slot0 = seal_header_slot(0, current_passphrase, kdf, &new_keys)?;
+        let chaff_slot2 = random_chaff_header_slot(2, kdf);
+        self.write_header_slot(&new_slot0)?;
+        self.write_header_slot(&chaff_slot2)?;
+
+        // Compact database pages and truncate WAL
+        self.conn
+            .execute_batch("VACUUM; PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| format!("SQLite VACUUM after re-key failed: {e}"))?;
+
+        Ok((
+            new_keys,
+            ReKeySummary {
+                rotated_records,
+                rotated_attachments,
+                invalidated_recovery_kit: had_recovery_kit,
+            },
+        ))
+    }
+
     /// Configures or rotates the Travel Decoy passphrase (Slot 1) while unlocked in Real mode.
     ///
     /// If `current_decoy_passphrase` unlocks Slot 1, re-wraps the existing Decoy root so
@@ -1227,7 +1368,12 @@ impl EncryptedStore {
         )
     }
 
-    /// Permanently removes a record, all its attachments, and shreds any `.vtoken` PBEE share.
+    /// Logically deletes a record and its attachments from SQLite (`PRAGMA secure_delete = ON`)
+    /// and performs a best-effort zero-overwrite + unlink of any `.vtoken` share.
+    ///
+    /// Note: on copy-on-write filesystems (APFS) and SSDs, logical deletion does NOT guarantee
+    /// physical flash erasure; run `rotate_real_vault_roots` (Re-Key & Compact) to crypto-shred
+    /// deleted entries against unretained old root material.
     pub fn permanently_shred_record(
         &self,
         keys: &UnlockedKeys,

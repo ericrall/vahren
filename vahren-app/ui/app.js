@@ -734,19 +734,20 @@ function renderOnboardingWizardStep() {
   if (state.onboardingStep === 2) {
     const tid = state.touchId || {};
     const kit = state.onboardingKit;
-    const touchIdCard = tid.enrolled
-      ? `<div class="card" style="margin-bottom:14px;">
-           <h3 style="margin:0 0 6px;">Unlock in 1 second with Touch ID</h3>
-           <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
-             Use your fingerprint instead of typing your password every time you open Vahren.
-           </p>
-           ${
-             tid.enabled
-               ? `<span class="nav-tag emerald">✓ Touch ID Enabled</span>`
-               : `<button type="button" class="btn btn-primary" id="btnWizEnableTouchId">Turn On Touch ID</button>`
-           }
-         </div>`
-      : "";
+    const touchIdCard =
+      tid.enrolled && tid.entitled
+        ? `<div class="card" style="margin-bottom:14px;">
+             <h3 style="margin:0 0 6px;">Unlock in 1 second with Touch ID</h3>
+             <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
+               Stores a random key behind macOS <code>.biometryCurrentSet</code> (your raw password is never stored).
+             </p>
+             ${
+               tid.enabled
+                 ? `<span class="nav-tag emerald">✓ Touch ID Enabled</span>`
+                 : `<button type="button" class="btn btn-primary" id="btnWizEnableTouchId">Turn On Touch ID</button>`
+             }
+           </div>`
+        : "";
 
     const backupKeyBlock = kit
       ? `<div class="print-backup-sheet">
@@ -1563,15 +1564,16 @@ function renderSettingsPanel() {
         <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
           <strong style="display:block;margin-bottom:6px;">Touch ID Quick-Unlock</strong>
           ${
-            tid.enrolled
+            tid.enrolled && tid.entitled
               ? tid.enabled
-                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">Touch ID is turned on so you can open Vahren in 1 second.</p>
+                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(tid.detail || "Biometry-gated Keychain KEK active (.biometryCurrentSet; raw password is never stored).")}</p>
                    <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
-                : `<form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK behind .biometryCurrentSet; raw password is never stored.")}</p>
+                   <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
                      <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
                      <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
                    </form>`
-              : `<p style="margin:0;font-size:13px;color:var(--text-muted);">Set up Touch ID in macOS System Settings to unlock Vahren with your fingerprint.</p>`
+              : `<p style="margin:0;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Set up Touch ID in macOS System Settings and launch the signed Vahren.app bundle to enable Touch ID.")}</p>`
           }
         </div>
 
@@ -1728,13 +1730,24 @@ function renderSettingsPanel() {
         <div class="card">
           <h3>Emergency Lockdown &amp; Cryptographic Proof Mode</h3>
           <p>
-            <strong>Emergency Lockdown (⌘⇧L):</strong> Immediately locks Vahren <em>and</em> removes Touch ID from macOS Keychain so only your memorized password can unlock it.<br/>
+            <strong>Emergency Lockdown (⌘⇧L):</strong> Immediately locks Vahren <em>and</em> deletes the Touch ID KEK from macOS Data Protection Keychain (<code>SecItemDelete</code>) plus its local wrap so only your memorized password can unlock it.<br/>
             <strong>Proof Mode (⌘I):</strong> Inspect raw encrypted SQLite bucket tags, XChaCha20 nonces, and 512-byte padded ciphertext live inside the editor.
           </p>
           <div style="display:flex;flex-wrap:wrap;gap:10px;">
             <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown Now (⌘⇧L)</button>
             <button type="button" class="btn btn-sm" id="btnToggleProofMode">${isProof ? "Turn Off Proof Mode" : "Turn On Proof Mode (⌘I)"}</button>
           </div>
+        </div>
+
+        <div class="card">
+          <h3>Crypto-Shredding: Re-Key &amp; Compact Vault</h3>
+          <p>
+            Deleting a single note removes it logically from SQLite (<code>PRAGMA secure_delete = ON</code>), which does <em>not</em> erase old APFS snapshots or SSD wear-leveled blocks. To crypto-shred deleted items, rotate your vault's cryptographic roots: Vahren generates brand-new keys, re-encrypts only surviving notes into a compacted database, and invalidates old keys. <em>You will need to print a fresh Backup Key and fresh Family Envelopes afterward.</em>
+          </p>
+          <form id="rekeyVaultForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <input id="rekeyCurPw" class="input" type="password" placeholder="Current password to confirm Re-Key &amp; Compact" style="flex:1;min-width:240px;" required />
+            <button type="submit" class="btn btn-danger btn-sm" ${state.busy ? "disabled" : ""}>Re-Key &amp; Compact Vault</button>
+          </form>
         </div>
 
         <div class="card">
@@ -2155,7 +2168,10 @@ function renderModal() {
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);">
-            <strong>"${esc(state.modal.title)}"</strong> and any attached files will be permanently removed from your computer. This cannot be undone.
+            <strong>"${esc(state.modal.title)}"</strong> and any attached files will be removed from your vault database. This cannot be undone.
+          </p>
+          <p style="color:var(--text-muted);font-size:12.5px;margin-top:8px;">
+            Note: Single-note deletion is a logical database removal (not physical SSD/APFS erasure). For crypto-shredding against old disk blocks, run <strong>Re-Key &amp; Compact</strong> in <em>Settings &rarr; Advanced Protection</em>.
           </p>
           <div class="modal-actions">
             <button type="button" class="btn btn-danger" id="btnConfirmShred">Delete Forever</button>
@@ -2861,6 +2877,29 @@ function bindWorkspaceEvents() {
       state.busy = false;
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
       showToast("Password updated. Your Family Envelopes still work with no changes needed.", "success");
+      render();
+    } catch (err) {
+      state.busy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+
+  document.getElementById("rekeyVaultForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const cur = document.getElementById("rekeyCurPw").value;
+    state.busy = true;
+    render();
+    try {
+      const summary = await invoke("rotate_vault_roots", { currentPassphrase: cur });
+      state.busy = false;
+      state.vaultStatus = await invoke("vault_status").catch(() => state.vaultStatus);
+      state.touchId = await invoke("touchid_status").catch(() => state.touchId);
+      await loadActiveChamber();
+      showToast(
+        `Re-keyed ${summary.rotated_records} note(s) and ${summary.rotated_attachments} file(s) with fresh roots. Print a new Backup Key & Family Envelopes.`,
+        "success"
+      );
       render();
     } catch (err) {
       state.busy = false;
