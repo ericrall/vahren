@@ -55,6 +55,7 @@ cd ../vahren-ios && swift test
 
 ## Documentation & Deep Dives
 
+- **Plain-English Guide — What "Truly Secure" Means in 2026:** [Interactive Web Guide](https://vahren.rall.digital/guide/) · [docs/WHAT-TRULY-SECURE-MEANS.md](./docs/WHAT-TRULY-SECURE-MEANS.md)
 - **Audit Scope, Threat Model & Known Limits:** [security/AUDIT-SCOPE.md](./security/AUDIT-SCOPE.md) · [SECURITY.md](./SECURITY.md) · [security/REPRODUCIBLE-BUILDS.md](./security/REPRODUCIBLE-BUILDS.md)
 - **Legal Reality Post-*U.S. v. Heppner*:** [02-legal-privilege-and-jurisdictional-shield.md](./02-legal-privilege-and-jurisdictional-shield.md) *(distinguishes local non-possession from statutory privilege)*
 - **Desktop, CLI, Home Node & iOS Guides:** [vahren-app/README.md](./vahren-app/README.md) · [vahren-node/README.md](./vahren-app/crates/vahren-node/README.md) · [vahren-ios/README.md](./vahren-ios/README.md)

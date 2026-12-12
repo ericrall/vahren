@@ -652,6 +652,7 @@ function renderAuthScreen() {
           </form>
 
           <div class="auth-quiet-links">
+            <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">New here? What "truly secure" means in 60 seconds</button>
             <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
           <div class="auth-footnote">
@@ -706,6 +707,7 @@ function renderAuthScreen() {
         <div class="auth-quiet-links">
           <button type="button" class="text-link-btn" id="btnMnemonicRecover">Forgot password? Use Backup Key</button>
           <button type="button" class="text-link-btn" id="btnHeirRecoveryLocked">Family member opening a Family Folder?</button>
+          <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">How your privacy works (60-second guide)</button>
           <details style="margin-top:6px;text-align:center;">
             <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);list-style:none;">More options ▾</summary>
             <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;">
@@ -1602,6 +1604,9 @@ function renderSettingsPanel() {
       <p class="panel-sub">
         Everything in Vahren lives privately on this computer — never uploaded, never tracked.
       </p>
+      <div style="margin:-10px 0 18px;">
+        <button type="button" class="btn btn-sm" id="btnPrivacyGuideSettings">How Your Privacy Works (Plain English)</button>
+      </div>
 
       <div class="card">
         <h3>1. Lock &amp; Backup Key</h3>
@@ -2384,6 +2389,54 @@ function renderModal() {
         showToast(String(err), "error");
       }
     });
+  } else if (state.modal.type === "privacy_guide") {
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:640px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">How Your Privacy Works (Plain English)</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
+          </div>
+          <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-secondary);">
+            A password alone is a front-door lock where a cloud company still holds a spare key. Here is how Vahren works differently — in four calm rules:
+          </p>
+
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <div class="card" style="margin:0;padding:14px 16px;">
+              <strong style="display:block;margin-bottom:4px;">1. No Company Holds Your Key</strong>
+              <p style="margin:0;font-size:13px;color:var(--text-secondary);">
+                Your journal lives encrypted right on this Mac with zero cloud account and zero vendor servers. Because no third party receives a copy, no company breach, buyout, or cloud AI policy change can expose your words. Optional sync is off by default and connects only to your own Home Box or blind relay.
+              </p>
+            </div>
+
+            <div class="card" style="margin:0;padding:14px 16px;">
+              <strong style="display:block;margin-bottom:4px;">2. Touch ID vs. Password vs. Emergency Lockdown</strong>
+              <p style="margin:0;font-size:13px;color:var(--text-secondary);">
+                Daily unlock takes 1 second with Touch ID (macOS protects a random hardware-gated unlock key — your raw password is never saved). Traveling? Press <strong>⌘⇧L</strong> for <strong>Emergency Lockdown</strong> to remove the Touch ID key immediately so only your memorized password can open Vahren.
+              </p>
+            </div>
+
+            <div class="card" style="margin:0;padding:14px 16px;">
+              <strong style="display:block;margin-bottom:4px;">3. Two Separate Locks for Real Life</strong>
+              <p style="margin:0;font-size:13px;color:var(--text-secondary);">
+                <strong>My Journal</strong> is strictly for your eyes only and dies with you. <strong>Family Folder</strong> uses a completely separate lock split across 5 printable <strong>Family Envelopes</strong>: any 1 or 2 reveal zero words, while any 3 open wills, deeds, and farewell letters for loved ones — without ever opening your personal diary.
+              </p>
+            </div>
+
+            <div class="card" style="margin:0;padding:14px 16px;">
+              <strong style="display:block;margin-bottom:4px;">4. Honest Limits (What No Software Can Do)</strong>
+              <p style="margin:0;font-size:13px;color:var(--text-secondary);">
+                Pick a real 3- or 4-word passphrase and print your 1-page Backup Key (we cannot email a reset link), keep an encrypted backup off your Mac in case of hardware loss, keep macOS updated, and remember software protects local privacy — only a licensed attorney or clinician creates legal privilege.
+              </p>
+            </div>
+          </div>
+
+          <p style="margin:12px 0 0;font-size:12px;color:var(--text-muted);">
+            <strong>Early Preview (v0.2.0-alpha):</strong> Signed &amp; Apple-notarized, but not yet independently security audited. Keep backups and do not rely on alpha builds for life-critical secrets until Audit #1 is complete.
+          </p>
+        </div>
+      </div>
+    `;
   }
 
   document.getElementById("btnCloseModal")?.addEventListener("click", closeModal);
@@ -2498,6 +2551,9 @@ function bindAuthEvents() {
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
   document.getElementById("btnHeirRecoveryLocked")?.addEventListener("click", openEnvelopeCollector);
+  document.getElementById("btnPrivacyGuideAuth")?.addEventListener("click", () => {
+    openModal({ type: "privacy_guide" });
+  });
   document.getElementById("btnMnemonicRecover")?.addEventListener("click", () => {
     openModal({ type: "mnemonic" });
   });
@@ -3019,6 +3075,9 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnPrivacyGuideSettings")?.addEventListener("click", () => {
+    openModal({ type: "privacy_guide" });
+  });
 
   document.getElementById("btnImportVahren")?.addEventListener("click", async () => {
     try {

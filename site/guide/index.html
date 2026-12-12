@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>What "Truly Secure" Means in This New World — A Plain-English Guide</title>
+  <meta name="description" content="A calm, 5-minute plain-English guide to personal digital privacy in 2026: why passwords and cloud apps aren't enough anymore, how AI changed the rules, and a 4-question checkup for any app you use." />
+  <link rel="canonical" href="https://vahren.rall.digital/guide/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/guide/" />
+  <meta property="og:title" content="What &quot;Truly Secure&quot; Means in This New World" />
+  <meta property="og:description" content="A calm, jargon-free 5-minute guide to digital privacy in the AI era — with three interactive checks anyone can try. Zero trackers." />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="What &quot;Truly Secure&quot; Means in This New World" />
+  <meta name="twitter:description" content="Why a password isn't a safe, why cloud AI isn't privileged, and 4 simple questions to check any app holding your private life." />
+  <style>
+    /* Warm Linen Paper Default (Calm Magazine Comfort) */
+    :root {
+      --bg-base: #f6f2eb;
+      --bg-surface: #ffffff;
+      --bg-elevated: #fbf9f5;
+      --bg-hover: #f0e9dd;
+      --border: rgba(31, 28, 24, 0.11);
+      --border-strong: rgba(31, 28, 24, 0.2);
+      --text-primary: #1f1c18;
+      --text-secondary: #4c453d;
+      --text-muted: #72695f;
+
+      --gold: #a66c11;
+      --gold-soft: rgba(180, 120, 24, 0.11);
+      --gold-border: rgba(180, 120, 24, 0.34);
+      --emerald: #166534;
+      --emerald-soft: rgba(21, 128, 61, 0.09);
+      --emerald-border: rgba(21, 128, 61, 0.3);
+      --amber: #9a5b08;
+      --amber-soft: rgba(217, 119, 6, 0.11);
+      --amber-border: rgba(217, 119, 6, 0.32);
+      --rose: #9f1239;
+      --rose-soft: rgba(190, 18, 60, 0.09);
+      --rose-border: rgba(190, 18, 60, 0.28);
+      --blue: #1d4ed8;
+      --blue-soft: rgba(37, 99, 235, 0.09);
+      --blue-border: rgba(37, 99, 235, 0.28);
+
+      --topbar-bg: rgba(246, 242, 235, 0.9);
+      --shadow-card: 0 10px 30px rgba(31, 28, 24, 0.06);
+      --font-serif: "New York", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Obsidian Dark Theme (Matches vahren.rall.digital & Vahren.app Dark Mode) */
+    body[data-theme="dark"] {
+      --bg-base: #0a0b0d;
+      --bg-surface: #121418;
+      --bg-elevated: #181b21;
+      --bg-hover: #20252f;
+      --border: rgba(255, 250, 240, 0.09);
+      --border-strong: rgba(255, 250, 240, 0.18);
+      --text-primary: #f4f1ea;
+      --text-secondary: #bcc3cf;
+      --text-muted: #8b95a7;
+
+      --gold: #e6be6c;
+      --gold-soft: rgba(217, 171, 84, 0.14);
+      --gold-border: rgba(217, 171, 84, 0.38);
+      --emerald: #6ee7b7;
+      --emerald-soft: rgba(16, 185, 129, 0.13);
+      --emerald-border: rgba(16, 185, 129, 0.38);
+      --amber: #fcd34d;
+      --amber-soft: rgba(245, 158, 11, 0.14);
+      --amber-border: rgba(245, 158, 11, 0.38);
+      --rose: #fda4af;
+      --rose-soft: rgba(244, 63, 94, 0.14);
+      --rose-border: rgba(244, 63, 94, 0.36);
+      --blue: #93c5fd;
+      --blue-soft: rgba(79, 143, 247, 0.14);
+      --blue-border: rgba(79, 143, 247, 0.36);
+
+      --topbar-bg: rgba(10, 11, 13, 0.88);
+      --shadow-card: 0 18px 46px rgba(0, 0, 0, 0.45);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 16.5px;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+      transition: background var(--transition), color var(--transition);
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background: radial-gradient(ellipse 75% 36% at 50% -6%, rgba(180, 120, 24, 0.09), transparent 62%);
+    }
+    body[data-theme="dark"]::before {
+      background:
+        radial-gradient(ellipse 75% 38% at 50% -8%, rgba(217, 171, 84, 0.11), transparent 62%),
+        radial-gradient(ellipse 46% 32% at 88% 18%, rgba(16, 185, 129, 0.06), transparent 60%);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; touch-action: manipulation; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+
+    .skip-link {
+      position: absolute;
+      left: -9999px;
+      top: 12px;
+      z-index: 200;
+      padding: 12px 18px;
+      border-radius: 10px;
+      background: var(--text-primary);
+      color: var(--bg-base);
+      font-weight: 600;
+    }
+    .skip-link:focus { left: 16px; }
+
+    .wrap { position: relative; z-index: 1; width: 100%; max-width: 820px; margin: 0 auto; padding: 0 24px; }
+    .wrap-wide { position: relative; z-index: 1; width: 100%; max-width: 1060px; margin: 0 auto; padding: 0 24px; }
+    @media (max-width: 640px) {
+      .wrap, .wrap-wide { padding: 0 18px; }
+      body { font-size: 16px; }
+    }
+
+    /* Reading progress line */
+    .read-progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 3px;
+      width: 0%;
+      background: linear-gradient(90deg, var(--gold), var(--emerald));
+      z-index: 60;
+      transition: width 80ms linear;
+    }
+
+    /* Sticky Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--topbar-bg);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 66px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .brand:hover { color: var(--text-primary); }
+    .brand-mark {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      display: grid;
+      place-items: center;
+      color: var(--gold);
+      flex-shrink: 0;
+    }
+    .brand-sep { color: var(--text-muted); }
+    .brand-title { font-family: var(--font-serif); font-size: 17px; font-weight: 600; color: var(--text-primary); }
+    @media (max-width: 640px) { .hide-sm { display: none; } }
+
+    .topbar-actions { display: flex; align-items: center; gap: 10px; }
+
+    /* Segmented Paper | Dark Switch */
+    .theme-switch {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+    }
+    .theme-btn {
+      min-height: 38px;
+      padding: 0 13px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 600;
+      transition: all var(--transition);
+    }
+    .theme-btn:hover { color: var(--text-primary); }
+    .theme-btn[aria-pressed="true"] {
+      background: var(--text-primary);
+      color: var(--bg-base);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 600;
+      transition: background var(--transition), border-color var(--transition), transform var(--transition);
+    }
+    .btn:hover { background: var(--bg-hover); }
+    .btn:active { transform: scale(0.985); }
+    .btn-sm { min-height: 38px; padding: 0 13px; font-size: 13px; border-radius: 10px; }
+    .btn-primary {
+      background: var(--text-primary);
+      color: var(--bg-base);
+      border-color: var(--text-primary);
+    }
+    .btn-primary:hover { opacity: 0.9; background: var(--text-primary); }
+    .btn-gold {
+      background: linear-gradient(135deg, #c7881f, #a66c11);
+      color: #ffffff;
+      border-color: #a66c11;
+    }
+    .btn-gold:hover { filter: brightness(1.06); background: linear-gradient(135deg, #d3942a, #b37615); }
+    body[data-theme="dark"] .btn-gold {
+      background: linear-gradient(135deg, #e2b45a, #c79335);
+      color: #090c11;
+      border-color: #f0c975;
+    }
+
+    svg.ic { width: 16px; height: 16px; stroke: currentColor; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+    /* Hero */
+    .hero { padding: 64px 0 42px; }
+    @media (max-width: 640px) { .hero { padding: 40px 0 32px; } }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      margin: 0 0 18px;
+      font-family: var(--font-serif);
+      font-size: clamp(2.15rem, 5vw, 3.35rem);
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+      max-width: 19ch;
+    }
+    .hero-lead {
+      margin: 0 0 24px;
+      font-size: 18.5px;
+      line-height: 1.6;
+      color: var(--text-secondary);
+      max-width: 60ch;
+    }
+    @media (max-width: 640px) { .hero-lead { font-size: 16.5px; } }
+
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 16px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin-bottom: 28px;
+    }
+    .meta-strip span { display: inline-flex; align-items: center; gap: 6px; }
+
+    .toc-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 16px 18px;
+      border-radius: 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+    }
+    .toc-label {
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+    .toc-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      transition: all var(--transition);
+    }
+    .toc-pill:hover { color: var(--text-primary); border-color: var(--gold-border); background: var(--gold-soft); }
+
+    /* Chapters */
+    .chapter {
+      padding: 52px 0;
+      border-top: 1px solid var(--border);
+    }
+    @media (max-width: 640px) { .chapter { padding: 38px 0; } }
+    .chapter-num {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 8px;
+    }
+    .chapter h2 {
+      margin: 0 0 14px;
+      font-family: var(--font-serif);
+      font-size: clamp(1.6rem, 3.2vw, 2.25rem);
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+    }
+    .chapter p {
+      margin: 0 0 16px;
+      color: var(--text-secondary);
+    }
+    .chapter p strong { color: var(--text-primary); }
+
+    .analogy-callout {
+      margin: 22px 0 26px;
+      padding: 18px 22px;
+      border-radius: 16px;
+      border-left: 4px solid var(--gold);
+      background: var(--bg-surface);
+      border-top: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+    }
+    .analogy-callout strong {
+      display: block;
+      font-family: var(--font-serif);
+      font-size: 17.5px;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+    }
+    .analogy-callout p { margin: 0; font-size: 15.5px; }
+
+    .rule-banner {
+      margin: 24px 0;
+      padding: 22px 24px;
+      border-radius: 16px;
+      background: var(--emerald-soft);
+      border: 1px solid var(--emerald-border);
+      font-family: var(--font-serif);
+      font-size: 19.5px;
+      line-height: 1.45;
+      color: var(--text-primary);
+    }
+    .rule-banner span {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--emerald);
+      margin-bottom: 6px;
+    }
+
+    /* Interactive Widget Container */
+    .widget {
+      margin: 26px 0 20px;
+      padding: 24px;
+      border-radius: 20px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-card);
+    }
+    @media (max-width: 640px) { .widget { padding: 18px; } }
+    .widget-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .widget-kicker {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+    }
+    .widget-title {
+      margin: 4px 0 4px;
+      font-family: var(--font-serif);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .widget-sub {
+      margin: 0 0 16px;
+      font-size: 14.5px;
+      color: var(--text-muted);
+    }
+
+    /* Pill Selector Tabs */
+    .pill-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+    }
+    .sel-pill {
+      min-height: 42px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      font-weight: 600;
+      text-align: left;
+      transition: all var(--transition);
+    }
+    .sel-pill:hover { background: var(--bg-hover); color: var(--text-primary); }
+    .sel-pill[aria-pressed="true"] {
+      background: var(--text-primary);
+      color: var(--bg-base);
+      border-color: var(--text-primary);
+    }
+
+    /* Status Badges & Rows */
+    .status-list {
+      display: grid;
+      gap: 10px;
+    }
+    .status-row {
+      display: grid;
+      grid-template-columns: minmax(170px, 230px) 1fr;
+      gap: 12px;
+      align-items: start;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+    @media (max-width: 640px) { .status-row { grid-template-columns: 1fr; gap: 6px; } }
+    .status-who { font-weight: 600; font-size: 14px; color: var(--text-primary); }
+    .status-val { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+    .badge.good { color: var(--emerald); background: var(--emerald-soft); border-color: var(--emerald-border); }
+    .badge.warn { color: var(--amber); background: var(--amber-soft); border-color: var(--amber-border); }
+    .badge.risk { color: var(--rose); background: var(--rose-soft); border-color: var(--rose-border); }
+    .badge.neutral { color: var(--blue); background: var(--blue-soft); border-color: var(--blue-border); }
+
+    .widget-takeaway {
+      margin-top: 14px;
+      padding: 13px 16px;
+      border-radius: 12px;
+      background: var(--gold-soft);
+      border: 1px solid var(--gold-border);
+      font-size: 14.5px;
+      color: var(--text-primary);
+    }
+
+    /* Two-column Comparison Cards */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin: 22px 0;
+    }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+    .card {
+      padding: 22px;
+      border-radius: 16px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-card);
+    }
+    .card h3 {
+      margin: 10px 0 8px;
+      font-family: var(--font-serif);
+      font-size: 19px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .card p { margin: 0; font-size: 15px; color: var(--text-secondary); }
+
+    /* Interactive 5-Envelope Simulator */
+    .envelope-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 760px) { .envelope-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .env-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      padding: 13px 12px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      text-align: left;
+      transition: all var(--transition);
+    }
+    .env-btn:hover { background: var(--bg-hover); transform: translateY(-1px); }
+    .env-btn[aria-pressed="true"] {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+      box-shadow: 0 0 0 2px var(--emerald-border);
+    }
+    .env-num {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+    .env-btn[aria-pressed="true"] .env-num { color: var(--emerald); font-weight: 700; }
+    .env-name { font-size: 13.5px; font-weight: 600; line-height: 1.3; }
+    .env-state { font-size: 12px; color: var(--text-muted); margin-top: auto; }
+    .env-btn[aria-pressed="true"] .env-state { color: var(--emerald); font-weight: 600; }
+
+    .vault-pair {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 680px) { .vault-pair { grid-template-columns: 1fr; } }
+    .vault-box {
+      padding: 18px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--bg-elevated);
+      transition: all var(--transition);
+    }
+    .vault-box.unlocked {
+      border-color: var(--emerald);
+      background: var(--emerald-soft);
+    }
+    .vault-box.sealed-forever {
+      border-color: var(--gold-border);
+      background: var(--gold-soft);
+    }
+    .vault-box h4 {
+      margin: 8px 0 6px;
+      font-family: var(--font-serif);
+      font-size: 17.5px;
+      color: var(--text-primary);
+    }
+    .vault-box p { margin: 0; font-size: 14px; color: var(--text-secondary); }
+    .vault-docs {
+      margin: 10px 0 0;
+      padding-left: 18px;
+      font-size: 13.5px;
+      color: var(--text-primary);
+    }
+    .vault-docs li { margin-bottom: 4px; }
+
+    /* 4-Question Checkup Card */
+    .fair-credit {
+      padding: 13px 16px;
+      border-radius: 12px;
+      background: var(--blue-soft);
+      border: 1px solid var(--blue-border);
+      font-size: 14.5px;
+      color: var(--text-primary);
+      margin-bottom: 14px;
+    }
+    .fair-credit strong { color: var(--blue); }
+    .q-list { display: grid; gap: 10px; }
+    .q-row {
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+    }
+    .q-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 5px;
+    }
+    .q-label { font-weight: 600; font-size: 14.5px; color: var(--text-primary); }
+    .q-desc { font-size: 14px; color: var(--text-secondary); margin: 0; }
+
+    /* Expandable Primary Sources */
+    .source-box {
+      margin-top: 18px;
+      padding: 14px 18px;
+      border-radius: 14px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      color: var(--text-secondary);
+    }
+    .source-box > summary {
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--text-primary);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 32px;
+    }
+    .source-box > summary::after { content: "Read primary source ▾"; font-size: 12.5px; color: var(--gold); }
+    .source-box[open] > summary::after { content: "Hide source ▴"; }
+    .source-box[open] > summary { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .source-box a { color: var(--gold); text-decoration: underline; text-underline-offset: 3px; }
+    .source-box ul { margin: 8px 0 0; padding-left: 18px; }
+    .source-box li { margin-bottom: 6px; }
+
+    /* Ending Vahren Soft Card */
+    .soft-cta {
+      margin: 24px 0 12px;
+      padding: 28px;
+      border-radius: 20px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--gold-border);
+      box-shadow: var(--shadow-card);
+    }
+    .soft-cta h2 {
+      margin: 8px 0 10px;
+      font-family: var(--font-serif);
+      font-size: clamp(1.45rem, 2.8vw, 1.95rem);
+    }
+    .soft-cta p { margin: 0 0 16px; color: var(--text-secondary); }
+    .cta-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+    .alpha-note {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-muted);
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    footer {
+      padding: 32px 0 56px;
+      border-top: 1px solid var(--border);
+      font-size: 13.5px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
+    .footer-links a { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+
+    /* Clean Print Layout so anyone can print this guide for family */
+    @media print {
+      body, body[data-theme="dark"] {
+        background: #ffffff !important;
+        color: #111111 !important;
+        font-size: 11pt;
+        line-height: 1.5;
+      }
+      body::before, .topbar, .read-progress, .toc-bar, .no-print, .cta-row { display: none !important; }
+      .chapter { padding: 18pt 0; page-break-inside: avoid; }
+      .widget, .card, .analogy-callout, .soft-cta {
+        box-shadow: none !important;
+        border: 1px solid #cccccc !important;
+        background: #ffffff !important;
+        break-inside: avoid;
+      }
+      .source-box { display: block; }
+    }
+  </style>
+</head>
+<body data-theme="paper">
+  <div class="read-progress" id="readProgress" aria-hidden="true"></div>
+  <a href="#main-content" class="skip-link">Skip to guide</a>
+
+  <header class="topbar">
+    <div class="wrap-wide topbar-inner">
+      <a href="../" class="brand" aria-label="Back to Vahren home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </span>
+        <span class="brand-title">Vahren</span>
+        <span class="brand-sep hide-sm">/</span>
+        <span class="hide-sm">Plain-English Privacy Guide</span>
+      </a>
+
+      <div class="topbar-actions">
+        <div class="theme-switch" role="group" aria-label="Reading theme">
+          <button type="button" class="theme-btn" data-set-theme="paper" aria-pressed="true" onclick="setTheme('paper')">Paper</button>
+          <button type="button" class="theme-btn" data-set-theme="dark" aria-pressed="false" onclick="setTheme('dark')">Dark</button>
+        </div>
+        <button type="button" class="btn btn-sm hide-sm no-print" onclick="window.print()">
+          <svg class="ic" viewBox="0 0 24 24"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          Print Guide
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <div class="wrap hero">
+      <div class="eyebrow">A 5-Minute Plain-English Guide · Updated for 2026</div>
+      <h1>What "Truly Secure" Means in This New World</h1>
+      <p class="hero-lead">
+        Most thoughtful people already use Face ID, strong passwords, and "Temporary Chat" — and reasonably assume their private life is protected. Here is a calm, jargon-free look at what actually changed, plus four simple questions you can ask about <em>any</em> app you trust with your personal thoughts.
+      </p>
+
+      <div class="meta-strip">
+        <span>~5 minute read</span>
+        <span>·</span>
+        <span>Plain English (zero crypto jargon)</span>
+        <span>·</span>
+        <span>Fair to everyday tools</span>
+        <span>·</span>
+        <span>Zero trackers · Print-friendly</span>
+      </div>
+
+      <nav class="toc-bar" aria-label="Guide sections">
+        <div class="toc-label">Five Everyday Shifts</div>
+        <a class="toc-pill" href="#shift-1">1. Front-door lock vs. safe</a>
+        <a class="toc-pill" href="#shift-2">2. Cloud AI &amp; 2026 court rules</a>
+        <a class="toc-pill" href="#shift-3">3. "Save Now, Read Later"</a>
+        <a class="toc-pill" href="#shift-4">4. When something happens to you</a>
+        <a class="toc-pill" href="#shift-5">5. 4-question app checkup</a>
+        <a class="toc-pill" href="#limits">Honest limits</a>
+      </nav>
+    </div>
+
+    <!-- CHAPTER 1 -->
+    <section class="chapter" id="shift-1">
+      <div class="wrap">
+        <div class="chapter-num">Shift 01 · The Spare Key Problem</div>
+        <h2>A password is a front-door lock, not a safe.</h2>
+        <p>
+          For twenty years, "good security" meant one thing: pick a strong password, turn on Face ID, and keep strangers out of your account. That advice is still helpful — it stops someone walking past your desk or guessing your login.
+        </p>
+        <p>
+          What it <em>doesn't</em> change is where your notes actually live, or who holds the master key behind the scenes.
+        </p>
+
+        <div class="analogy-callout">
+          <strong>The Landlord's Spare Key</strong>
+          <p>
+            Think of a standard cloud notes app like a locked apartment. Your password keeps strangers off your hallway — <strong>but the building owner still holds a spare key.</strong> Most days, they never use it. Yet if the company gets hacked, changes its terms of service, sells to a new owner, or receives a legal subpoena, that spare key opens your drawer without asking you.
+          </p>
+        </div>
+
+        <div class="widget" aria-label="Interactive comparison of who holds a copy of your note">
+          <div class="widget-head">
+            <div>
+              <div class="widget-kicker">Interactive Check #1</div>
+              <h3 class="widget-title">Who Holds a Copy of Your Note?</h3>
+            </div>
+          </div>
+          <p class="widget-sub">Pick where you normally write a sensitive personal note to see who can read it — today or years from now.</p>
+
+          <div class="pill-group" role="group" aria-label="Storage setup options" id="copyPills">
+            <button type="button" class="sel-pill" data-copy="cloud_notes" aria-pressed="true">Standard Cloud Notes</button>
+            <button type="button" class="sel-pill" data-copy="cloud_ai" aria-pressed="false">Cloud AI Chat</button>
+            <button type="button" class="sel-pill" data-copy="local_plain" aria-pressed="false">Plain Laptop Folder</button>
+            <button type="button" class="sel-pill" data-copy="local_vault" aria-pressed="false">Local Encrypted Vault</button>
+          </div>
+
+          <div class="status-list" id="copyRows" aria-live="polite"></div>
+          <div class="widget-takeaway" id="copyTakeaway" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 2 -->
+    <section class="chapter" id="shift-2">
+      <div class="wrap">
+        <div class="chapter-num">Shift 02 · The AI Confidant Trap</div>
+        <h2>Why talking to cloud AI changed the rules in 2026.</h2>
+        <p>
+          For the first time in history, millions of people are typing their most vulnerable thoughts — health scares, marriage doubts, career conflicts, even legal questions — into a friendly chat box. Because the screen feels quiet and empathetic, our brain treats it like a therapist's office or an attorney's desk.
+        </p>
+        <p>
+          <strong>Legally and technically, it is neither.</strong> When you confide in a licensed doctor, therapist, or lawyer, centuries of law protect that conversation from being forced into open court. When you type the exact same words into a cloud AI company's website, you are sending a copy to a third-party corporation.
+        </p>
+        <p>
+          In February 2026, a U.S. federal court (<em>United States v. Heppner</em>) made this crystal clear: conversations with a consumer cloud AI carry <strong>no automatic courtroom privilege</strong> — and pasting advice from your lawyer into a public AI chat can even waive the privilege you originally had.
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="badge warn">A Policy Promise</span>
+            <h3>"We won't train on your chats"</h3>
+            <p>
+              Turning off training or clicking "Temporary Chat" is better than nothing, but it is still just a corporate policy. Your words still travel to company servers, can be retained for safety reviews or legal preservation orders, and depend on what the company's terms say next year.
+            </p>
+          </article>
+          <article class="card">
+            <span class="badge good">A Physical Fact</span>
+            <h3>"Your words never left your computer"</h3>
+            <p>
+              When you write offline — and when any reflection or AI runs strictly on your own laptop — no third-party company ever receives a copy. A company cannot be hacked for, pressured for, or subpoenaed for records it never possessed.
+            </p>
+          </article>
+        </div>
+
+        <details class="source-box">
+          <summary>Verify the primary source (2026 court ruling &amp; honest legal boundary)</summary>
+          <ul>
+            <li><strong><em>United States v. Heppner</em> (S.D.N.Y., Feb 2026):</strong> Confirmed that consumer cloud AI interactions are third-party disclosures without automatic attorney-client privilege or work-product protection. See the <a href="https://www.americanbar.org/groups/litigation/resources/newsletters/corporate-counsel/ai-communications-not-privileged-what-united-states-heppner-means-corporate-clients/" target="_blank" rel="noopener">American Bar Association Litigation Section analysis</a>.</li>
+            <li><strong>Honest boundary:</strong> Keeping notes offline eliminates <em>third-party company possession</em>, which is a major practical protection — but <strong>no software app creates statutory legal privilege.</strong> True attorney-client or doctor-patient privilege only comes from communicating directly with a retained licensed attorney or clinician.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <!-- CHAPTER 3 -->
+    <section class="chapter" id="shift-3">
+      <div class="wrap">
+        <div class="chapter-num">Shift 03 · Time Is Now an Adversary</div>
+        <h2>Why "scrambled on someone else's server" isn't forever.</h2>
+        <p>
+          Even when a cloud app truly scrambles (encrypts) your files before storing them, a new reality has entered the picture: <strong>storage is practically free, and tomorrow's computers will be dramatically better at picking yesterday's locks.</strong>
+        </p>
+
+        <div class="analogy-callout">
+          <strong>"Save Now, Read Later"</strong>
+          <p>
+            Imagine someone copies a locked briefcase today and sets it on a shelf. They can't open it tonight. But if that briefcase holds your medical records, personal journals, or family secrets meant to stay private for 30 or 50 years, they only have to wait for future quantum computers — or AI-assisted math breakthroughs — to crack an older lock.
+          </p>
+        </div>
+
+        <p>
+          This isn't science fiction: major browser makers and standards bodies are already retiring older internet locks (for example, Google Chrome announced the phase-out of older P-256 website root certificates starting in March 2027), and cryptographers are rolling out newer "post-quantum" locks built to resist future machines.
+        </p>
+
+        <div class="rule-banner">
+          <span>The Simplest Rule of Thumb</span>
+          What never gets uploaded to a server can never be copied off it.
+        </div>
+
+        <p>
+          You don't need to memorize cryptography acronyms. Just remember two common-sense layers: use modern locks whenever data <em>must</em> travel across the internet — and for the deepest archive of your personal life, prefer tools that keep it strictly off third-party servers by default.
+        </p>
+
+        <details class="source-box">
+          <summary>Verify the primary sources (browser lock transitions &amp; AI-assisted math)</summary>
+          <ul>
+            <li><strong>Chrome P-256 CA Retirement (March 2027):</strong> <a href="https://blog.google/security/keeping-https-connections-safe-in-chrome/" target="_blank" rel="noopener">Google Security Blog — Keeping HTTPS Connections Safe in Chrome</a> explains why internet infrastructure is transitioning away from older public-key assumptions.</li>
+            <li><strong>AI-Assisted Cryptanalysis (2026):</strong> <a href="https://www.cwi.nl/en/news/ai-helps-uncover-weakness-in-cryptographic-method-of-amsterdamleiden-researchers/" target="_blank" rel="noopener">CWI Amsterdam / Leiden news</a> documented how AI-assisted proof search helped uncover a weakness in a candidate lattice scheme (HAWK), reinforcing why conservative, standardized designs (NIST FIPS 203 &amp; FIPS 205) and local non-possession matter together.</li>
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <!-- CHAPTER 4 -->
+    <section class="chapter" id="shift-4">
+      <div class="wrap">
+        <div class="chapter-num">Shift 04 · Security That Survives Real Life</div>
+        <h2>The trap nobody talks about: what happens when you're gone?</h2>
+        <p>
+          Traditional security advice stops at <em>"use a 25-character password and never tell a soul."</em> That works great on paper — right up until a sudden hospital stay or death in the family.
+        </p>
+        <p>
+          Suddenly, all-or-nothing security forces a cruel trade-off:
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="badge warn">Trap A · Leave One Master Password</span>
+            <h3>Your family sees everything — even your raw diary</h3>
+            <p>
+              If you leave one password in a drawer so your spouse can find the home deed and insurance policies, they also inherit every unfiltered 2 a.m. vent, therapy note, and private draft you never meant anyone else to read.
+            </p>
+          </article>
+          <article class="card">
+            <span class="badge risk">Trap B · Keep It Completely Secret</span>
+            <h3>Your family is locked out when they need help most</h3>
+            <p>
+              If you keep everything locked strictly to yourself, your diary stays private — but the people you love are left scrambling for wills, bank lists, life insurance, and final letters during the hardest week of their lives.
+            </p>
+          </article>
+        </div>
+
+        <p>
+          <strong>Truly human security uses two separate locks:</strong> one private space that dies with you, and one practical <strong>Family Folder</strong> split across <strong>5 sealed paper envelopes</strong> held by trusted people or safe places. No 1 or 2 envelopes can open anything alone — and any 3 brought together unlock <em>only</em> the Family Folder.
+        </p>
+
+        <div class="widget" aria-label="Interactive 5-Envelope Family Test">
+          <div class="widget-head">
+            <div>
+              <div class="widget-kicker">Interactive Check #2</div>
+              <h3 class="widget-title">Try the 5-Envelope Family Test</h3>
+            </div>
+            <button type="button" class="btn btn-sm no-print" id="btnResetEnvelopes">Reset Envelopes</button>
+          </div>
+          <p class="widget-sub">
+            Click any envelopes below to simulate loved ones bringing them together. Watch what happens at 1, 2, 3 — and even all 5 envelopes.
+          </p>
+
+          <div class="envelope-grid" id="envelopeGrid" role="group" aria-label="Five sealed family envelopes"></div>
+
+          <div class="vault-pair" aria-live="polite">
+            <div class="vault-box" id="familyVaultBox">
+              <span class="badge warn" id="familyBadge">Locked · 0 of 3 Envelopes</span>
+              <h4>Family Folder (Wills, Deeds &amp; Letters)</h4>
+              <p id="familyDesc">Bring any 3 envelopes together to open practical documents for loved ones.</p>
+              <ul class="vault-docs" id="familyDocs" hidden>
+                <li><strong>Home Deed &amp; Mortgage Info</strong> (PDF attached)</li>
+                <li><strong>Life Insurance &amp; Emergency Contacts</strong></li>
+                <li><strong>Personal Farewell Letters to Family</strong></li>
+              </ul>
+            </div>
+
+            <div class="vault-box sealed-forever" id="diaryVaultBox">
+              <span class="badge neutral">Permanently Private · Separate Key</span>
+              <h4>Personal Diary (Unfiltered Thoughts)</h4>
+              <p id="diaryDesc">
+                Always stays locked. Even if someone collects all 5 Family Envelopes, they mathematically cannot open your personal diary.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 5 -->
+    <section class="chapter" id="shift-5">
+      <div class="wrap">
+        <div class="chapter-num">Shift 05 · A Simple Checkup Anyone Can Run</div>
+        <h2>Four questions to ask about any app holding your life.</h2>
+        <p>
+          You don't have to throw away every tool you love — different tools shine at different jobs. Good security simply means matching the tool to what you are putting inside it.
+        </p>
+        <p>
+          Click any everyday tool below for a <strong>fair, honest checkup</strong> across the four questions that actually matter in 2026:
+        </p>
+
+        <div class="widget" aria-label="4-Question App Checkup">
+          <div class="widget-head">
+            <div>
+              <div class="widget-kicker">Interactive Check #3</div>
+              <h3 class="widget-title">Check Where Your Thoughts Live Today</h3>
+            </div>
+          </div>
+          <p class="widget-sub">Select a tool below to see what it does well — and how it answers the four privacy questions.</p>
+
+          <div class="pill-group" role="group" aria-label="Everyday apps to compare" id="appCheckPills">
+            <button type="button" class="sel-pill" data-app="apple_default" aria-pressed="true">Apple Notes (Default)</button>
+            <button type="button" class="sel-pill" data-app="apple_adp" aria-pressed="false">Apple Notes (ADP On)</button>
+            <button type="button" class="sel-pill" data-app="google_docs" aria-pressed="false">Google Docs / Keep</button>
+            <button type="button" class="sel-pill" data-app="chatgpt_claude" aria-pressed="false">ChatGPT / Claude</button>
+            <button type="button" class="sel-pill" data-app="notion" aria-pressed="false">Notion</button>
+            <button type="button" class="sel-pill" data-app="obsidian" aria-pressed="false">Obsidian (Local)</button>
+            <button type="button" class="sel-pill" data-app="signal" aria-pressed="false">Signal</button>
+            <button type="button" class="sel-pill" data-app="vahren" aria-pressed="false">Vahren (Preview)</button>
+          </div>
+
+          <div class="fair-credit" id="appFairCredit" aria-live="polite"></div>
+          <div class="q-list" id="appQuestions" aria-live="polite"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHAPTER 6: HONEST LIMITS -->
+    <section class="chapter" id="limits">
+      <div class="wrap">
+        <div class="chapter-num">No Magic · Honest Boundaries</div>
+        <h2>What no software can do for you.</h2>
+        <p>
+          Be wary of any privacy app that promises "unbreakable" or "100% bulletproof" protection. Real security is always a partnership between verifiable software and four simple human habits:
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="badge neutral">Habit 1</span>
+            <h3>Use a real passphrase — and print a backup</h3>
+            <p>
+              Three or four everyday words together (like <em>"blue garden coffee Tuesday"</em>) are both easier to remember and far harder to guess than a short word with a symbol. If no company holds your key, nobody can email you a reset link — so keep a printed backup key in a safe place at home.
+            </p>
+          </article>
+          <article class="card">
+            <span class="badge neutral">Habit 2</span>
+            <h3>Keep your computer or phone healthy</h3>
+            <p>
+              Encryption protects your files while they are locked. If a laptop already has spyware installed — or you leave it unlocked at a coffee shop — any app open on your screen can be seen. Keep automatic system updates turned on and use a short auto-lock timer.
+            </p>
+          </article>
+          <article class="card">
+            <span class="badge neutral">Habit 3</span>
+            <h3>Keep an encrypted backup off your laptop</h3>
+            <p>
+              Computers break, get spilled on, and get stolen. Keeping an encrypted backup copy on an external drive or your own home backup box ensures a hardware accident never wipes out a decade of memories or family documents.
+            </p>
+          </article>
+          <article class="card">
+            <span class="badge neutral">Habit 4</span>
+            <h3>Remember: software is not a lawyer or doctor</h3>
+            <p>
+              Offline tools keep third-party companies from collecting, leaking, or handing over your words. That is a massive real-world upgrade — but courtroom privilege only exists when you communicate directly with a licensed attorney or clinician.
+            </p>
+          </article>
+        </div>
+
+        <!-- SOFT INTRO TO VAHREN (~15% OF PAGE) -->
+        <div class="soft-cta">
+          <div class="widget-kicker">One Open-Source Example Built Around These Rules</div>
+          <h2>Meet Vahren — a quiet journal &amp; Family Folder built to pass this checkup.</h2>
+          <p>
+            We wrote this guide because everyone deserves plain-English privacy literacy — whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS journal built around these four answers — 100% offline on your Mac, 1-second Touch ID unlock, optional on-device AI, and printable 3-of-5 Family Envelopes — you can explore Vahren below.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-gold" href="../">Explore Vahren &rarr;</a>
+            <a class="btn" href="../prototype/vahren-prototype.html">Try Interactive Preview in Browser</a>
+            <button type="button" class="btn no-print" onclick="window.print()">Print Guide for Family</button>
+          </div>
+          <p class="alpha-note">
+            <strong>Honest Status (v0.2.0-alpha · Pre-Audit):</strong> Vahren is open-source (Apache-2.0) and signed &amp; notarized by Apple, but has <strong>not yet completed its first independent external security audit</strong>. Keep backups and do not rely on early preview builds for life-critical secrets until Audit #1 is published.
+          </p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <div><strong>Plain-English Privacy Guide</strong> · Published by <a href="../" style="text-decoration:underline;text-underline-offset:3px;">Vahren</a> · Share freely (CC-BY-SA 4.0).</div>
+    <div class="footer-links">
+      <a href="../">Back to Vahren</a>
+      <a href="https://github.com/ericrall/vahren/blob/main/docs/WHAT-TRULY-SECURE-MEANS.md" target="_blank" rel="noopener">Markdown Edition</a>
+      <a href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a>
+      <span>Zero cookies · Zero trackers</span>
+    </div>
+  </footer>
+
+  <script>
+    // Theme Toggle (defaults to Warm Linen Paper; remembers choice locally without cookies or network calls)
+    function setTheme(theme) {
+      const next = theme === 'dark' ? 'dark' : 'paper';
+      document.body.setAttribute('data-theme', next);
+      document.querySelectorAll('[data-set-theme]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.getAttribute('data-set-theme') === next));
+      });
+      try { window.localStorage.setItem('vahren_guide_theme', next); } catch {}
+    }
+
+    try {
+      const savedTheme = window.localStorage.getItem('vahren_guide_theme');
+      if (savedTheme === 'dark' || savedTheme === 'paper') setTheme(savedTheme);
+    } catch {}
+
+    // Subtle Reading Progress Bar
+    window.addEventListener('scroll', () => {
+      const el = document.getElementById('readProgress');
+      if (!el) return;
+      const doc = document.documentElement;
+      const scrollable = doc.scrollHeight - window.innerHeight;
+      const pct = scrollable > 0 ? Math.min(100, Math.max(0, (window.scrollY / scrollable) * 100)) : 0;
+      el.style.width = pct.toFixed(1) + '%';
+    }, { passive: true });
+
+    // -------------------------------------------------------------------------
+    // WIDGET 1: Who Holds a Copy of Your Note?
+    // -------------------------------------------------------------------------
+    const COPY_SCENARIOS = {
+      cloud_notes: {
+        rows: [
+          { who: 'You (on your own device)', level: 'good', badge: 'Readable', detail: 'Convenient across phone, browser, and laptop.' },
+          { who: 'Company servers', level: 'risk', badge: 'Holds readable copy', detail: 'The provider holds the key (unless you manually enable full end-to-end encryption).' },
+          { who: 'Court subpoena or buyout', level: 'risk', badge: 'Company can hand over', detail: 'Because the company can read your note, a legal order or new owner can access it.' },
+          { who: 'Future breach ("Save Now, Read Later")', level: 'risk', badge: 'Server copy at risk', detail: 'Your private archive lives on a central target alongside millions of other accounts.' },
+          { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Open in browser / app', detail: 'Usually stays logged in indefinitely.' },
+          { who: 'Your family if you are gone', level: 'warn', badge: 'All-or-nothing', detail: 'Either locked out by account recovery rules, or handed your entire life unfiltered.' }
+        ],
+        takeaway: 'Takeaway: Great for grocery lists and shared trip plans — risky for unfiltered personal journals or sensitive legal/medical notes.'
+      },
+      cloud_ai: {
+        rows: [
+          { who: 'You (on your own device)', level: 'warn', badge: 'Online account only', detail: 'Lives inside a vendor web/app account.' },
+          { who: 'AI company servers', level: 'risk', badge: 'Receives every word', detail: 'Even with "training off," your prompts are processed and may be logged for safety or legal holds.' },
+          { who: 'Court subpoena (post-2026)', level: 'risk', badge: 'Zero automatic privilege', detail: 'Federal courts ruled consumer AI chats are third-party disclosures, not privileged records.' },
+          { who: 'Future breach or policy shift', level: 'risk', badge: 'Server copy at risk', detail: 'Long-term retention and terms can change after you press Send.' },
+          { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Visible in chat history', detail: 'Past conversations sit in the browser sidebar unless deleted.' },
+          { who: 'Your family if you are gone', level: 'warn', badge: 'Usually inaccessible', detail: 'No structured way to hand over essential family records.' }
+        ],
+        takeaway: 'Takeaway: Wonderful for brainstorming recipes, code, or travel ideas — never treat a cloud AI chat box like a doctor or attorney.'
+      },
+      local_plain: {
+        rows: [
+          { who: 'You (on your own device)', level: 'good', badge: 'You own the files', detail: 'Plain Markdown or text files stored directly on your hard drive.' },
+          { who: 'Company servers', level: 'good', badge: 'None (offline)', detail: 'No vendor server holds a copy unless you put the folder inside iCloud/Dropbox.' },
+          { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company can be bought out or quietly subpoenaed behind your back.' },
+          { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Off cloud servers', detail: 'Never uploaded to a central cloud server in the first place.' },
+          { who: 'Someone at your unlocked laptop', level: 'risk', badge: 'Readable in Finder', detail: 'Any app, family member, or Spotlight search can read plain files while logged in.' },
+          { who: 'Your family if you are gone', level: 'warn', badge: 'All-or-nothing', detail: 'Anyone who gets into your laptop sees both your wills and your raw private diary.' }
+        ],
+        takeaway: 'Takeaway: A huge step up from cloud accounts — just lacks an app-level safe lock and selective family handoff.'
+      },
+      local_vault: {
+        rows: [
+          { who: 'You (on your own device)', level: 'good', badge: '1-second local access', detail: 'Encrypted right on your computer; unlocks quickly with Touch ID or passphrase.' },
+          { who: 'Company servers', level: 'good', badge: 'None (zero cloud copy)', detail: 'No account, no cloud database, no spare key held by any vendor.' },
+          { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company possesses your vault or key — and open formats prevent lock-in.' },
+          { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Never uploaded', detail: 'What never leaves your computer cannot be harvested off someone else\'s server.' },
+          { who: 'Someone at your unlocked laptop', level: 'good', badge: 'Auto-locks separately', detail: 'Stays scrambled on disk, excluded from Spotlight, and auto-locks when you step away.' },
+          { who: 'Your family if you are gone', level: 'good', badge: 'Selective (with 2 locks)', detail: 'With separate keys (like 3-of-5 envelopes), practical family files open while your diary stays private.' }
+        ],
+        takeaway: 'Takeaway: This is what "truly secure" looks like in 2026 — your own locked safe at home, paired with a calm plan for the people you love.'
+      }
+    };
+
+    function renderCopyWidget(key) {
+      const data = COPY_SCENARIOS[key];
+      if (!data) return;
+      document.querySelectorAll('#copyPills [data-copy]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.getAttribute('data-copy') === key));
+      });
+      const rowsEl = document.getElementById('copyRows');
+      rowsEl.innerHTML = data.rows.map((r) => `
+        <div class="status-row">
+          <div class="status-who">${r.who}</div>
+          <div class="status-val">
+            <span class="badge ${r.level}">${r.badge}</span>
+            <span>${r.detail}</span>
+          </div>
+        </div>
+      `).join('');
+      document.getElementById('copyTakeaway').textContent = data.takeaway;
+    }
+
+    document.querySelectorAll('#copyPills [data-copy]').forEach((btn) => {
+      btn.addEventListener('click', () => renderCopyWidget(btn.getAttribute('data-copy')));
+    });
+    renderCopyWidget('cloud_notes');
+
+    // -------------------------------------------------------------------------
+    // WIDGET 2: 5-Envelope Family Test
+    // -------------------------------------------------------------------------
+    const ENVELOPES = [
+      { id: 1, name: 'Home Safe' },
+      { id: 2, name: 'Partner / Spouse' },
+      { id: 3, name: 'Sibling' },
+      { id: 4, name: 'Best Friend' },
+      { id: 5, name: 'Family Attorney' }
+    ];
+    const selectedEnvelopes = new Set();
+
+    function renderEnvelopes() {
+      const grid = document.getElementById('envelopeGrid');
+      grid.innerHTML = ENVELOPES.map((env) => {
+        const active = selectedEnvelopes.has(env.id);
+        return `
+          <button type="button" class="env-btn" data-env-id="${env.id}" aria-pressed="${active}">
+            <span class="env-num">Envelope #${env.id}</span>
+            <span class="env-name">${env.name}</span>
+            <span class="env-state">${active ? '✓ Brought to table' : 'Click to add'}</span>
+          </button>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('[data-env-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = Number(btn.getAttribute('data-env-id'));
+          if (selectedEnvelopes.has(id)) selectedEnvelopes.delete(id);
+          else selectedEnvelopes.add(id);
+          renderEnvelopes();
+        });
+      });
+
+      const count = selectedEnvelopes.size;
+      const unlocked = count >= 3;
+      const famBox = document.getElementById('familyVaultBox');
+      const famBadge = document.getElementById('familyBadge');
+      const famDesc = document.getElementById('familyDesc');
+      const famDocs = document.getElementById('familyDocs');
+      const diaryDesc = document.getElementById('diaryDesc');
+
+      famBox.classList.toggle('unlocked', unlocked);
+      if (unlocked) {
+        famBadge.className = 'badge good';
+        famBadge.textContent = `Unlocked · ${count} of 5 Envelopes Combined`;
+        famDesc.textContent = 'Your loved ones receive a clean, printable Family Binder with zero password needed:';
+        famDocs.hidden = false;
+      } else {
+        famBadge.className = 'badge warn';
+        famBadge.textContent = `Locked · ${count} of 3 Needed`;
+        famDesc.textContent = count === 0
+          ? 'Bring any 3 envelopes together to open practical documents for loved ones.'
+          : `${count} envelope${count === 1 ? '' : 's'} alone reveals zero words. Add ${3 - count} more to unlock the Family Folder.`;
+        famDocs.hidden = true;
+      }
+
+      diaryDesc.textContent = count === 5
+        ? 'Even with all 5 Family Envelopes on the table, your Personal Diary remains 100% locked. It uses a completely separate key that was never split into those envelopes.'
+        : 'Always stays locked. Even if someone collects all 5 Family Envelopes, they mathematically cannot open your personal diary.';
+    }
+
+    document.getElementById('btnResetEnvelopes').addEventListener('click', () => {
+      selectedEnvelopes.clear();
+      renderEnvelopes();
+    });
+    renderEnvelopes();
+
+    // -------------------------------------------------------------------------
+    // WIDGET 3: 4-Question App Checkup (Fair & Balanced)
+    // -------------------------------------------------------------------------
+    const APP_CHECKS = {
+      apple_default: {
+        credit: 'Fair credit: Apple Notes is fast, reliable, and syncs effortlessly across iPhone and Mac — great for everyday lists and quick notes.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Apple holds a key', desc: 'By default, iCloud stores standard notes in a form Apple can unlock if legally compelled or during account recovery.' },
+          { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes (default settings)', desc: 'Unless you manually turn on Advanced Data Protection, Apple can produce iCloud note backups in response to valid legal requests.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Mixed (on-device + cloud)', desc: 'Apple Intelligence runs some tasks on-device, but sends larger requests to Private Cloud Compute or optional ChatGPT.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Apple Legacy Contact grants access to your entire iCloud account at once — you cannot separate practical files from raw diaries.' }
+        ]
+      },
+      apple_adp: {
+        credit: 'Fair credit: Manually enabling Apple Advanced Data Protection (ADP) is one of the strongest consumer cloud upgrades available today — Apple genuinely cannot read your synced notes.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'With ADP enabled, your iCloud Notes keys stay on your trusted devices and Recovery Key — not with Apple.' },
+          { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'Protected (notes content)', desc: 'Apple cannot decrypt ADP-protected note contents. Note that ADP availability has faced regulatory restrictions in some countries (such as the UK).' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on AI settings', desc: 'Local tasks stay on-device; larger AI requests may route to Private Cloud Compute or opt-in external providers.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Recovery Contacts and Legacy Contacts still don\'t let you mathematically seal a private diary while bequeathing a Family Folder.' }
+        ]
+      },
+      google_docs: {
+        credit: 'Fair credit: Google Docs & Keep are unbeatable for real-time collaboration, shared documents, and editing from any browser.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Google holds the key', desc: 'Files are encrypted in transit and on Google\'s servers, but Google holds the decryption keys.' },
+          { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes', desc: 'Google can decrypt and produce stored Docs/Keep items under legal orders, and automated systems scan for policy violations.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud servers)', desc: 'Gemini features process your text on Google\'s cloud servers.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'warn', badge: 'Manual folder sharing only', desc: 'Inactive Account Manager can share your Drive, which easily mixes private notes with practical documents unless meticulously separated.' }
+        ]
+      },
+      chatgpt_claude: {
+        credit: 'Fair credit: Frontier cloud AI models are extraordinary for coding, learning, drafting, and working through public or non-sensitive problems.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'risk', badge: 'AI provider holds it', desc: 'Prompts and answers are decrypted on the provider\'s servers to run the model.' },
+          { q: '2. Can a company subpoena expose your chats?', level: 'risk', badge: 'Yes (no privilege)', desc: 'Confirmed in 2026 (U.S. v. Heppner): consumer AI chats have zero automatic courtroom privilege and can be subpoenaed or preserved.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Always sent to cloud', desc: 'Every sentence travels over the internet to third-party GPUs.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'Not built for this', desc: 'Chat histories aren\'t an encrypted family archive or selective estate tool.' }
+        ]
+      },
+      notion: {
+        credit: 'Fair credit: Notion is an awesome workspace for team wikis, project trackers, and structured knowledge bases.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Notion holds the key', desc: 'Notion is not end-to-end encrypted; pages are readable by Notion\'s cloud infrastructure.' },
+          { q: '2. Can a company subpoena or buyout expose notes?', level: 'risk', badge: 'Yes', desc: 'Because pages live decrypted-to-the-server in Notion\'s cloud, they are subject to subpoenas, breaches, and future ownership changes.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud AI)', desc: 'Notion AI sends your page content to third-party cloud LLM providers.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No built-in handoff', desc: 'No cryptographic separation or offline family recovery envelopes.' }
+        ]
+      },
+      obsidian: {
+        credit: 'Fair credit: Obsidian is fantastic — fast, local-first Markdown files you own forever, with an optional end-to-end encrypted Sync service.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'You own local files', desc: 'Files stay on your disk (and Obsidian Sync uses E2EE when configured with your own password).' },
+          { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'No (when kept local / E2EE)', desc: 'As long as you don\'t place your vault in an unencrypted cloud drive, no company holds readable copies.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on plugin', desc: 'Core Obsidian has no AI; local plugins stay offline, while cloud AI plugins send notes to external APIs.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'warn', badge: 'All-or-nothing', desc: 'Local files are readable in Finder on your laptop with no built-in two-lock diary/family split or 3-of-5 envelopes.' }
+        ]
+      },
+      signal: {
+        credit: 'Fair credit: Signal is the gold standard for private messaging with real people, run by a non-profit with battle-tested post-quantum encryption.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'Signal servers cannot read messages or attachments (uses Signal Protocol with post-quantum PQXDH/SPQR).' },
+          { q: '2. Can a company subpoena expose your messages?', level: 'good', badge: 'No message content', desc: 'Proven repeatedly in court: Signal can only turn over signup date and last connection date — never message content.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'No cloud AI built in', desc: 'Signal intentionally stays a private messenger without cloud AI scraping your chats.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'Not built for archives', desc: '"Note to Self" is a chat thread, not an organized document binder or selective 3-of-5 family inheritance vault.' }
+        ]
+      },
+      vahren: {
+        credit: 'Honest status: Vahren (v0.2.0-alpha) is an open-source macOS preview built specifically for private journaling + selective family handoff — not yet externally audited.',
+        qs: [
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (on your Mac)', desc: 'Zero cloud account, zero vendor servers. Encrypted SQLite vault locked with your passphrase + hardware-gated Touch ID key.' },
+          { q: '2. Can a company subpoena or buyout expose notes?', level: 'good', badge: 'No third-party copy', desc: '100% offline by default (and Apache-2.0 open source with 1-click Markdown export). Optional sync uses your own Home Box or blind relay.' },
+          { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'Never (100% on-device)', desc: 'Built-in offline Guided Prompts plus optional 1-click local AI & Whisper voice-to-text running strictly on 127.0.0.1.' },
+          { q: '4. Can family open wills without reading your diary?', level: 'good', badge: 'Yes (3-of-5 Envelopes)', desc: 'Separate cryptographic roots: any 3 printed Family Envelopes unlock a printable Family Binder while My Journal stays sealed forever.' }
+        ]
+      }
+    };
+
+    function renderAppCheck(key) {
+      const data = APP_CHECKS[key];
+      if (!data) return;
+      document.querySelectorAll('#appCheckPills [data-app]').forEach((btn) => {
+        btn.setAttribute('aria-pressed', String(btn.getAttribute('data-app') === key));
+      });
+      document.getElementById('appFairCredit').innerHTML = `<strong>${data.credit.split(':')[0]}:</strong>${data.credit.slice(data.credit.indexOf(':') + 1)}`;
+      document.getElementById('appQuestions').innerHTML = data.qs.map((item) => `
+        <div class="q-row">
+          <div class="q-top">
+            <span class="q-label">${item.q}</span>
+            <span class="badge ${item.level}">${item.badge}</span>
+          </div>
+          <p class="q-desc">${item.desc}</p>
+        </div>
+      `).join('');
+    }
+
+    document.querySelectorAll('#appCheckPills [data-app]').forEach((btn) => {
+      btn.addEventListener('click', () => renderAppCheck(btn.getAttribute('data-app')));
+    });
+    renderAppCheck('apple_default');
+  </script>
+</body>
+</html>
