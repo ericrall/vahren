@@ -53,16 +53,16 @@ Use modern post-quantum-ready encryption whenever data *must* cross the internet
 
 ---
 
-## 4. The Trap Nobody Talks About: What Happens When You're Gone?
+## 4. The Trade-Off Nobody Solves: Helping Loved Ones Without Handing Over Your Diary
 
-Traditional security advice ends at *"make a 25-character password and never tell a soul."* That works right up until a real human emergency:
+Traditional security advice ends at *"make a 25-character password and never tell a soul."* That works right up until a real-life curveball — a travel emergency, a sudden hospital visit, or simply wanting your partner to reach household records when you're unavailable:
 
-- **Trap A — Leave one master password in a drawer:** Your grieving spouse or children can pay the mortgage and find the insurance policy — *and accidentally inherit every unfiltered 2 a.m. diary entry you never meant for anyone else to see.*
-- **Trap B — Keep everything secret forever:** Your personal diary stays private — *and your family is locked out of wills, home deeds, account lists, and farewell letters during the hardest week of their lives.*
+- **Trap A — Leave one master password in a drawer:** Your partner or family can find the home deed, insurance policy, and emergency contacts — *and also inherit every unfiltered 2 a.m. diary entry and private reflection meant strictly for your own eyes.*
+- **Trap B — Keep everything sealed to yourself:** Your personal diary stays private — *and the people you trust are locked out of household accounts, deeds, and emergency info when they genuinely need to step in.*
 
 **Human-scale security uses two separate locks:**
 
-1. **A Personal Diary lock that dies with you** — never shared, never split.
+1. **A Personal Diary lock strictly for your eyes only** — never shared, never split.
 2. **A separate Family Folder lock** split across **5 sealed paper envelopes** held by trusted people or safe places (for example: Home Safe, Partner, Sibling, Close Friend, Family Attorney). Any 1 or 2 envelopes alone reveal **zero words**; any 3 brought together unlock *only* the Family Folder while your personal diary stays permanently unreadable.
 
 ---
@@ -71,7 +71,7 @@ Traditional security advice ends at *"make a 25-character password and never tel
 
 Different tools shine at different jobs. You don't have to abandon apps you love — just match the tool to what you put inside it. Here is a fair, balanced checkup across everyday tools:
 
-| Everyday Tool | Fair Credit (What It Does Well) | 1. Who Holds the Key? | 2. Can a Subpoena / Buyout Read Content? | 3. Does Built-In AI Send Words to Cloud? | 4. Selective Family Handoff (Without Diary)? |
+| Everyday Tool | Fair Credit (What It Does Well) | 1. Who Holds the Key? | 2. Can a Subpoena / Buyout Read Content? | 3. Does Built-In AI Send Words to Cloud? | 4. Emergency Family Access (Without Diary)? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Apple Notes (Default)** | Fast, reliable sync across Apple devices | Apple holds a recovery/sync key | Yes (under default iCloud settings) | Mixed (on-device + Private Cloud / ChatGPT) | No (Legacy Contact is all-or-nothing) |
 | **Apple Notes (ADP On)** | Manually enabling Advanced Data Protection genuinely encrypts iCloud notes end-to-end | Only your trusted devices | Protected for note contents *(availability restricted in some regions, e.g., UK)* | Depends on AI settings | No (all-or-nothing account access) |

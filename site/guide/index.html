@@ -188,7 +188,7 @@
     }
     .brand-sep { color: var(--text-muted); }
     .brand-title { font-family: var(--font-serif); font-size: 17px; font-weight: 600; color: var(--text-primary); }
-    @media (max-width: 640px) { .hide-sm { display: none; } }
+    @media (max-width: 640px) { .hide-sm { display: none !important; } }
 
     .topbar-actions { display: flex; align-items: center; gap: 10px; }
 
@@ -778,7 +778,7 @@
         <a class="toc-pill" href="#shift-1">1. Front-door lock vs. safe</a>
         <a class="toc-pill" href="#shift-2">2. Cloud AI &amp; 2026 court rules</a>
         <a class="toc-pill" href="#shift-3">3. "Save Now, Read Later"</a>
-        <a class="toc-pill" href="#shift-4">4. When something happens to you</a>
+        <a class="toc-pill" href="#shift-4">4. Sharing with family safely</a>
         <a class="toc-pill" href="#shift-5">5. 4-question app checkup</a>
         <a class="toc-pill" href="#limits">Honest limits</a>
       </nav>
@@ -909,34 +909,34 @@
     <!-- CHAPTER 4 -->
     <section class="chapter" id="shift-4">
       <div class="wrap">
-        <div class="chapter-num">Shift 04 · Security That Survives Real Life</div>
-        <h2>The trap nobody talks about: what happens when you're gone?</h2>
+        <div class="chapter-num">Shift 04 · Security Built for Real Relationships</div>
+        <h2>The trade-off nobody solves: helping loved ones without handing over your diary.</h2>
         <p>
-          Traditional security advice stops at <em>"use a 25-character password and never tell a soul."</em> That works great on paper — right up until a sudden hospital stay or death in the family.
+          Traditional security advice stops at <em>"use a 25-character password and never tell a soul."</em> That works great on paper — right up until a real-life curveball, like a travel emergency, a sudden hospital visit, or simply wanting your partner to reach household records when you're unavailable.
         </p>
         <p>
-          Suddenly, all-or-nothing security forces a cruel trade-off:
+          All-or-nothing passwords force an awkward choice:
         </p>
 
         <div class="grid-2">
           <article class="card">
             <span class="badge warn">Trap A · Leave One Master Password</span>
-            <h3>Your family sees everything — even your raw diary</h3>
+            <h3>Your partner or family sees everything — even your private diary</h3>
             <p>
-              If you leave one password in a drawer so your spouse can find the home deed and insurance policies, they also inherit every unfiltered 2 a.m. vent, therapy note, and private draft you never meant anyone else to read.
+              If you leave one password in a drawer so your partner can find the home deed, insurance policies, or emergency contacts, they also get every unfiltered 2 a.m. vent, therapy reflection, and private draft meant strictly for your own eyes.
             </p>
           </article>
           <article class="card">
-            <span class="badge risk">Trap B · Keep It Completely Secret</span>
-            <h3>Your family is locked out when they need help most</h3>
+            <span class="badge risk">Trap B · Keep Everything Sealed to Yourself</span>
+            <h3>Loved ones are locked out during an emergency</h3>
             <p>
-              If you keep everything locked strictly to yourself, your diary stays private — but the people you love are left scrambling for wills, bank lists, life insurance, and final letters during the hardest week of their lives.
+              If you keep everything locked strictly to yourself, your diary stays private — but the people you trust can't reach household accounts, home deeds, insurance info, or important family documents when they need to step in.
             </p>
           </article>
         </div>
 
         <p>
-          <strong>Truly human security uses two separate locks:</strong> one private space that dies with you, and one practical <strong>Family Folder</strong> split across <strong>5 sealed paper envelopes</strong> held by trusted people or safe places. No 1 or 2 envelopes can open anything alone — and any 3 brought together unlock <em>only</em> the Family Folder.
+          <strong>Truly human security uses two separate locks:</strong> one private space strictly for your eyes only, and one practical <strong>Family Folder</strong> split across <strong>5 sealed paper envelopes</strong> held by trusted people or safe places. No 1 or 2 envelopes can open anything alone — and any 3 brought together unlock <em>only</em> the Family Folder.
         </p>
 
         <div class="widget" aria-label="Interactive 5-Envelope Family Test">
@@ -948,7 +948,7 @@
             <button type="button" class="btn btn-sm no-print" id="btnResetEnvelopes">Reset Envelopes</button>
           </div>
           <p class="widget-sub">
-            Click any envelopes below to simulate loved ones bringing them together. Watch what happens at 1, 2, 3 — and even all 5 envelopes.
+            Click any envelopes below to simulate trusted family members bringing them together. Watch what happens at 1, 2, 3 — and even all 5 envelopes.
           </p>
 
           <div class="envelope-grid" id="envelopeGrid" role="group" aria-label="Five sealed family envelopes"></div>
@@ -956,12 +956,12 @@
           <div class="vault-pair" aria-live="polite">
             <div class="vault-box" id="familyVaultBox">
               <span class="badge warn" id="familyBadge">Locked · 0 of 3 Envelopes</span>
-              <h4>Family Folder (Wills, Deeds &amp; Letters)</h4>
+              <h4>Family Folder (Household &amp; Emergency Essentials)</h4>
               <p id="familyDesc">Bring any 3 envelopes together to open practical documents for loved ones.</p>
               <ul class="vault-docs" id="familyDocs" hidden>
-                <li><strong>Home Deed &amp; Mortgage Info</strong> (PDF attached)</li>
-                <li><strong>Life Insurance &amp; Emergency Contacts</strong></li>
-                <li><strong>Personal Farewell Letters to Family</strong></li>
+                <li><strong>Home Deed &amp; Household Accounts</strong> (PDF attached)</li>
+                <li><strong>Insurance, Medical Directives &amp; Emergency Contacts</strong></li>
+                <li><strong>Personal Notes &amp; Letters for Family</strong></li>
               </ul>
             </div>
 
@@ -1122,7 +1122,7 @@
           { who: 'Court subpoena or buyout', level: 'risk', badge: 'Company can hand over', detail: 'Because the company can read your note, a legal order or new owner can access it.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'risk', badge: 'Server copy at risk', detail: 'Your private archive lives on a central target alongside millions of other accounts.' },
           { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Open in browser / app', detail: 'Usually stays logged in indefinitely.' },
-          { who: 'Your family if you are gone', level: 'warn', badge: 'All-or-nothing', detail: 'Either locked out by account recovery rules, or handed your entire life unfiltered.' }
+          { who: 'Trusted family in an emergency', level: 'warn', badge: 'All-or-nothing', detail: 'Either locked out by account recovery rules, or handed your entire account unfiltered.' }
         ],
         takeaway: 'Takeaway: Great for grocery lists and shared trip plans — risky for unfiltered personal journals or sensitive legal/medical notes.'
       },
@@ -1133,7 +1133,7 @@
           { who: 'Court subpoena (post-2026)', level: 'risk', badge: 'Zero automatic privilege', detail: 'Federal courts ruled consumer AI chats are third-party disclosures, not privileged records.' },
           { who: 'Future breach or policy shift', level: 'risk', badge: 'Server copy at risk', detail: 'Long-term retention and terms can change after you press Send.' },
           { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Visible in chat history', detail: 'Past conversations sit in the browser sidebar unless deleted.' },
-          { who: 'Your family if you are gone', level: 'warn', badge: 'Usually inaccessible', detail: 'No structured way to hand over essential family records.' }
+          { who: 'Trusted family in an emergency', level: 'warn', badge: 'Usually inaccessible', detail: 'No structured way to share essential household or emergency records.' }
         ],
         takeaway: 'Takeaway: Wonderful for brainstorming recipes, code, or travel ideas — never treat a cloud AI chat box like a doctor or attorney.'
       },
@@ -1144,7 +1144,7 @@
           { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company can be bought out or quietly subpoenaed behind your back.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Off cloud servers', detail: 'Never uploaded to a central cloud server in the first place.' },
           { who: 'Someone at your unlocked laptop', level: 'risk', badge: 'Readable in Finder', detail: 'Any app, family member, or Spotlight search can read plain files while logged in.' },
-          { who: 'Your family if you are gone', level: 'warn', badge: 'All-or-nothing', detail: 'Anyone who gets into your laptop sees both your wills and your raw private diary.' }
+          { who: 'Trusted family in an emergency', level: 'warn', badge: 'All-or-nothing', detail: 'Anyone who gets into your laptop sees both household records and your private diary.' }
         ],
         takeaway: 'Takeaway: A huge step up from cloud accounts — just lacks an app-level safe lock and selective family handoff.'
       },
@@ -1155,7 +1155,7 @@
           { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company possesses your vault or key — and open formats prevent lock-in.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Never uploaded', detail: 'What never leaves your computer cannot be harvested off someone else\'s server.' },
           { who: 'Someone at your unlocked laptop', level: 'good', badge: 'Auto-locks separately', detail: 'Stays scrambled on disk, excluded from Spotlight, and auto-locks when you step away.' },
-          { who: 'Your family if you are gone', level: 'good', badge: 'Selective (with 2 locks)', detail: 'With separate keys (like 3-of-5 envelopes), practical family files open while your diary stays private.' }
+          { who: 'Trusted family in an emergency', level: 'good', badge: 'Selective (with 2 locks)', detail: 'With separate keys (like 3-of-5 envelopes), practical family files open while your diary stays strictly yours.' }
         ],
         takeaway: 'Takeaway: This is what "truly secure" looks like in 2026 — your own locked safe at home, paired with a calm plan for the people you love.'
       }
@@ -1263,7 +1263,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Apple holds a key', desc: 'By default, iCloud stores standard notes in a form Apple can unlock if legally compelled or during account recovery.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes (default settings)', desc: 'Unless you manually turn on Advanced Data Protection, Apple can produce iCloud note backups in response to valid legal requests.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Mixed (on-device + cloud)', desc: 'Apple Intelligence runs some tasks on-device, but sends larger requests to Private Cloud Compute or optional ChatGPT.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Apple Legacy Contact grants access to your entire iCloud account at once — you cannot separate practical files from raw diaries.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Apple Legacy Contact grants access to your entire iCloud account at once — you cannot separate practical files from personal journals.' }
         ]
       },
       apple_adp: {
@@ -1272,7 +1272,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'With ADP enabled, your iCloud Notes keys stay on your trusted devices and Recovery Key — not with Apple.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'Protected (notes content)', desc: 'Apple cannot decrypt ADP-protected note contents. Note that ADP availability has faced regulatory restrictions in some countries (such as the UK).' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on AI settings', desc: 'Local tasks stay on-device; larger AI requests may route to Private Cloud Compute or opt-in external providers.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Recovery Contacts and Legacy Contacts still don\'t let you mathematically seal a private diary while bequeathing a Family Folder.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Recovery Contacts and Legacy Contacts still don\'t let you keep a personal diary mathematically separate from a shared Family Folder.' }
         ]
       },
       google_docs: {
@@ -1281,7 +1281,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Google holds the key', desc: 'Files are encrypted in transit and on Google\'s servers, but Google holds the decryption keys.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes', desc: 'Google can decrypt and produce stored Docs/Keep items under legal orders, and automated systems scan for policy violations.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud servers)', desc: 'Gemini features process your text on Google\'s cloud servers.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'warn', badge: 'Manual folder sharing only', desc: 'Inactive Account Manager can share your Drive, which easily mixes private notes with practical documents unless meticulously separated.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'warn', badge: 'Manual folder sharing only', desc: 'Account sharing easily mixes private notes with practical household documents unless meticulously separated.' }
         ]
       },
       chatgpt_claude: {
@@ -1290,7 +1290,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'AI provider holds it', desc: 'Prompts and answers are decrypted on the provider\'s servers to run the model.' },
           { q: '2. Can a company subpoena expose your chats?', level: 'risk', badge: 'Yes (no privilege)', desc: 'Confirmed in 2026 (U.S. v. Heppner): consumer AI chats have zero automatic courtroom privilege and can be subpoenaed or preserved.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Always sent to cloud', desc: 'Every sentence travels over the internet to third-party GPUs.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'Not built for this', desc: 'Chat histories aren\'t an encrypted family archive or selective estate tool.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'Not built for this', desc: 'Chat histories aren\'t an organized household binder or selective emergency folder.' }
         ]
       },
       notion: {
@@ -1299,7 +1299,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Notion holds the key', desc: 'Notion is not end-to-end encrypted; pages are readable by Notion\'s cloud infrastructure.' },
           { q: '2. Can a company subpoena or buyout expose notes?', level: 'risk', badge: 'Yes', desc: 'Because pages live decrypted-to-the-server in Notion\'s cloud, they are subject to subpoenas, breaches, and future ownership changes.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud AI)', desc: 'Notion AI sends your page content to third-party cloud LLM providers.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'No built-in handoff', desc: 'No cryptographic separation or offline family recovery envelopes.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No built-in separation', desc: 'No cryptographic separation or offline family recovery envelopes.' }
         ]
       },
       obsidian: {
@@ -1308,7 +1308,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'You own local files', desc: 'Files stay on your disk (and Obsidian Sync uses E2EE when configured with your own password).' },
           { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'No (when kept local / E2EE)', desc: 'As long as you don\'t place your vault in an unencrypted cloud drive, no company holds readable copies.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on plugin', desc: 'Core Obsidian has no AI; local plugins stay offline, while cloud AI plugins send notes to external APIs.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'warn', badge: 'All-or-nothing', desc: 'Local files are readable in Finder on your laptop with no built-in two-lock diary/family split or 3-of-5 envelopes.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'warn', badge: 'All-or-nothing', desc: 'Local files are readable in Finder on your laptop with no built-in two-lock diary/family split or 3-of-5 envelopes.' }
         ]
       },
       signal: {
@@ -1317,7 +1317,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'Signal servers cannot read messages or attachments (uses Signal Protocol with post-quantum PQXDH/SPQR).' },
           { q: '2. Can a company subpoena expose your messages?', level: 'good', badge: 'No message content', desc: 'Proven repeatedly in court: Signal can only turn over signup date and last connection date — never message content.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'No cloud AI built in', desc: 'Signal intentionally stays a private messenger without cloud AI scraping your chats.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'risk', badge: 'Not built for archives', desc: '"Note to Self" is a chat thread, not an organized document binder or selective 3-of-5 family inheritance vault.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'Not built for archives', desc: '"Note to Self" is a chat thread, not an organized household binder or selective 3-of-5 family folder.' }
         ]
       },
       vahren: {
@@ -1326,7 +1326,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (on your Mac)', desc: 'Zero cloud account, zero vendor servers. Encrypted SQLite vault locked with your passphrase + hardware-gated Touch ID key.' },
           { q: '2. Can a company subpoena or buyout expose notes?', level: 'good', badge: 'No third-party copy', desc: '100% offline by default (and Apache-2.0 open source with 1-click Markdown export). Optional sync uses your own Home Box or blind relay.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'Never (100% on-device)', desc: 'Built-in offline Guided Prompts plus optional 1-click local AI & Whisper voice-to-text running strictly on 127.0.0.1.' },
-          { q: '4. Can family open wills without reading your diary?', level: 'good', badge: 'Yes (3-of-5 Envelopes)', desc: 'Separate cryptographic roots: any 3 printed Family Envelopes unlock a printable Family Binder while My Journal stays sealed forever.' }
+          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'good', badge: 'Yes (3-of-5 Envelopes)', desc: 'Separate cryptographic roots: any 3 printed Family Envelopes unlock a printable Family Binder while My Journal stays strictly yours.' }
         ]
       }
     };

@@ -2419,7 +2419,7 @@ function renderModal() {
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">3. Two Separate Locks for Real Life</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                <strong>My Journal</strong> is strictly for your eyes only and dies with you. <strong>Family Folder</strong> uses a completely separate lock split across 5 printable <strong>Family Envelopes</strong>: any 1 or 2 reveal zero words, while any 3 open wills, deeds, and farewell letters for loved ones — without ever opening your personal diary.
+                <strong>My Journal</strong> is strictly for your eyes only and stays completely separate forever. <strong>Family Folder</strong> uses its own lock split across 5 printable <strong>Family Envelopes</strong>: any 1 or 2 reveal zero words, while any 3 open household records, deeds, insurance, and family notes for loved ones when needed — without ever opening your personal journal.
               </p>
             </div>
 

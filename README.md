@@ -1,6 +1,6 @@
 # Vahren
 
-**A local-first private journal for macOS where your personal diary dies with you — and your family folder doesn't.**
+**A local-first private journal for macOS — strictly yours for personal thoughts, with a separate Family Folder ready for loved ones when needed.**
 
 - **Live Demo & Site (zero trackers):** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
 - **Download macOS Preview (Apple Silicon, signed & Apple-notarized `.dmg`):** [Vahren-v0.2.0-alpha-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg) · [Release Notes & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha)
@@ -13,8 +13,8 @@
 
 Vahren separates one encrypted local SQLite vault (`vault.db`) into two cryptographically isolated spaces under independent 256-bit roots:
 
-1. **My Journal (`InnerHearthRoot` — dies with you):** Warm Paper / Dark Mode local notebook, offline voice notes (optional offline `whisper-cli` transcription), optional 1-click on-device AI (`127.0.0.1` only), and optional 2-of-2 USB folder splitting. `InnerHearthRoot` is **never** passed to Shamir splitting.
-2. **Family Folder (`EstateRoot` — passes on):** Wills, deeds, insurance PDFs, contacts, and farewell letters. Print 5 **Family Envelopes** with human-typable Crockford Base32 paper codes (`VHRN-1-…`) and optional `.vahren-shard` files. Any 1 or 2 envelopes reveal 0 bits; any 3 reconstruct `EstateRoot` and generate a printable **`Open-Family-Folder.html`** binder — while `My Journal` remains unreadable.
+1. **My Journal (`InnerHearthRoot` — strictly yours):** Warm Paper / Dark Mode local notebook, offline voice notes (optional offline `whisper-cli` transcription), optional 1-click on-device AI (`127.0.0.1` only), and optional 2-of-2 USB folder splitting. `InnerHearthRoot` is **never** passed to Shamir splitting.
+2. **Family Folder (`EstateRoot` — ready when needed):** Home deeds, household accounts, insurance PDFs, emergency contacts, and personal family notes. Print 5 **Family Envelopes** with human-typable Crockford Base32 paper codes (`VHRN-1-…`) and optional `.vahren-shard` files. Any 1 or 2 envelopes reveal 0 bits; any 3 reconstruct `EstateRoot` and generate a printable **`Open-Family-Folder.html`** binder — while `My Journal` remains unreadable.
 
 Both `Vahren.app` and the standalone zero-GUI `vahren-cli` (`macos-arm64`, `linux-x86_64`, `linux-aarch64`) can run the 3-of-5 recovery offline without an internet connection or vendor servers.
 

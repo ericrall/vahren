@@ -878,7 +878,7 @@
         kovelAnalysisDone: false,
         attorneyName: 'Elena Vance, Esq. (NY Bar #5841209)',
 
-        // Heirloom 3-of-5 Recovery & Mortality
+        // Family Envelopes 3-of-5 Recovery & Continuity
         shards: [
           { id: 's1', name: '1. Metal Backup Key', proofName: 'Shard 1: Forged Titanium NFC Key', location: 'Home fire safe', collected: false, kind: 'physical' },
           { id: 's2', name: '2. Home Box', proofName: 'Shard 2: Vahren Cube (SRAM PUF)', location: 'On your desk at home', collected: false, kind: 'node' },
@@ -1432,7 +1432,7 @@
         { id: 'ritual', label: '1. 10s Start' },
         { id: 'border', label: '2. Border Coercion & Decoy' },
         { id: 'kovel', label: '3. Attorney Kovel Chamber' },
-        { id: 'heirloom', label: '4. Mortality & Heirloom' }
+        { id: 'heirloom', label: '4. Family Envelopes' }
       ];
       return `
         <header class="director-shell" aria-label="Prototype Director Controls">
@@ -1838,10 +1838,10 @@
       return `
         <div class="page-head">
           <div>
-            <div class="page-eyebrow">${p ? 'Layer 4 · 3-of-5 GF(256) Shamir · Swiss HSM Gate' : 'Heirloom Plan · Life & Death Continuity'}</div>
-            <h2 class="page-title">What happens if you aren’t here?</h2>
+            <div class="page-eyebrow">${p ? 'Layer 4 · 3-of-5 GF(256) Shamir · Swiss HSM Gate' : 'Family Continuity · 3-of-5 Envelopes'}</div>
+            <h2 class="page-title">Ready for loved ones — without giving up your privacy.</h2>
             <p class="page-desc">
-              Your private journals die cleanly with you — while family photos, emergency finances, and milestone letters pass smoothly to the people you love.
+              Your personal journal stays strictly yours forever — while household records, family photos, and milestone letters unlock cleanly for the people you love when needed.
             </p>
           </div>
           <div class="row">
@@ -1865,16 +1865,16 @@
                 <p style="margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);">
                   ${state.estateTriggered
                     ? 'Permanently unreachable. Even with every family recovery piece, your unguarded private thoughts stay strictly yours.'
-                    : 'Your private reflections die cleanly with you — never read even by loving heirs.'}
+                    : 'Strictly for your eyes only — stays cryptographically separated even when family envelopes are combined.'}
                 </p>
               </div>
               <div class="card-elevated" style="border-color:${state.estateTriggered ? 'rgba(16,185,129,0.6)' : 'var(--border)'};">
                 <div class="between">
                   <strong>Family Vault &amp; Photos</strong>
-                  <span class="tag emerald">${state.estateTriggered ? 'Passed to Maya' : (p ? 'BEQUEATH' : 'Pass to Family')}</span>
+                  <span class="tag emerald">${state.estateTriggered ? 'Unlocked for Maya' : (p ? 'BEQUEATH' : 'Ready for Family')}</span>
                 </div>
                 <p style="margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);">
-                  Financial maps, deeds, family photos, and farewell letters unlock calmly for Maya after a 30-day check-in.
+                  Financial maps, home deeds, family photos, and personal family letters unlock calmly for Maya after a 30-day check-in.
                 </p>
               </div>
               <div class="card-elevated">
@@ -2143,7 +2143,7 @@
               <div style="display:flex;flex-direction:column;gap:12px;">
                 <div class="card-elevated" style="border-color:rgba(16,185,129,0.45);">
                   <strong style="color:#6ee7b7;">Unlocked Cleanly for Maya</strong>
-                  <p style="margin:6px 0 0;font-size:14px;color:var(--text-secondary);">Household Finance Map, Home Deed, Passports, 14 Health Records, Kyoto Autumn Film Rolls (148 photos), and your Farewell Letter.</p>
+                  <p style="margin:6px 0 0;font-size:14px;color:var(--text-secondary);">Household Finance Map, Home Deed, Passports, 14 Health Records, Kyoto Autumn Film Rolls (148 photos), and your Letter to Maya.</p>
                 </div>
                 <div class="card-elevated" style="border-color:rgba(225,29,72,0.45);">
                   <strong style="color:#fda4af;">Completely Absent (Never Accessible)</strong>
