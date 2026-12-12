@@ -1,0 +1,196 @@
+use std::fs;
+use std::path::PathBuf;
+
+use tempfile::tempdir;
+use vahren_core::heirloom::shamir_reconstruct;
+use vahren_relay::start_relay_server;
+use vahren_sync::client::{
+    HsmRegisterRequest, backup_vault_to_relay, check_relay_health, derive_estate_backup_id_hex,
+    download_encrypted_backup, hsm_initiate, hsm_register, hsm_status, hsm_submit_owner_action,
+    hsm_try_release, sync_vault_with_relay,
+};
+use vahren_sync::hsm_gate::OwnerLivenessSigner;
+use vahren_vault::SanctuaryVault;
+use vahren_vault::crypto::{CHAMBER_FAMILY_ESTATE, CHAMBER_INNER_HEARTH, KdfParams};
+use vahren_vault::heirloom::decode_shard_paper_code;
+
+#[test]
+fn live_tcp_relay_multi_device_sync_zero_plaintext_backup_recovery_and_hsm_gate() {
+    let dir = tempdir().unwrap();
+    let relay_db = dir.path().join("relay.db");
+    let mut server = start_relay_server("127.0.0.1:0", &relay_db, "vahren-relay-test").unwrap();
+    let url = server.base_url();
+
+    // 1. Health endpoint works
+    let health = check_relay_health(&url).unwrap();
+    assert_eq!(health.service, "vahren-relay-test");
+    assert_eq!(health.frames_count, 0);
+
+    // 2. Create Mac vault (Real + Travel Decoy) and clone encrypted DB to simulate a 2nd synced device (iPhone)
+    let mac_db = dir.path().join("mac.db");
+    let iphone_db = dir.path().join("iphone.db");
+    let mut mac = SanctuaryVault::open_with_kdf(&mac_db, KdfParams::fast_for_tests()).unwrap();
+    mac.create_sanctuary("real-sync-pass-2026", Some("decoy-sync-pass-2026"))
+        .unwrap();
+    let shared_entry = mac
+        .save_entry(
+            CHAMBER_INNER_HEARTH,
+            None,
+            "Midnight Thought".into(),
+            "SHARED_SECRET_ORIGIN_TEXT".into(),
+            false,
+        )
+        .unwrap();
+    mac.save_entry(
+        CHAMBER_FAMILY_ESTATE,
+        None,
+        "Life Insurance & Will".into(),
+        "Policy #88421 at Mutual Life.".into(),
+        false,
+    )
+    .unwrap();
+    mac.backup_encrypted_vault(&iphone_db).unwrap();
+
+    // Verify Travel Decoy is structurally barred from syncing or uploading backups
+    let mut decoy = SanctuaryVault::open_with_kdf(&iphone_db, KdfParams::fast_for_tests()).unwrap();
+    decoy.unlock("decoy-sync-pass-2026").unwrap();
+    assert!(sync_vault_with_relay(&mut decoy, &url).is_err());
+    assert!(backup_vault_to_relay(&mut decoy, &url).is_err());
+    decoy.lock().unwrap();
+
+    // Unlock iPhone in Real mode
+    let mut iphone = SanctuaryVault::open_with_kdf(&iphone_db, KdfParams::fast_for_tests()).unwrap();
+    iphone.unlock("real-sync-pass-2026").unwrap();
+
+    // Initial Mac sync pushes both chambers
+    let r1 = sync_vault_with_relay(&mut mac, &url).unwrap();
+    assert_eq!(r1.pushed_inner_frames, 1);
+    assert_eq!(r1.pushed_family_frames, 1);
+
+    // Simulate concurrent offline edits on BOTH Mac and iPhone to the same entry!
+    mac.save_entry(
+        CHAMBER_INNER_HEARTH,
+        Some(&shared_entry.id),
+        "Midnight Thought".into(),
+        "MAC_OFFLINE_FLIGHT_EDIT".into(),
+        false,
+    )
+    .unwrap();
+    iphone
+        .save_entry(
+            CHAMBER_INNER_HEARTH,
+            Some(&shared_entry.id),
+            "Midnight Thought".into(),
+            "IPHONE_BEDTIME_EDIT".into(),
+            false,
+        )
+        .unwrap();
+
+    // Sync Mac -> sync iPhone -> sync Mac: BOTH edits survive with ZERO data loss!
+    let _ = sync_vault_with_relay(&mut mac, &url).unwrap();
+    let r_ios = sync_vault_with_relay(&mut iphone, &url).unwrap();
+    assert!(r_ios.pulled_inner_frames >= 1);
+    let _ = sync_vault_with_relay(&mut mac, &url).unwrap();
+
+    let mac_notes = mac.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records;
+    let ios_notes = iphone.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records;
+    let mac_bodies: Vec<&str> = mac_notes.iter().map(|r| r.body.as_str()).collect();
+    let ios_bodies: Vec<&str> = ios_notes.iter().map(|r| r.body.as_str()).collect();
+    assert!(mac_bodies.contains(&"MAC_OFFLINE_FLIGHT_EDIT"));
+    assert!(mac_bodies.contains(&"IPHONE_BEDTIME_EDIT"));
+    assert!(ios_bodies.contains(&"MAC_OFFLINE_FLIGHT_EDIT"));
+    assert!(ios_bodies.contains(&"IPHONE_BEDTIME_EDIT"));
+
+    // 3. Verify relay.db contains ZERO plaintext strings!
+    let raw_relay_bytes = fs::read(&relay_db).unwrap();
+    for secret in [
+        b"MAC_OFFLINE_FLIGHT_EDIT".as_slice(),
+        b"IPHONE_BEDTIME_EDIT".as_slice(),
+        b"Policy #88421".as_slice(),
+        b"Midnight Thought".as_slice(),
+    ] {
+        assert!(!raw_relay_bytes.windows(secret.len()).any(|w| w == secret));
+    }
+
+    // 4. Encrypted backup upload -> simulated destroyed laptop -> family recovers ONLY Family Folder
+    let shards_dir = dir.path().join("envelopes");
+    let envelopes = mac.generate_heirloom_shards(&shards_dir).unwrap();
+    let backup_receipt = backup_vault_to_relay(&mut mac, &url).unwrap();
+    assert!(backup_receipt.bytes > 0);
+
+    // Heirs reconstruct EstateRoot from 3 printed paper codes -> derive backup_id -> pull vault.db!
+    let parsed_shards: Vec<_> = envelopes[..3]
+        .iter()
+        .map(|s| decode_shard_paper_code(&s.paper_code).unwrap())
+        .collect();
+    let recovered_estate: [u8; 32] = shamir_reconstruct(&parsed_shards, 3)
+        .unwrap()
+        .try_into()
+        .unwrap();
+    let heir_backup_id = derive_estate_backup_id_hex(&recovered_estate);
+    assert_eq!(heir_backup_id, backup_receipt.backup_id_hex);
+
+    let pulled_db_bytes = download_encrypted_backup(&url, &heir_backup_id).unwrap();
+    let recovered_db_path = dir.path().join("pulled-from-relay.db");
+    fs::write(&recovered_db_path, &pulled_db_bytes).unwrap();
+    let heir_vault =
+        SanctuaryVault::open_with_kdf(&recovered_db_path, KdfParams::fast_for_tests()).unwrap();
+    let shard_paths: Vec<PathBuf> = envelopes[..3].iter().map(|s| PathBuf::from(&s.path)).collect();
+    let report = heir_vault.verify_heir_recovery(&shard_paths).unwrap();
+    assert_eq!(report.recovered_bequeath_records.len(), 1);
+    assert!(report.recovered_bequeath_records[0].body.contains("Policy #88421"));
+    assert!(report.unreadable_private_records_count >= 1);
+
+    // 5. Live HTTP SLH-DSA 30-day Family Check-In Gate
+    let signer = OwnerLivenessSigner::generate("vault-family-test").unwrap();
+    let shard5 = decode_shard_paper_code(&envelopes[4].paper_code).unwrap();
+    let reg = hsm_register(
+        &url,
+        &HsmRegisterRequest {
+            vault_id: "vault-family-test".into(),
+            owner_slh_dsa_pk_hex: hex::encode(signer.public_key_bytes()),
+            shard_5_index: shard5.index,
+            shard_5_bytes_hex: hex::encode(&shard5.bytes),
+            required_delay_days: 30,
+            initial_day: 20_000,
+        },
+    )
+    .unwrap();
+    assert_eq!(reg.state, "idle");
+
+    let alert = hsm_initiate(&url, "vault-family-test", 20_010, "family check-in").unwrap();
+    assert_eq!(alert.earliest_release_day, 20_040);
+    assert!(hsm_try_release(&url, "vault-family-test", 20_020).is_err());
+
+    // Forged abort rejected (403)
+    let mut forged = signer.sign_abort(20_015, 1, "forged").unwrap();
+    forged.slh_dsa_signature[0] ^= 0xFF;
+    assert!(hsm_submit_owner_action(&url, &forged).is_err());
+
+    // Valid SLH-DSA owner abort permanently blocks Shard 5 release
+    let abort = signer.sign_abort(20_016, 1, "I am alive").unwrap();
+    let st = hsm_submit_owner_action(&url, &abort).unwrap();
+    assert_eq!(st.state, "aborted_by_living_owner");
+    assert!(hsm_try_release(&url, "vault-family-test", 20_500).is_err());
+
+    // Separate uncontested vault expires after 30 days and releases Shard 5
+    hsm_register(
+        &url,
+        &HsmRegisterRequest {
+            vault_id: "vault-expiry-test".into(),
+            owner_slh_dsa_pk_hex: hex::encode(signer.public_key_bytes()),
+            shard_5_index: shard5.index,
+            shard_5_bytes_hex: hex::encode(&shard5.bytes),
+            required_delay_days: 30,
+            initial_day: 20_000,
+        },
+    )
+    .unwrap();
+    hsm_initiate(&url, "vault-expiry-test", 20_100, "uncontested claim").unwrap();
+    let released = hsm_try_release(&url, "vault-expiry-test", 20_130).unwrap();
+    assert_eq!(released.index, shard5.index);
+    assert_eq!(released.bytes, shard5.bytes);
+    assert_eq!(hsm_status(&url, "vault-expiry-test").unwrap().state, "released");
+
+    server.stop();
+}

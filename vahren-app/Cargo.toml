@@ -4,6 +4,8 @@ members = [
     "crates/vahren-vault",
     "crates/vahren-cli",
     "crates/vahren-sync",
+    "crates/vahren-relay",
+    "crates/vahren-node",
     "crates/vahren-ffi",
     "crates/vahren-macos-keychain",
     "src-tauri",

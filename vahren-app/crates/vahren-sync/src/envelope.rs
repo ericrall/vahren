@@ -486,7 +486,7 @@ fn build_frame_aad(stream_id: &[u8; 32], seq: u64, prev_frame_hash: &[u8; 32]) -
     aad
 }
 
-fn compute_frame_hash(
+pub fn compute_frame_hash(
     stream_id: &[u8; 32],
     seq: u64,
     prev_frame_hash: &[u8; 32],

@@ -10,12 +10,20 @@ public final class SanctuaryStore {
     public private(set) var journalEntries: [JournalEntry] = []
     public private(set) var familyEntries: [JournalEntry] = []
     public private(set) var syncStatus = SyncStatus()
+    public var relayURL = ""
+    public private(set) var relayHealth: RelayHealthPayload?
+    public private(set) var isProbingRelay = false
     public var errorMessage: String?
 
     private let engine: any VaultEngineProtocol
+    private let relayClient: RelaySyncClient
 
-    public init(engine: any VaultEngineProtocol = InMemoryVaultEngine()) {
+    public init(
+        engine: any VaultEngineProtocol = InMemoryVaultEngine(),
+        relayClient: RelaySyncClient = RelaySyncClient()
+    ) {
         self.engine = engine
+        self.relayClient = relayClient
     }
 
     public func refreshInitialization() async {
@@ -84,6 +92,18 @@ public final class SanctuaryStore {
             journalEntries = try await engine.listEntries(in: .myJournal)
             familyEntries = try await engine.listEntries(in: .familyFolder)
         } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func probeConfiguredRelay() async {
+        errorMessage = nil
+        isProbingRelay = true
+        defer { isProbingRelay = false }
+        do {
+            relayHealth = try await relayClient.checkHealth(baseURL: relayURL)
+        } catch {
+            relayHealth = nil
             errorMessage = error.localizedDescription
         }
     }

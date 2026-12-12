@@ -5,12 +5,15 @@
 
 #![forbid(unsafe_code)]
 
+pub mod burst_ai;
+pub mod counsel;
 pub mod crypto;
 pub mod export;
 pub mod heirloom;
 pub mod import;
 pub mod local_ai;
 pub mod local_models;
+pub mod memory;
 pub mod recovery_kit;
 pub mod store;
 
@@ -20,10 +23,17 @@ use std::sync::atomic::AtomicBool;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
+use crate::counsel::{
+    CounselExportSummary, CounselRecipientRole, seal_counsel_handoff,
+};
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
     CHAMBER_INNER_HEARTH, KdfParams, UnlockedKeys, VaultMode, open_touchid_root_wrap,
     seal_touchid_root_wrap,
+};
+use crate::memory::{
+    MemoryMatch, MemoryOverview, PrivateContextWindow, build_memory_overview,
+    build_private_context_window, find_related_memories,
 };
 use crate::export::{SovereignExportSummary, export_json_to_path, export_markdown_to_path};
 use crate::heirloom::{
@@ -649,6 +659,135 @@ impl SanctuaryVault {
         let keys = self.require_real_keys()?;
         let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
         generate_weekly_thread(&listed.records, &self.ai_config, cancel, on_token)
+    }
+
+    /// Computes an in-RAM private longitudinal memory overview over `My Journal` (zero disk index).
+    pub fn memory_overview(&self) -> Result<MemoryOverview, String> {
+        let keys = self.require_real_keys()?;
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        Ok(build_memory_overview(&listed.records))
+    }
+
+    /// Finds semantically related past entries strictly in volatile RAM.
+    pub fn related_memories(
+        &self,
+        target_record_id: Option<&str>,
+        query_text: &str,
+        query_tags: &[String],
+        max_results: usize,
+    ) -> Result<Vec<MemoryMatch>, String> {
+        let keys = self.require_real_keys()?;
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        Ok(find_related_memories(
+            &listed.records,
+            target_record_id,
+            query_text,
+            query_tags,
+            max_results,
+        ))
+    }
+
+    /// Builds a bounded local-AI context window over past related journal entries.
+    pub fn private_context_window(
+        &self,
+        target_record_id: Option<&str>,
+        query_text: &str,
+        query_tags: &[String],
+    ) -> Result<PrivateContextWindow, String> {
+        let keys = self.require_real_keys()?;
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        Ok(build_private_context_window(
+            &listed.records,
+            target_record_id,
+            query_text,
+            query_tags,
+            4,
+            1200,
+        ))
+    }
+
+    /// Exports selected entries + their attachments into a standalone `*.vahren-counsel` encrypted
+    /// handoff file with the mandatory post-*U.S. v. Heppner* Legal Reality Notice.
+    pub fn export_counsel_handoff(
+        &self,
+        chamber: &str,
+        record_ids: &[String],
+        recipient_role: CounselRecipientRole,
+        sender_note: &str,
+        handoff_passphrase: &str,
+        dest_path: &Path,
+    ) -> Result<CounselExportSummary, String> {
+        let keys = self.require_real_keys()?;
+        let mut entries = Vec::new();
+        let mut attachments = Vec::new();
+        for rid in record_ids {
+            if let Some(rec) = self.store.load_single_record(keys, chamber, rid)? {
+                let atts = self.store.list_attachments(keys, chamber, rid)?;
+                for meta in atts {
+                    let (m, bytes) = self.store.read_attachment_bytes(keys, chamber, &meta.id)?;
+                    attachments.push(crate::store::EncryptedAttachmentPayload {
+                        meta: m,
+                        data: bytes,
+                    });
+                }
+                entries.push(rec);
+            }
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let env = seal_counsel_handoff(
+            &entries,
+            &attachments,
+            recipient_role,
+            sender_note,
+            handoff_passphrase,
+            self.kdf,
+            now,
+        )?;
+        let json = serde_json::to_string_pretty(&env)
+            .map_err(|e| format!("Counsel packet encode failed: {e}"))?;
+        std::fs::write(dest_path, json)
+            .map_err(|e| format!("Failed writing counsel packet: {e}"))?;
+
+        Ok(CounselExportSummary {
+            packet_path: dest_path.display().to_string(),
+            recipient_role,
+            entry_count: entries.len(),
+            attachment_count: attachments.len(),
+            packet_digest_hex: env.packet_digest_hex,
+        })
+    }
+
+    /// Reads the encrypted Real-only configuration (returns default/error in Decoy or Locked mode).
+    pub fn load_real_config(&self) -> Result<crate::store::RealVaultConfig, String> {
+        let keys = self.require_real_keys()?;
+        self.store.load_real_config(keys)
+    }
+
+    /// Updates the encrypted Real-only configuration (never written to plaintext SQLite columns).
+    pub fn save_real_config(&self, cfg: &crate::store::RealVaultConfig) -> Result<(), String> {
+        let keys = self.require_real_keys()?;
+        self.store.save_real_config(keys, cfg)
+    }
+
+    /// Runs a scoped closure with borrowed active `UnlockedKeys` strictly inside Rust RAM
+    /// (used by `vahren-sync` without ever exposing raw key bytes over IPC).
+    pub fn with_unlocked_keys<F, R>(&self, f: F) -> Result<R, String>
+    where
+        F: FnOnce(&UnlockedKeys) -> Result<R, String>,
+    {
+        let keys = self
+            .keys
+            .as_ref()
+            .ok_or_else(|| "Sanctuary is locked".to_string())?;
+        f(keys)
+    }
+
+    /// Exports raw `db_path` for backup/sync callers.
+    pub fn db_path(&self) -> &Path {
+        self.store.db_path()
     }
 
     pub fn generate_heirloom_shards(

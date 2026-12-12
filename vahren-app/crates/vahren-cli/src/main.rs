@@ -13,6 +13,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use vahren_vault::counsel::open_counsel_packet_file_to_dir;
 use vahren_vault::heirloom::{
     export_heir_recovery_pack, verify_heir_recovery_from_files, verify_shard_file,
 };
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
         "verify-shard" => cmd_verify_shard(&args[1..]),
         "heirloom-recover" => cmd_heirloom_recover(&args[1..]),
         "emergency-recover" => cmd_emergency_recover(&args[1..]),
+        "counsel-open" => cmd_counsel_open(&args[1..]),
         other => Err(CliError::usage(format!(
             "Unknown subcommand '{other}'. Run `vahren-cli --help` for usage."
         ))),
@@ -95,7 +97,11 @@ USAGE:
   vahren-cli emergency-recover <vault.db> (--stdin | --words-file <file> | --words "<24 words>") --out <dir> [--json]
       Non-destructively recover an entire sanctuary (Inner Hearth + Family & Life + attachments)
       from a 24-word Emergency Recovery Sheet (Header Slot 2) without modifying vault.db.
-      Prefer --stdin or --words-file over --words to avoid shell history exposure."#
+      Prefer --stdin or --words-file over --words to avoid shell history exposure.
+
+  vahren-cli counsel-open <packet.vahren-counsel> --out <dir> (--stdin | --passphrase "<pass>") [--json]
+      Verify integrity and decrypt a confidential Attorney/Clinician handoff packet offline into
+      Counsel-Handoff.html + attachments with the embedded Legal Reality Notice."#
     );
 }
 
@@ -463,6 +469,90 @@ fn cmd_emergency_recover(args: &[String]) -> Result<ExitCode, CliError> {
                 summary.detached_pbee_skipped
             );
         }
+    }
+
+    Ok(ExitCode::SUCCESS)
+}
+
+fn cmd_counsel_open(args: &[String]) -> Result<ExitCode, CliError> {
+    if args.is_empty() {
+        return Err(CliError::usage(
+            "Usage: vahren-cli counsel-open <packet.vahren-counsel> --out <dir> (--stdin | --passphrase \"...\") [--json]",
+        ));
+    }
+    let packet_path = PathBuf::from(&args[0]);
+    let mut out_dir: Option<PathBuf> = None;
+    let mut pass_inline: Option<String> = None;
+    let mut read_stdin = false;
+    let mut json_mode = false;
+
+    let mut i = 1;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err(CliError::usage("Expected directory path after --out"));
+                }
+                out_dir = Some(PathBuf::from(&args[i]));
+                i += 1;
+            }
+            "--passphrase" => {
+                i += 1;
+                if i >= args.len() {
+                    return Err(CliError::usage("Expected passphrase after --passphrase"));
+                }
+                pass_inline = Some(args[i].clone());
+                i += 1;
+            }
+            "--stdin" => {
+                read_stdin = true;
+                i += 1;
+            }
+            "--json" => {
+                json_mode = true;
+                i += 1;
+            }
+            other => {
+                return Err(CliError::usage(format!("Unknown argument: {other}")));
+            }
+        }
+    }
+
+    let out_dir =
+        out_dir.ok_or_else(|| CliError::usage("Provide an output directory with --out <dir>"))?;
+    let mut passphrase = if read_stdin {
+        let mut buf = String::new();
+        io::stdin()
+            .read_to_string(&mut buf)
+            .map_err(|e| CliError::runtime(format!("Failed reading passphrase from stdin: {e}")))?;
+        buf.trim_end_matches(&['\r', '\n'][..]).to_string()
+    } else if let Some(p) = pass_inline {
+        p
+    } else {
+        return Err(CliError::usage(
+            "Provide the handoff passphrase via --stdin or --passphrase \"...\"",
+        ));
+    };
+
+    let report_res = open_counsel_packet_file_to_dir(&packet_path, &passphrase, &out_dir);
+    passphrase.zeroize();
+    let report = report_res.map_err(CliError::runtime)?;
+
+    if json_mode {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).map_err(|e| CliError::runtime(e.to_string()))?
+        );
+    } else {
+        println!("Vahren Confidential Counsel / Clinician Handoff Opened");
+        println!("======================================================");
+        println!("Recipient role:   {}", report.recipient_role.as_str());
+        println!("Sealed (UTC):     {}", report.created_at_utc);
+        println!("BLAKE3 digest:    {}", report.packet_digest_hex);
+        println!("Entries:          {}", report.entry_count);
+        println!("Attachments:      {}", report.attachment_count);
+        println!("HTML reader:      {}", report.output_html_path);
     }
 
     Ok(ExitCode::SUCCESS)

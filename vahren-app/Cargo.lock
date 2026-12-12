@@ -4284,6 +4284,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "vahren-macos-keychain",
+ "vahren-sync",
  "vahren-vault",
  "zeroize",
 ]
@@ -4302,6 +4303,29 @@ dependencies = [
 [[package]]
 name = "vahren-macos-keychain"
 version = "0.2.0"
+
+[[package]]
+name = "vahren-node"
+version = "0.2.0"
+dependencies = [
+ "vahren-relay",
+]
+
+[[package]]
+name = "vahren-relay"
+version = "0.2.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "vahren-core",
+ "vahren-sync",
+ "vahren-vault",
+]
 
 [[package]]
 name = "vahren-sync"

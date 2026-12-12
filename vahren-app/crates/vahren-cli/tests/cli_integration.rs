@@ -173,4 +173,55 @@ fn cli_inspect_verify_shard_heirloom_and_emergency_recovery_end_to_end() {
     let emerg_md = fs::read_to_string(emerg_out.join("emergency-recovered-sanctuary.md")).unwrap();
     assert!(emerg_md.contains("PRIVATE_THOUGHT_MUST_INCINERATE_ON_DEATH"));
     assert!(emerg_md.contains("House Deed & Instructions"));
+
+    // 7. `vahren-cli counsel-open --stdin` decrypts an encrypted attorney handoff packet offline!
+    let counsel_pkt = dir.path().join("attorney-handoff.vahren-counsel");
+    let counsel_out = dir.path().join("counsel-opened");
+    let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+    vault.unlock("cli-test-passphrase-2026").unwrap();
+    let fam_records = vault.list_chamber(CHAMBER_FAMILY_ESTATE).unwrap().records;
+    vault
+        .export_counsel_handoff(
+            CHAMBER_FAMILY_ESTATE,
+            &[fam_records[0].id.clone()],
+            vahren_vault::counsel::CounselRecipientRole::Attorney,
+            "Prepared for counsel review.",
+            "counsel-phone-pass-2026",
+            &counsel_pkt,
+        )
+        .unwrap();
+    vault.lock().unwrap();
+
+    let mut c_child = Command::new(cli_bin())
+        .args([
+            "counsel-open",
+            counsel_pkt.to_str().unwrap(),
+            "--out",
+            counsel_out.to_str().unwrap(),
+            "--stdin",
+            "--json",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    c_child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"counsel-phone-pass-2026\n")
+        .unwrap();
+    let c_out = c_child.wait_with_output().unwrap();
+    assert!(
+        c_out.status.success(),
+        "counsel-open failed: {}",
+        String::from_utf8_lossy(&c_out.stderr)
+    );
+    let c_json: serde_json::Value = serde_json::from_slice(&c_out.stdout).unwrap();
+    assert_eq!(c_json["entry_count"], 1);
+    assert_eq!(c_json["attachment_count"], 1);
+    let c_html = fs::read_to_string(counsel_out.join("Counsel-Handoff.html")).unwrap();
+    assert!(c_html.contains("House Deed &amp; Instructions"));
+    assert!(c_html.contains("Heppner"));
 }

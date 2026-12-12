@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Plain-English zero-knowledge sync & security overview for everyday iOS users.
+/// Plain-English end-to-end encrypted blind-relay sync & privacy overview for iOS users.
 public struct SyncStatusView: View {
     @Bindable private var store: SanctuaryStore
 
@@ -11,21 +11,37 @@ public struct SyncStatusView: View {
     public var body: some View {
         NavigationStack {
             List {
-                Section("Encrypted Sync (Mac + iPhone)") {
+                Section("Home Sanctuary Box / Blind Relay (Optional)") {
                     LabeledContent("Mode", value: store.syncStatus.modeLabel)
                     LabeledContent("Pending Encrypted Frames", value: "\(store.syncStatus.pendingEncryptedFrames)")
+                    TextField("http://192.168.1.50:18770", text: $store.relayURL)
+                        .autocorrectionDisabled()
+                    Button(store.isProbingRelay ? "Checking…" : "Test Home Node Connection") {
+                        Task { await store.probeConfiguredRelay() }
+                    }
+                    .disabled(store.isProbingRelay || store.relayURL.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                    if let health = store.relayHealth {
+                        LabeledContent("Connected Node", value: "\(health.service) v\(health.version)")
+                        LabeledContent("Stored Encrypted Frames", value: "\(health.framesCount)")
+                    }
+                    if let err = store.errorMessage {
+                        Text(err)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                     Label(
-                        "Every synced update is locked in uniform 4 KiB encrypted blocks before leaving your iPhone — unreadable even to Vahren.",
+                        "Synced updates are locked in uniform 4 KiB encrypted blocks before leaving your iPhone — your Home Node or relay sees zero plaintext.",
                         systemImage: "checkmark.shield.fill"
                     )
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.familySage)
                 }
 
-                Section("Why Vahren Is Different") {
-                    Label("Zero RSA · Quantum-ready local encryption", systemImage: "lock.shield")
-                    Label("Private Journal & Family Folder use separate keys", systemImage: "key.horizontal")
-                    Label("Built to never be sold, mined, or trained on", systemImage: "hand.raised.fill")
+                Section("Privacy Boundaries") {
+                    Label("100% offline by default · zero cloud account required", systemImage: "lock.shield")
+                    Label("Private Journal & Family Folder use separate root keys", systemImage: "key.horizontal")
+                    Label("Open-source Apache-2.0 · pre-audit preview", systemImage: "doc.text.magnifyingglass")
                 }
 
                 Section {

@@ -1,0 +1,13 @@
+[package]
+name = "vahren-node"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Self-hosted Home Sanctuary Box daemon for Vahren (LAN blind E2EE sync relay, encrypted vault backup store, LAN PBEE share vault, and 30-day Family Check-In gate)."
+
+[[bin]]
+name = "vahren-node"
+path = "src/main.rs"
+
+[dependencies]
+vahren-relay = { path = "../vahren-relay" }

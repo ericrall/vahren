@@ -25,7 +25,7 @@ jobs:
         run: cargo run --release
 
   rust-vault:
-    name: Rust vahren-vault, cli, sync, ffi & keychain (Engine, Proptest, E2EE Sync & No-RSA)
+    name: Rust Workspace (vault, cli, sync, relay, node, ffi, keychain & No-RSA)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -35,17 +35,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Run vahren-vault, vahren-cli, vahren-sync, vahren-ffi & vahren-macos-keychain tests
-        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi -p vahren-macos-keychain
-      - name: Run strict Clippy lint checks on workspace libraries & CLI
-        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi -p vahren-macos-keychain --all-targets -- -D warnings
-      - name: Verify no legacy RSA crates across workspace libraries & CLI
+      - name: Run workspace tests (vault, cli, sync, relay, node, ffi, keychain)
+        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain
+      - name: Run strict Clippy lint checks on workspace libraries, CLI & daemons
+        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain --all-targets -- -D warnings
+      - name: Verify no legacy RSA crates across workspace
         run: |
-          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-ffi -p vahren-macos-keychain | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
+          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
             echo "ERROR: RSA crate detected!"
             exit 1
           fi
-          echo "Verified: ZERO RSA crates across all libraries & CLI."
+          echo "Verified: ZERO RSA crates across all libraries, CLI, relay & Home Node."
 
   blueprint-integrity:
     name: Blueprint Links & Mermaid Integrity

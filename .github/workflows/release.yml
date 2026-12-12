@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: cargo test --release --locked -p vahren-cli
 
-      - name: Build deterministic stripped vahren-cli binary
+      - name: Build deterministic stripped vahren-cli and vahren-node binaries
         working-directory: vahren-app
         shell: bash
         env:
@@ -77,21 +77,22 @@ jobs:
           CARGO_PROFILE_RELEASE_STRIP: 'symbols'
         run: |
           export RUSTFLAGS="--remap-path-prefix=$GITHUB_WORKSPACE=/vahren-src --remap-path-prefix=$HOME=/home/builder"
-          cargo build --release --locked -p vahren-cli
+          cargo build --release --locked -p vahren-cli -p vahren-node
           ./target/release/vahren-cli --version
+          ./target/release/vahren-node --help >/dev/null
 
-      - name: Package deterministic archive & SHA-256 checksum
+      - name: Package deterministic archives & SHA-256 checksums
         shell: bash
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           TARGET: ${{ matrix.target }}
           EPOCH: ${{ steps.meta.outputs.epoch }}
         run: |
-          mkdir -p dist/pkg
+          mkdir -p dist/pkg dist/node-pkg
           cp vahren-app/target/release/vahren-cli dist/pkg/vahren-cli
           chmod 0755 dist/pkg/vahren-cli
           cat > dist/pkg/README.txt <<EOF
-          vahren-cli $TAG ($TARGET · zero-GUI · zero-network · zero-RSA)
+          vahren-cli $TAG ($TARGET · zero-GUI · zero-network · no legacy RSA)
           Pre-Audit Local Alpha — Apache-2.0
           See security/REPRODUCIBLE-BUILDS.md for deterministic verification steps.
 
@@ -100,12 +101,21 @@ jobs:
             ./vahren-cli verify-shard /path/to/shard-3.vahren-shard
             ./vahren-cli heirloom-recover /path/to/vault.db --shards s1 s2 s3 --out ./recovered-family-pack
             cat recovery-words.txt | ./vahren-cli emergency-recover /path/to/vault.db --stdin --out ./emergency-export
+            cat handoff-pass.txt | ./vahren-cli counsel-open packet.vahren-counsel --stdin --out ./opened-counsel
           EOF
           ARCHIVE="vahren-cli-${TAG}-${TARGET}.tar.gz"
           tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
             -C dist/pkg -cf - vahren-cli README.txt | gzip -n -9 > "dist/$ARCHIVE"
-          (cd dist && sha256sum "$ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
-          rm -rf dist/pkg
+
+          cp vahren-app/target/release/vahren-node dist/node-pkg/vahren-node
+          chmod 0755 dist/node-pkg/vahren-node
+          cp vahren-app/crates/vahren-node/deploy/vahren-node.service dist/node-pkg/vahren-node.service
+          NODE_ARCHIVE="vahren-node-${TAG}-${TARGET}.tar.gz"
+          tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
+            -C dist/node-pkg -cf - vahren-node vahren-node.service | gzip -n -9 > "dist/$NODE_ARCHIVE"
+
+          (cd dist && sha256sum "$ARCHIVE" "$NODE_ARCHIVE" > "SHA256SUMS-${TARGET}.txt")
+          rm -rf dist/pkg dist/node-pkg
           cat "dist/SHA256SUMS-${TARGET}.txt"
 
       - uses: actions/upload-artifact@v4
@@ -202,24 +212,17 @@ jobs:
             collected/vahren-cli-*.tar.gz
             collected/SHA256SUMS-vahren-cli.txt
 
-      - name: Upload verified CLI archives & checksums to GitHub Release
+      - name: Upload verified CLI & Home Node archives & checksums to GitHub Release
         if: github.ref_type == 'tag' || inputs.release_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.release_tag }}
         run: |
+          shopt -s nullglob
+          ASSETS=(collected/vahren-cli-*.tar.gz collected/vahren-node-*.tar.gz collected/SHA256SUMS-vahren-cli.txt)
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              collected/vahren-cli-*.tar.gz \
-              collected/SHA256SUMS-vahren-cli.txt \
-              --clobber
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${ASSETS[@]}" --clobber
           else
-            gh release create "$TAG" \
-              --repo "$GITHUB_REPOSITORY" \
-              --prerelease \
-              --generate-notes \
-              collected/vahren-cli-*.tar.gz \
-              collected/SHA256SUMS-vahren-cli.txt
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease --generate-notes "${ASSETS[@]}"
           fi

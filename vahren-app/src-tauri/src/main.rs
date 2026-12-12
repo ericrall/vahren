@@ -18,6 +18,11 @@ use std::time::{Duration, Instant};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use vahren_sync::client::{
+    BackupUploadReceipt, LiveSyncReport, RelayHealth, backup_vault_to_relay, check_relay_health,
+    derive_estate_backup_id_hex, sync_vault_with_relay,
+};
+use vahren_vault::counsel::{CounselExportSummary, CounselRecipientRole};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
 use vahren_vault::heirloom::{
@@ -31,6 +36,7 @@ use vahren_vault::local_models::{
     find_model_spec, list_models_in_dir, model_file_path, verify_installed_model_integrity,
     verify_model_file_format_and_sha256, write_model_sha_sidecar,
 };
+use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
@@ -121,6 +127,16 @@ struct TouchIdStatus {
 struct VoiceMemoSaved {
     attachment: AttachmentMeta,
     transcript: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct SyncConfigSnapshot {
+    relay_url: Option<String>,
+    device_id: Option<String>,
+    inner_seq: u64,
+    family_seq: u64,
+    last_backup_utc: Option<String>,
+    estate_backup_id_hex: Option<String>,
 }
 
 fn default_models_dir() -> PathBuf {
@@ -1484,6 +1500,132 @@ async fn switch_vault_dialog(
     Ok(Some(status))
 }
 
+#[tauri::command]
+fn get_memory_overview(state: State<'_, AppState>) -> Result<MemoryOverview, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.memory_overview()
+}
+
+#[tauri::command]
+fn get_related_memories(
+    state: State<'_, AppState>,
+    target_record_id: Option<String>,
+    query_text: String,
+    query_tags: Option<Vec<String>>,
+) -> Result<Vec<MemoryMatch>, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.related_memories(
+        target_record_id.as_deref(),
+        &query_text,
+        &query_tags.unwrap_or_default(),
+        4,
+    )
+}
+
+#[tauri::command]
+async fn export_counsel_handoff_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chamber: String,
+    record_ids: Vec<String>,
+    recipient_role: String,
+    sender_note: String,
+    handoff_passphrase: String,
+) -> Result<Option<CounselExportSummary>, String> {
+    let role = match recipient_role.as_str() {
+        "clinician" => CounselRecipientRole::Clinician,
+        "advisor" => CounselRecipientRole::Advisor,
+        _ => CounselRecipientRole::Attorney,
+    };
+    let dest = run_on_main_dialog(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Save Encrypted Counsel / Clinician Handoff Packet")
+            .set_file_name("Vahren-Confidential-Handoff.vahren-counsel")
+            .add_filter("Vahren Counsel Packet", &["vahren-counsel"])
+            .save_file()
+    })
+    .await?;
+    let Some(path) = dest else {
+        return Ok(None);
+    };
+    let vault = state.vault.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.export_counsel_handoff(
+            &chamber,
+            &record_ids,
+            role,
+            &sender_note,
+            &handoff_passphrase,
+            &path,
+        )
+    })
+    .await
+    .map_err(|e| format!("Counsel export task failed: {e}"))??;
+    Ok(Some(summary))
+}
+
+#[tauri::command]
+fn get_sync_config(state: State<'_, AppState>) -> Result<SyncConfigSnapshot, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let cfg = guard.load_real_config()?;
+    let backup_id = guard
+        .with_unlocked_keys(|k| Ok(derive_estate_backup_id_hex(&k.secondary_root)))
+        .ok();
+    Ok(SyncConfigSnapshot {
+        relay_url: cfg.sync_relay_url,
+        device_id: cfg.sync_device_id,
+        inner_seq: cfg.sync_inner_seq,
+        family_seq: cfg.sync_family_seq,
+        last_backup_utc: cfg.last_backup_utc,
+        estate_backup_id_hex: backup_id,
+    })
+}
+
+#[tauri::command]
+async fn probe_sync_relay(relay_url: String) -> Result<RelayHealth, String> {
+    tauri::async_runtime::spawn_blocking(move || check_relay_health(&relay_url))
+        .await
+        .map_err(|e| format!("Relay probe failed: {e}"))?
+}
+
+#[tauri::command]
+async fn run_live_sync(
+    state: State<'_, AppState>,
+    relay_url: String,
+) -> Result<LiveSyncReport, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        sync_vault_with_relay(&mut guard, &relay_url)
+    })
+    .await
+    .map_err(|e| format!("Sync task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn upload_encrypted_backup_to_relay(
+    state: State<'_, AppState>,
+    relay_url: String,
+) -> Result<BackupUploadReceipt, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        backup_vault_to_relay(&mut guard, &relay_url)
+    })
+    .await
+    .map_err(|e| format!("Backup upload task failed: {e}"))?
+}
+
 fn main() {
     let path = default_vault_path();
     let vault = SanctuaryVault::open(&path).expect("failed to open Vahren SQLite sanctuary");
@@ -1557,6 +1699,13 @@ fn main() {
             import_chatgpt_dialog,
             create_estate_template,
             switch_vault_dialog,
+            get_memory_overview,
+            get_related_memories,
+            export_counsel_handoff_dialog,
+            get_sync_config,
+            probe_sync_relay,
+            run_live_sync,
+            upload_encrypted_backup_to_relay,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vahren desktop sanctuary");

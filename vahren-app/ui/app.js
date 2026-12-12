@@ -61,6 +61,12 @@ const state = {
   aiLens: "quiet_mirror",
   streamingText: "",
   isStreamingAi: false,
+  memoryOverview: null,
+  relatedMemories: [],
+  syncConfig: null,
+  syncHealth: null,
+  syncRelayDraft: "",
+  syncBusy: false,
   guardianNames: [
     "Home Fireproof Safe",
     "Partner / Spouse",
@@ -1264,7 +1270,8 @@ function renderJournalSplit() {
          ${voiceBtnHtml}
          ${pbeeCheckboxHtml}
        </div>
-       <div class="toolbar-right">
+       <div class="toolbar-right" style="display:flex;gap:8px;align-items:center;">
+         ${state.selectedId && !isDecoy ? `<button type="button" class="btn btn-sm" id="btnShareCounsel">Share with Counsel…</button>` : ""}
          ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Move to Trash</button>` : ""}
        </div>`;
 
@@ -1431,6 +1438,53 @@ function renderJournalSplit() {
         ${streamingCardHtml}
         ${transientHtml}
         ${reflectionsHtml}
+        ${
+          !isDecoy && isHearth && !inTrash
+            ? `<details class="adv-details" style="margin-top:16px;">
+                 <summary>Private Life Memory &amp; Related Past Notes (In-RAM Only · Zero Cloud)</summary>
+                 <div style="padding-top:10px;">
+                   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+                     <span style="font-size:12.5px;color:var(--text-muted);">
+                       ${
+                         state.memoryOverview
+                           ? `${state.memoryOverview.total_entries} notes · ${state.memoryOverview.total_words} words · ${state.memoryOverview.distinct_active_days} active day(s)`
+                           : "Compute related themes across your journal strictly in volatile RAM."
+                       }
+                     </span>
+                     <button type="button" class="btn btn-sm" id="btnRefreshMemory">Find Related Moments</button>
+                   </div>
+                   ${
+                     state.memoryOverview && state.memoryOverview.top_themes && state.memoryOverview.top_themes.length > 0
+                       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
+                            ${state.memoryOverview.top_themes
+                              .map((t) => `<span class="nav-tag">${esc(t.theme)} (${t.entry_count})</span>`)
+                              .join("")}
+                          </div>`
+                       : ""
+                   }
+                   ${
+                     state.relatedMemories && state.relatedMemories.length > 0
+                       ? `<div style="display:flex;flex-direction:column;gap:8px;">
+                            ${state.relatedMemories
+                              .map(
+                                (m) => `
+                              <div class="card" style="padding:10px 12px;margin:0;cursor:pointer;" data-open-memory="${esc(m.record_id)}">
+                                <div style="display:flex;justify-content:space-between;gap:8px;">
+                                  <strong>${esc(m.title)}</strong>
+                                  <span style="font-size:11.5px;color:var(--text-muted);">${esc(m.created_utc.slice(0, 10))}</span>
+                                </div>
+                                <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${esc(m.snippet)}</div>
+                                <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Shared themes: ${esc(m.shared_terms.join(", "))}</div>
+                              </div>`
+                              )
+                              .join("")}
+                          </div>`
+                       : `<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Click <strong>Find Related Moments</strong> to surface connected past reflections without writing any plaintext index to disk.</p>`
+                   }
+                 </div>
+               </details>`
+            : ""
+        }
         <div id="proofBoxHost">${renderProofBoxInnerHtml()}</div>
       </main>
     </div>
@@ -1686,6 +1740,38 @@ function renderSettingsPanel() {
         }
         ${modelPickerHtml}
         <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
+      </div>
+
+      <div class="card">
+        <h3>Sync &amp; Off-Device Encrypted Backup <span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span></h3>
+        <p>
+          Keep Vahren 100% offline, or connect to your own <strong>Home Sanctuary Box</strong> (<code>vahren-node</code>) or blind relay to sync across Mac &amp; iPhone and store an encrypted backup snapshot (so your Family Envelopes still work even if your laptop is lost). Travel Decoy is structurally barred from syncing.
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:240px;"
+                 placeholder="http://127.0.0.1:18770 (Home Sanctuary Box / Blind Relay URL)"
+                 value="${esc(state.syncRelayDraft || (state.syncConfig && state.syncConfig.relay_url) || "")}" />
+          <button type="button" class="btn btn-sm" id="btnProbeRelay" ${state.syncBusy ? "disabled" : ""}>Test Connection</button>
+        </div>
+        ${
+          state.syncHealth
+            ? `<div class="mono-box" style="margin-bottom:10px;">Connected: <strong>${esc(state.syncHealth.service)} v${esc(state.syncHealth.version)}</strong> · Streams: ${state.syncHealth.streams_count} · Encrypted Frames: ${state.syncHealth.frames_count} · Backups: ${state.syncHealth.backups_count}</div>`
+            : ""
+        }
+        ${
+          state.syncConfig
+            ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+                 Synced Frames — Journal: ${state.syncConfig.inner_seq} · Family Folder: ${state.syncConfig.family_seq}
+                 ${state.syncConfig.last_backup_utc ? ` · Last Backup: ${esc(state.syncConfig.last_backup_utc)}` : ""}
+                 ${state.syncConfig.estate_backup_id_hex ? `<br/>Family Backup ID: <code>${esc(state.syncConfig.estate_backup_id_hex.slice(0, 20))}…</code>` : ""}
+               </div>`
+            : ""
+        }
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <button type="button" class="btn btn-primary btn-sm" id="btnRunLiveSync" ${state.syncBusy ? "disabled" : ""}>${state.syncBusy ? "Syncing…" : "Sync Devices Now"}</button>
+          <button type="button" class="btn btn-gold btn-sm" id="btnUploadBackupRelay" ${state.syncBusy ? "disabled" : ""}>Upload Encrypted Backup Snapshot</button>
+          <button type="button" class="btn btn-sm" id="btnRefreshSyncConfig">Load Saved Sync Status</button>
+        </div>
       </div>
 
       <details class="adv-details">
@@ -2236,6 +2322,68 @@ function renderModal() {
         showToast(String(err), "error");
       }
     });
+  } else if (state.modal.type === "counsel") {
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:540px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Share Encrypted Packet with Counsel / Clinician</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
+          </div>
+          <p style="font-size:13px;color:var(--text-secondary);margin-top:0;">
+            Creates a standalone encrypted <code>.vahren-counsel</code> file containing <strong>"${esc(state.modal.title)}"</strong> and its attachments. Your recipient can open it offline with <code>vahren-cli counsel-open</code>.
+          </p>
+          <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--bg-base);font-size:12px;color:var(--text-secondary);margin-bottom:14px;">
+            <strong>Legal Reality Notice (post-<em>U.S. v. Heppner</em>):</strong> Software encryption protects this file in transit and storage, but does <em>not</em> by itself create courtroom privilege. Statutory privilege comes strictly from sharing directly with your retained licensed attorney or clinician and communicating the passphrase out-of-band.
+          </div>
+          <form id="counselExportForm">
+            <div class="field">
+              <label for="counselRole">Recipient Role</label>
+              <select id="counselRole" class="select">
+                <option value="attorney">Licensed Legal Counsel (Attorney)</option>
+                <option value="clinician">Licensed Therapist / Clinician</option>
+                <option value="advisor">Trusted Advisor</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="counselNote">Optional Cover Note</label>
+              <input id="counselNote" class="input" type="text" placeholder="e.g., Prepared at your request under our engagement letter" />
+            </div>
+            <div class="field">
+              <label for="counselPass">One-Time Handoff Passphrase (min 8 chars — share by phone/in person)</label>
+              <input id="counselPass" class="input" type="password" minlength="8" required />
+            </div>
+            <div class="modal-actions">
+              <button type="submit" class="btn btn-primary">Save .vahren-counsel Packet…</button>
+              <button type="button" class="btn" id="btnCancelCounsel">Cancel</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnCancelCounsel")?.addEventListener("click", closeModal);
+    document.getElementById("counselExportForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const role = document.getElementById("counselRole").value;
+      const note = document.getElementById("counselNote").value;
+      const pass = document.getElementById("counselPass").value;
+      const recId = state.modal.id;
+      closeModal();
+      try {
+        const res = await invoke("export_counsel_handoff_dialog", {
+          chamber: state.activeTab,
+          recordIds: [recId],
+          recipientRole: role,
+          senderNote: note,
+          handoffPassphrase: pass,
+        });
+        if (res) {
+          showToast(`Encrypted counsel packet saved (BLAKE3: ${res.packet_digest_hex.slice(0, 14)}…).`, "success");
+        }
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
   }
 
   document.getElementById("btnCloseModal")?.addEventListener("click", closeModal);
@@ -2523,6 +2671,37 @@ function bindWorkspaceEvents() {
   document.getElementById("btnShredEntry")?.addEventListener("click", () => {
     if (!state.selectedId) return;
     openModal({ type: "shred", id: state.selectedId, title: state.draftTitle || "Untitled note" });
+  });
+  document.getElementById("btnShareCounsel")?.addEventListener("click", () => {
+    if (!state.selectedId) return;
+    openModal({ type: "counsel", id: state.selectedId, title: state.draftTitle || "Untitled note" });
+  });
+  document.getElementById("btnRefreshMemory")?.addEventListener("click", async () => {
+    try {
+      const [overview, related] = await Promise.all([
+        invoke("get_memory_overview"),
+        invoke("get_related_memories", {
+          targetRecordId: state.selectedId || null,
+          queryText: `${state.draftTitle || ""} ${state.draftBody || ""}`,
+          queryTags: (state.draftTags || "")
+            .split(/[\s,]+/)
+            .map((t) => t.trim())
+            .filter(Boolean),
+        }),
+      ]);
+      state.memoryOverview = overview;
+      state.relatedMemories = related || [];
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.querySelectorAll("[data-open-memory]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const targetId = el.getAttribute("data-open-memory");
+      const found = state.records.find((r) => r.id === targetId);
+      if (found) selectRecord(found);
+    });
   });
   document.getElementById("btnReflect")?.addEventListener("click", reflectActiveEntry);
   document.getElementById("btnCancelAi")?.addEventListener("click", () => {
@@ -2880,6 +3059,78 @@ function bindWorkspaceEvents() {
       render();
     } catch (err) {
       state.busy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+
+  document.getElementById("syncRelayUrlInput")?.addEventListener("input", (e) => {
+    state.syncRelayDraft = e.target.value;
+  });
+  document.getElementById("btnRefreshSyncConfig")?.addEventListener("click", async () => {
+    try {
+      state.syncConfig = await invoke("get_sync_config");
+      if (state.syncConfig && state.syncConfig.relay_url && !state.syncRelayDraft) {
+        state.syncRelayDraft = state.syncConfig.relay_url;
+      }
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnProbeRelay")?.addEventListener("click", async () => {
+    const url = (document.getElementById("syncRelayUrlInput")?.value || "").trim();
+    if (!url) return showToast("Enter a Home Node or blind relay URL first (e.g. http://127.0.0.1:18770).", "error");
+    state.syncRelayDraft = url;
+    state.syncBusy = true;
+    render();
+    try {
+      state.syncHealth = await invoke("probe_sync_relay", { relayUrl: url });
+      state.syncBusy = false;
+      showToast(`Connected to ${state.syncHealth.service} v${state.syncHealth.version}.`, "success");
+      render();
+    } catch (err) {
+      state.syncBusy = false;
+      state.syncHealth = null;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnRunLiveSync")?.addEventListener("click", async () => {
+    const url = (document.getElementById("syncRelayUrlInput")?.value || "").trim();
+    if (!url) return showToast("Enter a Home Node or blind relay URL first.", "error");
+    state.syncRelayDraft = url;
+    state.syncBusy = true;
+    render();
+    try {
+      const rep = await invoke("run_live_sync", { relayUrl: url });
+      state.syncConfig = await invoke("get_sync_config").catch(() => state.syncConfig);
+      state.syncBusy = false;
+      showToast(
+        `Synced: +${rep.pushed_inner_frames + rep.pushed_family_frames} sent, +${rep.pulled_inner_frames + rep.pulled_family_frames} received${rep.conflict_copies_created ? ` (${rep.conflict_copies_created} conflict copy preserved)` : ""}.`,
+        "success"
+      );
+      render();
+    } catch (err) {
+      state.syncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnUploadBackupRelay")?.addEventListener("click", async () => {
+    const url = (document.getElementById("syncRelayUrlInput")?.value || "").trim();
+    if (!url) return showToast("Enter a Home Node or blind relay URL first.", "error");
+    state.syncRelayDraft = url;
+    state.syncBusy = true;
+    render();
+    try {
+      const rec = await invoke("upload_encrypted_backup_to_relay", { relayUrl: url });
+      state.syncConfig = await invoke("get_sync_config").catch(() => state.syncConfig);
+      state.syncBusy = false;
+      showToast(`Encrypted vault snapshot uploaded (${fmtBytes(rec.bytes)}).`, "success");
+      render();
+    } catch (err) {
+      state.syncBusy = false;
       showToast(String(err), "error");
       render();
     }

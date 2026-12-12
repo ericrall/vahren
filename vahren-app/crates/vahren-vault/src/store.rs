@@ -83,6 +83,23 @@ pub struct RealVaultConfig {
     pub pbee_record_ids: HashSet<String>,
     #[serde(default)]
     pub has_recovery_kit: bool,
+    /// Optional user-configured blind relay or Home Sanctuary Box URL (e.g. `http://127.0.0.1:18770`).
+    /// Strictly opt-in (`None` by default so Vahren makes zero outbound connections).
+    #[serde(default)]
+    pub sync_relay_url: Option<String>,
+    /// Stable per-device sync label (e.g. `mac-a1b2c3d4`).
+    #[serde(default)]
+    pub sync_device_id: Option<String>,
+    #[serde(default)]
+    pub sync_inner_seq: u64,
+    #[serde(default)]
+    pub sync_inner_head_hex: Option<String>,
+    #[serde(default)]
+    pub sync_family_seq: u64,
+    #[serde(default)]
+    pub sync_family_head_hex: Option<String>,
+    #[serde(default)]
+    pub last_backup_utc: Option<String>,
 }
 
 impl Default for RealVaultConfig {
@@ -93,6 +110,13 @@ impl Default for RealVaultConfig {
             preferred_ai_model: None,
             pbee_record_ids: HashSet::new(),
             has_recovery_kit: false,
+            sync_relay_url: None,
+            sync_device_id: None,
+            sync_inner_seq: 0,
+            sync_inner_head_hex: None,
+            sync_family_seq: 0,
+            sync_family_head_hex: None,
+            last_backup_utc: None,
         }
     }
 }
@@ -163,7 +187,7 @@ pub struct AttachmentMeta {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(crate) struct EncryptedAttachmentPayload {
+pub struct EncryptedAttachmentPayload {
     pub meta: AttachmentMeta,
     pub data: Vec<u8>,
 }
@@ -783,6 +807,13 @@ impl EncryptedStore {
             preferred_ai_model: old_cfg.preferred_ai_model.clone(),
             pbee_record_ids: HashSet::new(),
             has_recovery_kit: false,
+            sync_relay_url: old_cfg.sync_relay_url.clone(),
+            sync_device_id: old_cfg.sync_device_id.clone(),
+            sync_inner_seq: 0,
+            sync_inner_head_hex: None,
+            sync_family_seq: 0,
+            sync_family_head_hex: None,
+            last_backup_utc: None,
         };
 
         // Remove all old Real-chamber records, attachments, and RealVaultConfig rows

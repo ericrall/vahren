@@ -1,0 +1,151 @@
+import Foundation
+
+/// Wire-compatible health response returned by `vahren-relay` / `vahren-node` (`GET /v1/health`).
+public struct RelayHealthPayload: Codable, Sendable, Equatable {
+    public let service: String
+    public let version: String
+    public let streamsCount: Int
+    public let framesCount: Int
+    public let backupsCount: Int
+    public let hsmGatesCount: Int
+    public let pbeeSlotsCount: Int
+    public let localAiReachable: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case service
+        case version
+        case streamsCount = "streams_count"
+        case framesCount = "frames_count"
+        case backupsCount = "backups_count"
+        case hsmGatesCount = "hsm_gates_count"
+        case pbeeSlotsCount = "pbee_slots_count"
+        case localAiReachable = "local_ai_reachable"
+    }
+}
+
+/// Wire-compatible opaque 4 KiB-padded sync frame matching `vahren_sync::envelope::UniformSyncFrame`.
+public struct OpaqueSyncFramePayload: Codable, Sendable, Equatable {
+    public let streamId: [UInt8]
+    public let seq: UInt64
+    public let prevFrameHash: [UInt8]
+    public let nonce: [UInt8]
+    public let ciphertext: [UInt8]
+    public let frameHash: [UInt8]
+
+    enum CodingKeys: String, CodingKey {
+        case streamId = "stream_id"
+        case seq
+        case prevFrameHash = "prev_frame_hash"
+        case nonce
+        case ciphertext
+        case frameHash = "frame_hash"
+    }
+
+    public init(
+        streamId: [UInt8],
+        seq: UInt64,
+        prevFrameHash: [UInt8],
+        nonce: [UInt8],
+        ciphertext: [UInt8],
+        frameHash: [UInt8]
+    ) {
+        self.streamId = streamId
+        self.seq = seq
+        self.prevFrameHash = prevFrameHash
+        self.nonce = nonce
+        self.ciphertext = ciphertext
+        self.frameHash = frameHash
+    }
+}
+
+public enum RelayClientError: Error, LocalizedError, Sendable {
+    case invalidURL
+    case httpStatus(Int, String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "Enter a valid Home Sanctuary Box or blind relay URL (e.g. http://192.168.1.50:18770)."
+        case let .httpStatus(code, body):
+            return "Relay responded with HTTP \(code): \(body)"
+        }
+    }
+}
+
+/// Strictly opt-in async client speaking the `vahren-relay` / `vahren-node` blind E2EE wire protocol.
+public struct RelaySyncClient: Sendable {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public static func normalizedBaseURL(_ raw: String) throws -> URL {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host != nil else {
+            throw RelayClientError.invalidURL
+        }
+        return url
+    }
+
+    public func checkHealth(baseURL rawURL: String) async throws -> RelayHealthPayload {
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/health")
+        let (data, response) = try await session.data(from: endpoint)
+        try Self.validateHTTP(response: response, data: data)
+        return try JSONDecoder().decode(RelayHealthPayload.self, from: data)
+    }
+
+    public func pullFrames(
+        baseURL rawURL: String,
+        streamIdHex: String,
+        afterSeq: UInt64 = 0
+    ) async throws -> [OpaqueSyncFramePayload] {
+        let base = try Self.normalizedBaseURL(rawURL)
+        guard var components = URLComponents(
+            url: base.appending(path: "v1/streams/\(streamIdHex)/frames"),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw RelayClientError.invalidURL
+        }
+        components.queryItems = [URLQueryItem(name: "after", value: String(afterSeq))]
+        guard let endpoint = components.url else {
+            throw RelayClientError.invalidURL
+        }
+        let (data, response) = try await session.data(from: endpoint)
+        try Self.validateHTTP(response: response, data: data)
+        return try JSONDecoder().decode([OpaqueSyncFramePayload].self, from: data)
+    }
+
+    public func pushFrame(
+        baseURL rawURL: String,
+        streamIdHex: String,
+        frame: OpaqueSyncFramePayload
+    ) async throws -> UInt64 {
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/streams/\(streamIdHex)/frames")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(frame)
+
+        let (data, response) = try await session.data(for: req)
+        try Self.validateHTTP(response: response, data: data)
+        struct PushResp: Decodable { let seq: UInt64 }
+        return try JSONDecoder().decode(PushResp.self, from: data).seq
+    }
+
+    private static func validateHTTP(response: URLResponse, data: Data) throws {
+        guard let http = response as? HTTPURLResponse else {
+            throw RelayClientError.httpStatus(0, "Non-HTTP response")
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let msg = String(data: data, encoding: .utf8) ?? ""
+            throw RelayClientError.httpStatus(http.statusCode, msg)
+        }
+    }
+}

@@ -48,6 +48,7 @@ pub trait PostQuantumKem {
 }
 
 /// Production NIST FIPS 203 `ML-KEM-1024` (Category 5) implementation via constant-time `fips203`.
+#[derive(Clone, Copy)]
 pub struct MlKem1024Backend;
 
 impl PostQuantumKem for MlKem1024Backend {

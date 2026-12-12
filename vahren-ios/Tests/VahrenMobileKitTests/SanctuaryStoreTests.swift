@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import VahrenMobileKit
 
@@ -43,5 +44,46 @@ struct SanctuaryStoreTests {
         #expect(store.isUnlocked)
         #expect(store.journalEntries.first?.title == "Midnight Thought")
         #expect(store.familyEntries.first?.title == "Pediatrician & Insurance")
+    }
+
+    @Test("RelaySyncClient validates URLs and decodes Rust vahren-relay wire JSON")
+    func relayWireCompatibility() throws {
+        #expect(throws: RelayClientError.self) {
+            _ = try RelaySyncClient.normalizedBaseURL("ftp://not-valid")
+        }
+        let valid = try RelaySyncClient.normalizedBaseURL("http://127.0.0.1:18770/")
+        #expect(valid.absoluteString == "http://127.0.0.1:18770")
+
+        let rustHealthJSON = """
+        {
+            "service": "vahren-node",
+            "version": "0.2.0",
+            "streams_count": 2,
+            "frames_count": 14,
+            "backups_count": 1,
+            "hsm_gates_count": 1,
+            "pbee_slots_count": 0,
+            "local_ai_reachable": true
+        }
+        """
+        let decoded = try JSONDecoder().decode(
+            RelayHealthPayload.self,
+            from: Data(rustHealthJSON.utf8)
+        )
+        #expect(decoded.service == "vahren-node")
+        #expect(decoded.framesCount == 14)
+        #expect(decoded.localAiReachable == true)
+
+        let frame = OpaqueSyncFramePayload(
+            streamId: Array(repeating: 1, count: 32),
+            seq: 1,
+            prevFrameHash: Array(repeating: 0, count: 32),
+            nonce: Array(repeating: 2, count: 24),
+            ciphertext: Array(repeating: 3, count: 4112),
+            frameHash: Array(repeating: 4, count: 32)
+        )
+        let encoded = try JSONEncoder().encode(frame)
+        let roundtripped = try JSONDecoder().decode(OpaqueSyncFramePayload.self, from: encoded)
+        #expect(roundtripped == frame)
     }
 }

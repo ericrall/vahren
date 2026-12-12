@@ -1,0 +1,30 @@
+[Unit]
+Description=Vahren Home Sanctuary Box (Blind E2EE Sync & Backup Node)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vahren
+Group=vahren
+StateDirectory=vahren-node
+Environment=VAHREN_NODE_BIND=127.0.0.1:18770
+Environment=VAHREN_NODE_DATA_DIR=/var/lib/vahren-node
+ExecStart=/usr/local/bin/vahren-node
+Restart=on-failure
+RestartSec=3
+
+# Hardening sandbox
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+MemoryDenyWriteExecute=true
+ReadWritePaths=/var/lib/vahren-node
+
+[Install]
+WantedBy=multi-user.target

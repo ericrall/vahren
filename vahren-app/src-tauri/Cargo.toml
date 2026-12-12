@@ -10,6 +10,7 @@ tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 vahren-vault = { path = "../crates/vahren-vault" }
+vahren-sync = { path = "../crates/vahren-sync" }
 vahren-macos-keychain = { path = "../crates/vahren-macos-keychain" }
 directories = "6.0.0"
 rfd = "0.18.0"

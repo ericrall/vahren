@@ -29,8 +29,9 @@ Both `Vahren.app` and the standalone zero-GUI `vahren-cli` (`macos-arm64`, `linu
 | **3-of-5 Paper Family Envelopes & `vahren-cli`** | **Built & Tested** | `GF(256)` Shamir + Crockford Base32 paper codes + printable `Open-Family-Folder.html` binder + zero-GUI offline CLI verifier. |
 | **On-Device AI & Voice Notes** | **Built (`127.0.0.1` only)** | Managed `llama-server` + `whisper-cli` model manager with SHA-256 sidecar checks; zero cloud calls. |
 | **Post-Quantum Reference Primitives (`vahren-core`)** | **Built (Reference PoC)** | RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` hybrid KEM, `fips205` (`SLH-DSA`) root/Merkle logs, 2-of-2 XOR split reference, RFC 9576 Split-Attester Blinded Token PoC. No legacy RSA crates. |
-| **E2EE Blind-Relay Sync & iOS Companion** | **Protocol + SwiftUI Package** | `vahren-sync` (4 KiB hash-chained frames + causal-frontier merge) and `vahren-ffi` + `vahren-ios/` Swift 6.2 package compile & pass tests; no cloud relay is deployed yet. |
-| **Swiss *Stiftung*, Wyoming PPT, Swiss HSM, Hardware Cube** | **Planned Blueprint Only** | Unincorporated architectural targets documented in [docs/ARCHITECTURE-BLUEPRINT.md](./docs/ARCHITECTURE-BLUEPRINT.md); not live today. |
+| **Private Longitudinal Memory & Counsel Handoff** | **Built & Tested (In-RAM / Offline)** | Volatile in-RAM BM25 life-thread indexing (`memory.rs`, zero disk index) + standalone `*.vahren-counsel` encrypted Attorney/Clinician packets with embedded *U.S. v. Heppner* Legal Reality Notice (`vahren-cli counsel-open`). |
+| **Blind E2EE Relay, Home Sanctuary Box & iOS Companion** | **Runnable Local/LAN + SwiftUI SDK** | `vahren-relay` & `vahren-node` (SQLite blind HTTP server + `Dockerfile`/`systemd` + `EstateRoot` encrypted backups + `SLH-DSA` 30-day Check-In gate) + `Vahren.app` opt-in sync client + `vahren-ios/` Swift 6.2 `RelaySyncClient`. No hosted cloud relays are deployed yet. |
+| **Opt-In Confidential Burst AI & Steward Governance** | **Protocol + Counsel Draft Kit** | `burst_ai.rs` (`SLH-DSA` Merkle attestation + `X-Wing` envelope, no hosted GPU yet) and [governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md](./governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md) (draft for legal counsel; entities not yet incorporated). |
 
 ---
 
@@ -56,7 +57,8 @@ cd ../vahren-ios && swift test
 
 - **Audit Scope, Threat Model & Known Limits:** [security/AUDIT-SCOPE.md](./security/AUDIT-SCOPE.md) · [SECURITY.md](./SECURITY.md) · [security/REPRODUCIBLE-BUILDS.md](./security/REPRODUCIBLE-BUILDS.md)
 - **Legal Reality Post-*U.S. v. Heppner*:** [02-legal-privilege-and-jurisdictional-shield.md](./02-legal-privilege-and-jurisdictional-shield.md) *(distinguishes local non-possession from statutory privilege)*
-- **Desktop, CLI & iOS Guides:** [vahren-app/README.md](./vahren-app/README.md) · [vahren-ios/README.md](./vahren-ios/README.md)
+- **Desktop, CLI, Home Node & iOS Guides:** [vahren-app/README.md](./vahren-app/README.md) · [vahren-node/README.md](./vahren-app/crates/vahren-node/README.md) · [vahren-ios/README.md](./vahren-ios/README.md)
+- **Steward-Ownership Counsel Draft Kit (Pre-Incorporation):** [governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md](./governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md)
 - **Weekend Family Validation Protocol:** [product/FIVE-FAMILY-REHEARSAL-PROTOCOL.md](./product/FIVE-FAMILY-REHEARSAL-PROTOCOL.md)
 - **Grant Proposal for Audit #1 (NLnet NGI0):** [launch/NLNET-NGI0-PROPOSAL.md](./launch/NLNET-NGI0-PROPOSAL.md)
 - **Long-Term 5-Layer Blueprint & Research Dossiers:** [docs/ARCHITECTURE-BLUEPRINT.md](./docs/ARCHITECTURE-BLUEPRINT.md) · [research/post-quantum-cryptography.md](./research/post-quantum-cryptography.md) · [research/ai-math-cryptography-and-observer-dependent-data.md](./research/ai-math-cryptography-and-observer-dependent-data.md)
