@@ -144,15 +144,21 @@ impl AuthenticatedSwissHsm {
         &mut self,
         current_day: u64,
         guardian_request_bytes: &[u8],
-    ) -> HsmAlertReceipt {
-        self.inner.initiate_recovery(current_day);
+    ) -> Result<HsmAlertReceipt, HsmGateError> {
+        self.inner
+            .initiate_recovery(current_day)
+            .map_err(HsmGateError::Heirloom)?;
         let digest = blake3::hash(guardian_request_bytes);
-        HsmAlertReceipt {
+        Ok(HsmAlertReceipt {
             vault_id: self.vault_id.clone(),
             trigger_day: current_day,
             earliest_release_day: current_day.saturating_add(self.required_delay_days),
             guardian_request_digest_hex: hex::encode(digest.as_bytes()),
-        }
+        })
+    }
+
+    pub fn required_delay_days(&self) -> u64 {
+        self.required_delay_days
     }
 
     /// Verifies and executes an owner-signed `Heartbeat` or `Abort` command.
@@ -165,7 +171,7 @@ impl AuthenticatedSwissHsm {
         }
         if action.nonce <= self.last_seen_nonce {
             return Err(HsmGateError::ReplayNonceRejected {
-                min_expected: self.last_seen_nonce + 1,
+                min_expected: self.last_seen_nonce.saturating_add(1),
                 got: action.nonce,
             });
         }
@@ -209,9 +215,19 @@ fn canonical_action_payload(
     nonce: u64,
     kind: &OwnerActionKind,
 ) -> Vec<u8> {
-    let kind_str = match kind {
-        OwnerActionKind::Heartbeat => "HEARTBEAT".to_string(),
-        OwnerActionKind::Abort { reason } => format!("ABORT|{reason}"),
+    let (tag, detail) = match kind {
+        OwnerActionKind::Heartbeat => ("HEARTBEAT", ""),
+        OwnerActionKind::Abort { reason } => ("ABORT", reason.as_str()),
     };
-    format!("VAHREN-HSM-LIVENESS-v1|{vault_id}|{epoch_day}|{nonce}|{kind_str}").into_bytes()
+    let mut out = Vec::with_capacity(64 + vault_id.len() + detail.len());
+    out.extend_from_slice(b"VAHREN-HSM-LIVENESS-v2");
+    out.extend_from_slice(&(vault_id.len() as u32).to_be_bytes());
+    out.extend_from_slice(vault_id.as_bytes());
+    out.extend_from_slice(&epoch_day.to_be_bytes());
+    out.extend_from_slice(&nonce.to_be_bytes());
+    out.extend_from_slice(&(tag.len() as u32).to_be_bytes());
+    out.extend_from_slice(tag.as_bytes());
+    out.extend_from_slice(&(detail.len() as u32).to_be_bytes());
+    out.extend_from_slice(detail.as_bytes());
+    out
 }

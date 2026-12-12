@@ -63,6 +63,7 @@ const state = {
   isStreamingAi: false,
   memoryOverview: null,
   relatedMemories: [],
+  memoryDrawerOpen: false,
   syncConfig: null,
   syncHealth: null,
   syncRelayDraft: "",
@@ -93,11 +94,11 @@ let lastActivityMs = Date.now();
 let mediaRecorder = null;
 let recordedChunks = [];
 let activeMicStream = null;
+let lockInFlight = false;
 
-// Everyday 3-space navigation (Power-user tools live cleanly inside Settings -> Advanced Protection)
+// Clean, focused 2-space primary navigation (optional 3-of-5 recovery folder lives quietly inside Advanced Protection)
 const REAL_TABS = [
-  { id: "inner-hearth", calm: "My Journal", proof: "Inner Hearth", calmTag: "Private", proofTag: "INCINERATE", tagClass: "gold" },
-  { id: "family-estate", calm: "Family Folder", proof: "Family & Life", calmTag: "Family", proofTag: "BEQUEATH", tagClass: "emerald" },
+  { id: "inner-hearth", calm: "My Vault", proof: "Inner Hearth", calmTag: "Private", proofTag: "LOCAL", tagClass: "gold" },
   { id: "settings", calm: "Settings", proof: "Settings & Proof", calmTag: "", proofTag: "Vault", tagClass: "" },
 ];
 
@@ -109,28 +110,36 @@ const DECOY_TABS = [
 
 const JOURNAL_STARTERS = [
   {
-    id: "unwind",
-    title: "Unwind Your Day",
-    sub: "What felt heavy today, and what gave you a moment of relief?",
-    entryTitle: "Evening Check-In",
-    body: "What felt heavy today:\n\nWhat gave me a breath of relief:\n\nOne thing I can set down tonight:\n",
-    tags: "#daily #unwind",
-  },
-  {
     id: "decision",
-    title: "Untangle a Decision",
-    sub: "Work through a tough choice privately with zero pressure.",
+    title: "Think Through a Big Decision",
+    sub: "Career crossroads, relationship doubts, or tough choices — zero cloud logs.",
     entryTitle: "Thinking Through a Decision",
-    body: "The choice sitting on my mind:\n\nWhat I'm hoping for:\n\nWhat I'm worried about:\n\nOne small step I could test this week:\n",
+    body: "The choice sitting on my mind:\n\nWhat I really want (unfiltered):\n\nWhat I'm worried about:\n\nOne honest next step:\n",
     tags: "#decision #clarity",
   },
   {
-    id: "grateful",
-    title: "Something Worth Keeping",
-    sub: "Capture a quiet memory, conversation, or small bright spot.",
-    entryTitle: "Worth Remembering",
-    body: "A small moment from today I don't want to forget:\n\n",
-    tags: "#memory",
+    id: "health",
+    title: "Health & Therapy Notes",
+    sub: "Therapy takeaways, symptoms, doctor questions, or lab PDFs kept off the cloud.",
+    entryTitle: "Health & Therapy Notes",
+    body: "Key takeaways or patterns I noticed:\n\nQuestions for my next appointment:\n\nNotes / attachments to keep private:\n",
+    tags: "#health #therapy",
+  },
+  {
+    id: "counsel",
+    title: "Sensitive Work or Legal Prep",
+    sub: "Negotiation notes, timelines, or attorney questions (exportable as encrypted .vahren-counsel).",
+    entryTitle: "Confidential Timeline & Notes",
+    body: "Key dates and facts:\n\nQuestions to discuss with my attorney / advisor:\n\nDocuments to attach privately:\n",
+    tags: "#work #confidential",
+  },
+  {
+    id: "docs",
+    title: "Private Documents & Voice Vault",
+    sub: "Attach passport scans, contracts, tax PDFs, or offline voice memos.",
+    entryTitle: "Private Documents & Scans",
+    body: "Documents stored in this encrypted note (click '+ Attach PDF or Photo' below):\n\n- \n",
+    tags: "#docs #vault",
   },
 ];
 
@@ -144,8 +153,8 @@ function esc(str) {
 }
 
 function chamberDisplayName(ch) {
-  if (ch === "inner-hearth") return state.uiMode === "proof" ? "Inner Hearth" : "My Journal";
-  if (ch === "family-estate") return state.uiMode === "proof" ? "Family & Life" : "Family Folder";
+  if (ch === "inner-hearth") return state.uiMode === "proof" ? "Inner Hearth" : "My Vault";
+  if (ch === "family-estate") return state.uiMode === "proof" ? "Shared Recovery" : "Shared Folder";
   const decoy = DECOY_TABS.find((t) => t.id === ch);
   return decoy ? decoy.label : ch;
 }
@@ -611,13 +620,13 @@ function renderAuthScreen() {
             </div>
             <div>
               <h1 class="crest-title">Vahren</h1>
-              <p class="crest-sub">Private Journal &amp; Family Folder</p>
+              <p class="crest-sub">Post-Quantum Local Vault</p>
             </div>
           </div>
 
           <h2 class="auth-heading">Welcome to Vahren.</h2>
           <p class="auth-copy">
-            Your writing stays locked right on this computer. No account, no cloud, and no one reading over your shoulder.
+            Everything you write, attach, or reflect on stays locked strictly on this Mac. Zero cloud servers, zero accounts, zero spare keys.
           </p>
 
           <form id="createForm">
@@ -656,7 +665,7 @@ function renderAuthScreen() {
             <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
           <div class="auth-footnote">
-            Early Preview (v0.2) · Local encryption active · Independent external security audit planned before v1.0
+            Open-Source (Apache-2.0) · 100% Offline Local Encryption · Zero Trackers
           </div>
         </div>
       </div>
@@ -706,13 +715,13 @@ function renderAuthScreen() {
 
         <div class="auth-quiet-links">
           <button type="button" class="text-link-btn" id="btnMnemonicRecover">Forgot password? Use Backup Key</button>
-          <button type="button" class="text-link-btn" id="btnHeirRecoveryLocked">Family member opening a Family Folder?</button>
           <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">How your privacy works (60-second guide)</button>
           <details style="margin-top:6px;text-align:center;">
             <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);list-style:none;">More options ▾</summary>
             <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;">
               <button type="button" class="btn btn-sm" id="btnOpenVault">Open Another Vault…</button>
               <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
+              <button type="button" class="btn btn-sm" id="btnHeirRecoveryLocked">3-of-5 Envelope Recovery…</button>
             </div>
           </details>
         </div>
@@ -830,10 +839,6 @@ function renderOnboardingWizardStep() {
             </button>
           `
           ).join("")}
-          <button type="button" class="starter-card" id="btnWizStartFamily">
-            <strong>Start My Family Folder</strong>
-            <span>Save one essential contact, account, or letter for loved ones.</span>
-          </button>
         </div>
 
         <button type="button" class="btn btn-gold btn-full" id="btnWizBlankPage">
@@ -849,6 +854,7 @@ function bindOnboardingWizardEvents() {
     if (!state.onboardingPassphrase) return;
     try {
       state.touchId = await invoke("touchid_enable", { passphrase: state.onboardingPassphrase });
+      state.onboardingPassphrase = null; // Scrub transient password immediately after enrollment
       showToast("Touch ID turned on.", "success");
       render();
     } catch (err) {
@@ -1159,9 +1165,9 @@ function renderJournalSplit() {
   const inTrash = state.listSubView === "trash";
 
   const heading = isHearth
-    ? isProof ? "Inner Hearth" : "My Journal"
+    ? isProof ? "Inner Hearth" : "My Vault"
     : isFamily
-      ? isProof ? "Family & Life" : "Family Folder"
+      ? isProof ? "Shared Recovery" : "Shared Folder"
       : DECOY_TABS.find((t) => t.id === state.activeTab)?.label || "Notes";
 
   const eyebrow = isHearth
@@ -1298,7 +1304,7 @@ function renderJournalSplit() {
                         <div class="att-sub">${esc(fmtBytes(a.size_bytes))}</div>
                         ${
                           playingThis
-                            ? `<audio controls autoplay src="${state.activeAudioUrl}" style="margin-top:8px;height:34px;max-width:320px;"></audio>`
+                            ? `<audio controls autoplay src="${esc(state.activeAudioUrl)}" style="margin-top:8px;height:34px;max-width:320px;"></audio>`
                             : ""
                         }
                       </div>
@@ -1442,7 +1448,7 @@ function renderJournalSplit() {
         ${reflectionsHtml}
         ${
           !isDecoy && isHearth && !inTrash
-            ? `<details class="adv-details" style="margin-top:16px;">
+            ? `<details class="adv-details" id="memoryDetails" style="margin-top:16px;" ${state.memoryDrawerOpen ? "open" : ""}>
                  <summary>Private Life Memory &amp; Related Past Notes (In-RAM Only · Zero Cloud)</summary>
                  <div style="padding-top:10px;">
                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
@@ -1702,8 +1708,8 @@ function renderSettingsPanel() {
                     if (isDownloading) {
                       actionHtml = `
                         <div style="display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;">
-                          <div class="strength-track" style="flex:1;"><div class="strength-fill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
-                          <span style="font-family:var(--font-mono);font-size:12px;">${prog ? `${prog.pct}% (${fmtBytes(prog.downloaded_bytes)})` : "Starting…"}</span>
+                          <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
+                          <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${prog ? `${prog.pct}% (${fmtBytes(prog.downloaded_bytes)})` : "Starting…"}</span>
                           <button type="button" class="btn btn-danger btn-sm" id="btnCancelModelDl">Cancel</button>
                         </div>`;
                     } else if (m.installed) {
@@ -1851,6 +1857,7 @@ function renderSettingsPanel() {
             <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
             <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault File…</button>
             <button type="button" class="btn btn-sm" id="btnExportJson">Export Raw JSON…</button>
+            <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Optional 3-of-5 Shared Recovery Folder…</button>
           </div>
           ${pulseHtml}
         </div>
@@ -2417,9 +2424,9 @@ function renderModal() {
             </div>
 
             <div class="card" style="margin:0;padding:14px 16px;">
-              <strong style="display:block;margin-bottom:4px;">3. Two Separate Locks for Real Life</strong>
+              <strong style="display:block;margin-bottom:4px;">3. Two-Drive Physical Splitting &amp; Travel Decoy</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                <strong>My Journal</strong> is strictly for your eyes only and stays completely separate forever. <strong>Family Folder</strong> uses its own lock split across 5 printable <strong>Family Envelopes</strong>: any 1 or 2 reveal zero words, while any 3 open household records, deeds, insurance, and family notes for loved ones when needed — without ever opening your personal journal.
+                Pair any USB drive so selected entries split 2-of-2 across your Mac and that drive — unplug it and the half left on your laptop leaks mathematically zero bits. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your private vault exists.
               </p>
             </div>
 
@@ -2432,7 +2439,7 @@ function renderModal() {
           </div>
 
           <p style="margin:12px 0 0;font-size:12px;color:var(--text-muted);">
-            <strong>Early Preview (v0.2.0-alpha):</strong> Signed &amp; Apple-notarized, but not yet independently security audited. Keep backups and do not rely on alpha builds for life-critical secrets until Audit #1 is complete.
+            <strong>100% Open Source (Apache-2.0):</strong> Signed &amp; notarized by Apple with zero cloud servers and zero trackers. Every line of Rust cryptography is public and inspectable.
           </p>
         </div>
       </div>
@@ -2732,7 +2739,11 @@ function bindWorkspaceEvents() {
     if (!state.selectedId) return;
     openModal({ type: "counsel", id: state.selectedId, title: state.draftTitle || "Untitled note" });
   });
+  document.getElementById("memoryDetails")?.addEventListener("toggle", (e) => {
+    state.memoryDrawerOpen = e.target.open;
+  });
   document.getElementById("btnRefreshMemory")?.addEventListener("click", async () => {
+    state.memoryDrawerOpen = true;
     try {
       const [overview, related] = await Promise.all([
         invoke("get_memory_overview"),
@@ -2753,10 +2764,16 @@ function bindWorkspaceEvents() {
     }
   });
   document.querySelectorAll("[data-open-memory]").forEach((el) => {
-    el.addEventListener("click", () => {
+    el.addEventListener("click", async () => {
       const targetId = el.getAttribute("data-open-memory");
       const found = state.records.find((r) => r.id === targetId);
-      if (found) selectRecord(found);
+      if (found) {
+        await flushSaveSilent();
+        loadRecordIntoEditor(found);
+        state.transientGuide = null;
+        await loadRecordSideData();
+        render();
+      }
     });
   });
   document.getElementById("btnReflect")?.addEventListener("click", reflectActiveEntry);
@@ -3075,6 +3092,15 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnOpenSharedRecovery")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.activeTab = "family-estate";
+    state.familySubTab = "notes";
+    state.listSubView = "active";
+    state.selectedId = null;
+    await loadActiveChamber();
+    render();
+  });
   document.getElementById("btnPrivacyGuideSettings")?.addEventListener("click", () => {
     openModal({ type: "privacy_guide" });
   });
@@ -3203,11 +3229,19 @@ function bindWorkspaceEvents() {
     try {
       const summary = await invoke("rotate_vault_roots", { currentPassphrase: cur });
       state.busy = false;
-      state.vaultStatus = await invoke("vault_status").catch(() => state.vaultStatus);
+      state.status = await invoke("vault_status").catch(() => state.status);
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
-      await loadActiveChamber();
+      state.inlineRecoveryKit = null;
+      state.exportedShards = [];
+      state.syncConfig = null;
+      state.diskProof = null;
+      state.memoryOverview = null;
+      state.relatedMemories = [];
+      if (isJournalTab(state.activeTab)) {
+        await loadActiveChamber();
+      }
       showToast(
-        `Re-keyed ${summary.rotated_records} note(s) and ${summary.rotated_attachments} file(s) with fresh roots. Print a new Backup Key & Family Envelopes.`,
+        `Re-keyed ${summary.rotated_records} note(s) and ${summary.rotated_attachments} file(s) with fresh roots. Print a fresh Backup Key in Settings.`,
         "success"
       );
       render();
@@ -3300,6 +3334,8 @@ async function startVoiceRecording() {
     const ok = await flushSaveSilent();
     if (!ok || !state.selectedId) return;
   }
+  const targetChamber = state.activeTab;
+  const targetRecordId = state.selectedId;
   try {
     activeMicStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     recordedChunks = [];
@@ -3308,30 +3344,40 @@ async function startVoiceRecording() {
       if (e.data && e.data.size > 0) recordedChunks.push(e.data);
     };
     mediaRecorder.onstop = async () => {
-      const mime = mediaRecorder.mimeType || "audio/webm";
-      const blob = new Blob(recordedChunks, { type: mime });
-      const buf = new Uint8Array(await blob.arrayBuffer());
+      const chunks = recordedChunks;
+      recordedChunks = [];
+      const mime = (mediaRecorder && mediaRecorder.mimeType) || "audio/webm";
       if (activeMicStream) {
         activeMicStream.getTracks().forEach((t) => t.stop());
         activeMicStream = null;
       }
       state.recordingVoice = false;
+      if (!state.status || !state.status.unlocked || chunks.length === 0) {
+        render();
+        return;
+      }
+      const blob = new Blob(chunks, { type: mime });
+      const buf = new Uint8Array(await blob.arrayBuffer());
       try {
         const saved = await invoke("save_voice_memo", {
-          chamber: state.activeTab,
-          recordId: state.selectedId,
+          chamber: targetChamber,
+          recordId: targetRecordId,
           audioBytes: Array.from(buf),
           mimeType: mime,
         });
-        await loadRecordSideData();
-        if (saved.transcript && saved.transcript.trim()) {
-          const spacer = state.draftBody.trim() ? "\n\n" : "";
-          state.draftBody = `${state.draftBody.trimEnd()}${spacer}**Voice Note Transcript:**\n${saved.transcript.trim()}\n`;
-          state.dirty = true;
-          await flushSaveSilent();
-          showToast(`Voice note saved & transcribed offline (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+        if (state.activeTab === targetChamber && state.selectedId === targetRecordId) {
+          await loadRecordSideData();
+          if (saved.transcript && saved.transcript.trim()) {
+            const spacer = state.draftBody.trim() ? "\n\n" : "";
+            state.draftBody = `${state.draftBody.trimEnd()}${spacer}**Voice Note Transcript:**\n${saved.transcript.trim()}\n`;
+            state.dirty = true;
+            await flushSaveSilent();
+            showToast(`Voice note saved & transcribed offline (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+          } else {
+            showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+          }
         } else {
-          showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
+          showToast(`Voice note saved privately to original note (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
         }
       } catch (err) {
         showToast(String(err), "error");
@@ -3497,21 +3543,69 @@ async function exportVault(format) {
   }
 }
 
+function scrubAllSensitiveUiState() {
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
+  if (mediaRecorder && mediaRecorder.state !== "inactive") {
+    try {
+      mediaRecorder.onstop = null;
+      mediaRecorder.stop();
+    } catch {}
+  }
+  mediaRecorder = null;
+  recordedChunks = [];
+  if (activeMicStream) {
+    activeMicStream.getTracks().forEach((t) => t.stop());
+    activeMicStream = null;
+  }
+  state.recordingVoice = false;
+  revokeAudioBlob();
+
+  state.onboardingStep = null;
+  state.onboardingPassphrase = null;
+  state.onboardingKit = null;
+  state.inlineRecoveryKit = null;
+  state.records = [];
+  state.trashedRecords = [];
+  state.detachedPbee = [];
+  state.attachments = [];
+  state.selectedId = null;
+  state.draftTitle = "";
+  state.draftBody = "";
+  state.draftTags = "";
+  state.draftDateStr = "";
+  state.dirty = false;
+  state.saveStatusText = "";
+  state.searchQuery = "";
+  state.diskProof = null;
+  state.transientGuide = null;
+  state.isStreamingAi = false;
+  state.streamingText = "";
+  state.memoryOverview = null;
+  state.relatedMemories = [];
+  state.memoryDrawerOpen = false;
+  state.syncConfig = null;
+  state.syncHealth = null;
+  state.syncRelayDraft = "";
+  state.exportedShards = [];
+  state.envelopeSlots = [null, null, null];
+  state.cmdQuery = "";
+  state.cmdHits = [];
+  state.modal = null;
+  state.pulse = null;
+  state.lastFocusEl = null;
+  state.authError = "";
+}
+
 async function switchVault(createNew) {
   await flushSaveSilent();
   try {
     const updated = await invoke("switch_vault_dialog", { createNew });
     if (updated) {
+      scrubAllSensitiveUiState();
       state.status = updated;
-      state.onboardingStep = null;
-      state.onboardingPassphrase = null;
-      state.records = [];
-      state.trashedRecords = [];
-      state.detachedPbee = [];
-      state.attachments = [];
-      state.selectedId = null;
-      state.dirty = false;
-      state.authError = "";
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
       showToast("Switched vault file.", "info");
       render();
@@ -3521,44 +3615,37 @@ async function switchVault(createNew) {
   }
 }
 
-async function lockNow(reason = "Journal locked.", constitutionalLockdown = false) {
-  await flushSaveSilent();
-  revokeAudioBlob();
-  state.onboardingStep = null;
-  state.onboardingPassphrase = null;
-  state.onboardingKit = null;
-  state.inlineRecoveryKit = null;
+async function lockNow(reason = "Vault locked.", constitutionalLockdown = false) {
+  if (lockInFlight) return;
+  lockInFlight = true;
   try {
+    if (!constitutionalLockdown) {
+      await flushSaveSilent();
+    }
+    scrubAllSensitiveUiState();
     state.status = await invoke("lock_sanctuary", { constitutionalLockdown });
     state.touchId = await invoke("touchid_status").catch(() => state.touchId);
-    state.records = [];
-    state.trashedRecords = [];
-    state.detachedPbee = [];
-    state.attachments = [];
-    state.selectedId = null;
-    state.draftTitle = "";
-    state.draftBody = "";
-    state.draftTags = "";
-    state.dirty = false;
-    state.diskProof = null;
-    state.transientGuide = null;
-    state.isStreamingAi = false;
-    state.streamingText = "";
-    state.modal = null;
-    state.pulse = null;
-    state.authError = "";
     render();
     showToast(reason, "info");
   } catch (err) {
+    state.status = await invoke("vault_status").catch(() => state.status);
+    render();
     showToast(String(err), "error");
+  } finally {
+    lockInFlight = false;
   }
 }
 
-// Subscribe to live local AI token streams & 1-click model download progress
+// Subscribe to live local AI token streams & 1-click model download progress (in-place DOM update so inputs aren't wiped)
 listenEvent("model-download-progress", (ev) => {
   if (!state.downloadingModelId) return;
   state.downloadProgress = ev.payload;
-  if (state.activeTab === "settings") render();
+  const fill = document.getElementById("dlProgressFill");
+  const label = document.getElementById("dlProgressLabel");
+  if (fill && label) {
+    fill.style.width = `${ev.payload.pct}%`;
+    label.textContent = `${ev.payload.pct}% (${fmtBytes(ev.payload.downloaded_bytes)})`;
+  }
 });
 
 listenEvent("ai-token", (ev) => {

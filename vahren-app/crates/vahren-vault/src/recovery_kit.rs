@@ -139,10 +139,23 @@ pub fn export_emergency_recovery_pack(
                     }
                 })
                 .collect();
-            let prefix = &att.meta.id[..att.meta.id.len().min(8)];
+            let safe_prefix: String = att
+                .meta
+                .id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric())
+                .take(8)
+                .collect();
+            let prefix = if safe_prefix.is_empty() {
+                "att".to_string()
+            } else {
+                safe_prefix
+            };
             let dest = att_dir.join(format!("{prefix}_{safe_name}"));
-            fs::write(&dest, &att.data)
-                .map_err(|e| format!("Failed writing recovered attachment {}: {e}", dest.display()))?;
+            if dest.parent() != Some(att_dir.as_path()) {
+                return Err("Refused unsafe attachment extraction path".into());
+            }
+            crate::crypto::write_private_file(&dest, &att.data)?;
             attachments_written += 1;
         }
     }

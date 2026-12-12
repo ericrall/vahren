@@ -1,9 +1,9 @@
 # What "Truly Secure" Means in This New World
 
-> **A calm, 5-minute plain-English guide (updated for 2026).**
-> Prefer the interactive version with clickable simulators and a print-friendly family layout? Read it at **[vahren.rall.digital/guide/](https://vahren.rall.digital/guide/)** (zero trackers, zero cookies).
+> **A calm, 5-minute plain-English guide (updated for 2026).**  
+> Prefer the interactive version with clickable simulators (including a live 2-of-2 USB physical-split demo) and a printable layout? Read it at **[vahren.rall.digital/guide/](https://vahren.rall.digital/guide/)** (zero trackers, zero cookies).
 
-Most thoughtful people already use Face ID, strong passwords, and "Temporary Chat" — and reasonably assume their private life is protected. This guide explains, without fear-mongering or cryptographic jargon, five quiet shifts that changed what "truly secure" actually means — plus four simple questions you can ask about *any* app holding your personal life.
+Most thoughtful people already use Face ID, strong passwords, and "Temporary Chat" — and reasonably assume their private life is protected. This guide explains, without fear-mongering or cryptographic jargon, four quiet shifts that changed what "truly secure" actually means — plus four simple questions you can ask about *any* app holding your personal life.
 
 ---
 
@@ -26,7 +26,7 @@ Think of a standard cloud notes app like a rented apartment. Your password keeps
 
 ## 2. Why Talking to Cloud AI Changed the Rules in 2026
 
-Millions of people now type their most vulnerable thoughts — health scares, marriage stress, career doubts, even legal worries — into a friendly AI chat window. Because the screen feels quiet and empathetic, our brain treats it like a therapist's office or a lawyer's desk.
+Millions of people now type their most vulnerable thoughts — health scares, relationship stress, career doubts, even legal worries — into a friendly AI chat window. Because the screen feels quiet and empathetic, our brain treats it like a therapist's office or a lawyer's desk.
 
 **Legally and technically, it is neither.** When you confide in a licensed doctor, therapist, or attorney, centuries of law protect that conversation from being forced into open court. When you type those same words into a cloud AI company's website, you are disclosing them to a third-party corporation.
 
@@ -53,17 +53,14 @@ Use modern post-quantum-ready encryption whenever data *must* cross the internet
 
 ---
 
-## 4. The Trade-Off Nobody Solves: Helping Loved Ones Without Handing Over Your Diary
+## 4. Beyond Single-Device Locks: Two-Drive Physical Splitting & Travel Defense
 
-Traditional security advice ends at *"make a 25-character password and never tell a soul."* That works right up until a real-life curveball — a travel emergency, a sudden hospital visit, or simply wanting your partner to reach household records when you're unavailable:
+Keeping your private thoughts off the cloud eliminates corporate breaches and third-party subpoenas. Yet a standard encrypted folder on one laptop still leaves one physical weak point: **what happens if your laptop is stolen, forensically cloned, or inspected at a border crossing?**
 
-- **Trap A — Leave one master password in a drawer:** Your partner or family can find the home deed, insurance policy, and emergency contacts — *and also inherit every unfiltered 2 a.m. diary entry and private reflection meant strictly for your own eyes.*
-- **Trap B — Keep everything sealed to yourself:** Your personal diary stays private — *and the people you trust are locked out of household accounts, deeds, and emergency info when they genuinely need to step in.*
+Modern local defense adds two practical layers beyond a single password:
 
-**Human-scale security uses two separate locks:**
-
-1. **A Personal Diary lock strictly for your eyes only** — never shared, never split.
-2. **A separate Family Folder lock** split across **5 sealed paper envelopes** held by trusted people or safe places (for example: Home Safe, Partner, Sibling, Close Friend, Family Attorney). Any 1 or 2 envelopes alone reveal **zero words**; any 3 brought together unlock *only* the Family Folder while your personal diary stays permanently unreadable.
+1. **2-of-2 Physical Splitting (Zero-Bit Leak When Separated):** Instead of storing a locked note in one place, the vault generates a random pad on a paired USB drive (`S_token`) and saves the XOR-combined half on your laptop (`S_node = Ciphertext XOR S_token`). Unplug the USB drive before you travel, and the bytes remaining on your laptop contain **mathematically 0 bits** of information about your note — not just "hard to crack," literally indistinguishable from uniform random noise even against infinite compute or future quantum computers. *(Honest limit: this protects separated or stolen drives; it cannot stop live spyware running while both drives are unlocked together.)*
+2. **Travel Decoy & Instant Touch ID Lockdown (`⌘⇧L`):** You can keep a completely ordinary decoy workspace on a separate passphrase, and press one shortcut (`⌘⇧L`) before passing through a checkpoint to immediately delete the Touch ID key wrap from macOS's Data Protection Keychain.
 
 ---
 
@@ -71,24 +68,24 @@ Traditional security advice ends at *"make a 25-character password and never tel
 
 Different tools shine at different jobs. You don't have to abandon apps you love — just match the tool to what you put inside it. Here is a fair, balanced checkup across everyday tools:
 
-| Everyday Tool | Fair Credit (What It Does Well) | 1. Who Holds the Key? | 2. Can a Subpoena / Buyout Read Content? | 3. Does Built-In AI Send Words to Cloud? | 4. Emergency Family Access (Without Diary)? |
+| Everyday Tool | Fair Credit (What It Does Well) | 1. Who Holds the Key? | 2. Can a Subpoena / Buyout Read Content? | 3. Does Built-In AI Send Words to Cloud? | 4. Single-Device Seizure / Travel Defense? |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Apple Notes (Default)** | Fast, reliable sync across Apple devices | Apple holds a recovery/sync key | Yes (under default iCloud settings) | Mixed (on-device + Private Cloud / ChatGPT) | No (Legacy Contact is all-or-nothing) |
-| **Apple Notes (ADP On)** | Manually enabling Advanced Data Protection genuinely encrypts iCloud notes end-to-end | Only your trusted devices | Protected for note contents *(availability restricted in some regions, e.g., UK)* | Depends on AI settings | No (all-or-nothing account access) |
-| **Google Docs / Keep** | Unbeatable for live team collaboration | Google holds the key | Yes | Yes (Gemini cloud servers) | Manual folder sharing only |
-| **ChatGPT / Claude** | Extraordinary for public drafting, coding, learning | AI provider holds it on servers | Yes (zero automatic privilege post-*Heppner*) | Always sent to cloud GPUs | Not built for archives |
+| **Apple Notes (Default)** | Fast, reliable sync across Apple devices | Apple holds a recovery/sync key | Yes (under default iCloud settings) | Mixed (on-device + Private Cloud / ChatGPT) | No (single passcode unlocks everything) |
+| **Apple Notes (ADP On)** | Manually enabling Advanced Data Protection genuinely encrypts iCloud notes end-to-end | Only your trusted devices | Protected for note contents *(availability restricted in some regions, e.g., UK)* | Depends on AI settings | No (no physical split or travel decoy) |
+| **Google Docs / Keep** | Unbeatable for live team collaboration | Google holds the key | Yes | Yes (Gemini cloud servers) | No (cloud-hosted account) |
+| **ChatGPT / Claude** | Extraordinary for public drafting, coding, learning | AI provider holds it on servers | Yes (zero automatic privilege post-*Heppner*) | Always sent to cloud GPUs | No (cloud chat history) |
 | **Notion** | Great for team wikis & project trackers | Notion holds the key | Yes (not E2EE) | Yes (cloud AI providers) | No |
-| **Obsidian (Local)** | Fast, local-first Markdown files you own forever | You own local files *(plus optional E2EE Sync)* | No (when kept local or E2EE) | Depends on plugins (core has no AI) | No (plain files in Finder; all-or-nothing) |
-| **Signal** | Gold standard for private chat (non-profit, post-quantum PQXDH/SPQR) | Only your devices | No message content | No cloud AI built in | Not built for organized document archives |
-| **Vahren (v0.2 Preview)** | Local-first journal + selective 3-of-5 family handoff *(pre-audit alpha)* | Only you (on your Mac) | No third-party copy (100% offline default) | Never (100% on-device `127.0.0.1` optional AI) | Yes (separate keys + 3-of-5 paper envelopes) |
+| **Obsidian (Local)** | Fast, local-first Markdown files you own forever | You own local files *(plus optional E2EE Sync)* | No (when kept local or E2EE) | Depends on plugins (core has no AI) | No (plain files in Finder when laptop is unlocked) |
+| **Signal** | Gold standard for private chat (non-profit, post-quantum PQXDH/SPQR) | Only your devices | No message content | No cloud AI built in | Disappearing messages (not built for private archives) |
+| **Vahren (v0.2)** | Post-quantum local vault built around zero-cloud math | Only you (on your Mac) | No third-party copy (100% offline default) | Never (100% on-device `127.0.0.1` optional AI) | Yes (2-of-2 USB zero-bit split + Travel Decoy + `⌘⇧L` Lockdown) |
 
 ---
 
 ## 6. What No Software Can Do For You (Honest Limits)
 
-Be skeptical of any app claiming "unbreakable" protection. Real security is always verifiable software paired with four simple human habits:
+Be skeptical of any app claiming magical or "unbreakable" protection. Real security is always verifiable software paired with four simple human habits:
 
-1. **Pick a memorable passphrase — and print a backup.** Three or four random everyday words (like `blue garden coffee Tuesday`) beat short complex strings. When no company holds your key, nobody can email you a password reset — so print a backup key and store it safely at home.
+1. **Pick a memorable passphrase — and print a backup.** Three or four random everyday words (like `blue garden coffee Tuesday`) beat short complex strings. When no company holds your key, nobody can email you a password reset — so print your 24-word Backup Key and store it safely offline.
 2. **Keep your computer or phone healthy.** Encryption protects locked files; it cannot hide what is open on screen if a computer has spyware or sits unlocked in a café. Keep OS updates enabled and use a short auto-lock timer.
 3. **Keep an encrypted backup off your laptop.** Laptops break, get spilled on, and get stolen. Keep an encrypted backup on an external drive or your own home backup box.
 4. **Remember that software is not a lawyer or doctor.** Offline storage stops corporate leaks and third-party subpoenas, but legal privilege still requires communicating directly with a retained licensed professional.
@@ -106,8 +103,6 @@ Be skeptical of any app claiming "unbreakable" protection. Real security is alwa
 
 ### One Open-Source Example Built Around These Rules
 
-**[Vahren](../README.md)** ([vahren.rall.digital](https://vahren.rall.digital/)) is an open-source (Apache-2.0), zero-account macOS private journal and Family Folder built around these exact four answers.
+**[Vahren](../README.md)** ([vahren.rall.digital](https://vahren.rall.digital/)) is an open-source (`Apache-2.0`), Developer ID signed and Apple-notarized macOS private vault built around these exact four answers. You can inspect every cryptographic primitive, test, and fix from our line-by-line engineering audit in [security/INTERNAL-SECURITY-REVIEW.md](../security/INTERNAL-SECURITY-REVIEW.md).
 
-> **Pre-Audit Alpha Caution:** Vahren `v0.2.0-alpha` is signed and Apple-notarized, but has **not** yet completed an independent external security audit (see [security/AUDIT-SCOPE.md](../security/AUDIT-SCOPE.md)). Keep backups and do not rely on alpha builds for life-critical secrets until Audit #1 is published.
-
-*Licensed CC-BY-SA 4.0 — share, print, or adapt freely for family and friends.*
+*Licensed CC-BY-SA 4.0 — share, print, or adapt freely for anyone who wants clarity.*

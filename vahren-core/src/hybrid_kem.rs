@@ -12,7 +12,7 @@ use fips203::traits::{Decaps, Encaps, KeyGen, SerDes};
 use rand_core::OsRng;
 use sha3::{Digest, Sha3_256};
 use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret as X25519Secret};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 const VAHREN_XWING_LABEL: &[u8] = b"VAHREN-XWING-TRIPLE-HYBRID-v1\x00";
 
@@ -134,9 +134,14 @@ pub fn triple_hybrid_encaps<PQ: PostQuantumKem>(
     let eph_sk = X25519Secret::random_from_rng(OsRng);
     let ct_x25519 = X25519PublicKey::from(&eph_sk).to_bytes();
     let resp_x_pk = X25519PublicKey::from(responder_pk.x25519_pk);
-    let mut ss_x25519 = eph_sk.diffie_hellman(&resp_x_pk).to_bytes();
+    let dh = eph_sk.diffie_hellman(&resp_x_pk);
+    if !dh.was_contributory() {
+        return Err(KemError::InvalidEncoding);
+    }
+    let ss_x25519 = Zeroizing::new(dh.to_bytes());
 
-    let (mut ss_pq, pq_ciphertext) = PQ::encaps(&responder_pk.pq_pk)?;
+    let (ss_pq_raw, pq_ciphertext) = PQ::encaps(&responder_pk.pq_pk)?;
+    let ss_pq = Zeroizing::new(ss_pq_raw);
 
     let session_key = xwing_triple_combine(
         PQ::algorithm_id(),
@@ -148,9 +153,6 @@ pub fn triple_hybrid_encaps<PQ: PostQuantumKem>(
         &PQ::pk_to_bytes(&responder_pk.pq_pk),
         &physical_psk.0,
     );
-
-    ss_x25519.zeroize();
-    ss_pq.zeroize();
 
     Ok((
         session_key,
@@ -168,12 +170,13 @@ pub fn triple_hybrid_decaps<PQ: PostQuantumKem>(
     physical_psk: &PhysicalPsk,
 ) -> Result<SessionKey, KemError> {
     let init_eph_pk = X25519PublicKey::from(ct.x25519_ephemeral_pk);
-    let mut ss_x25519 = responder_sk
-        .x25519_sk
-        .diffie_hellman(&init_eph_pk)
-        .to_bytes();
+    let dh = responder_sk.x25519_sk.diffie_hellman(&init_eph_pk);
+    if !dh.was_contributory() {
+        return Err(KemError::InvalidEncoding);
+    }
+    let ss_x25519 = Zeroizing::new(dh.to_bytes());
 
-    let mut ss_pq = PQ::decaps(&responder_sk.pq_sk, &ct.pq_ciphertext)?;
+    let ss_pq = Zeroizing::new(PQ::decaps(&responder_sk.pq_sk, &ct.pq_ciphertext)?);
 
     let session_key = xwing_triple_combine(
         PQ::algorithm_id(),
@@ -185,9 +188,6 @@ pub fn triple_hybrid_decaps<PQ: PostQuantumKem>(
         &PQ::pk_to_bytes(&responder_sk.pq_pk),
         &physical_psk.0,
     );
-
-    ss_x25519.zeroize();
-    ss_pq.zeroize();
 
     Ok(session_key)
 }

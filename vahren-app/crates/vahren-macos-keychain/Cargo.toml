@@ -6,3 +6,4 @@ license.workspace = true
 description = "In-process macOS Data Protection Keychain (.biometryCurrentSet) KEK bridge for Vahren desktop."
 
 [dependencies]
+zeroize = { version = "1.8", features = ["derive"] }

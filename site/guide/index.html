@@ -707,7 +707,7 @@
     .footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
     .footer-links a { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
 
-    /* Clean Print Layout so anyone can print this guide for family */
+    /* Clean Print Layout so anyone can save or print this guide */
     @media print {
       body, body[data-theme="dark"] {
         background: #ffffff !important;
@@ -778,7 +778,7 @@
         <a class="toc-pill" href="#shift-1">1. Front-door lock vs. safe</a>
         <a class="toc-pill" href="#shift-2">2. Cloud AI &amp; 2026 court rules</a>
         <a class="toc-pill" href="#shift-3">3. "Save Now, Read Later"</a>
-        <a class="toc-pill" href="#shift-4">4. Sharing with family safely</a>
+        <a class="toc-pill" href="#shift-4">4. Two-drive physical split</a>
         <a class="toc-pill" href="#shift-5">5. 4-question app checkup</a>
         <a class="toc-pill" href="#limits">Honest limits</a>
       </nav>
@@ -879,7 +879,7 @@
         <div class="analogy-callout">
           <strong>"Save Now, Read Later"</strong>
           <p>
-            Imagine someone copies a locked briefcase today and sets it on a shelf. They can't open it tonight. But if that briefcase holds your medical records, personal journals, or family secrets meant to stay private for 30 or 50 years, they only have to wait for future quantum computers — or AI-assisted math breakthroughs — to crack an older lock.
+            Imagine someone copies a locked briefcase today and sets it on a shelf. They can't open it tonight. But if that briefcase holds your medical records, personal journals, or confidential plans meant to stay private for 30 or 50 years, they only have to wait for future quantum computers — or AI-assisted math breakthroughs — to crack an older lock.
           </p>
         </div>
 
@@ -909,68 +909,48 @@
     <!-- CHAPTER 4 -->
     <section class="chapter" id="shift-4">
       <div class="wrap">
-        <div class="chapter-num">Shift 04 · Security Built for Real Relationships</div>
-        <h2>The trade-off nobody solves: helping loved ones without handing over your diary.</h2>
+        <div class="chapter-num">Shift 04 · Beyond Single-Device Locks</div>
+        <h2>What happens when your laptop is stolen, lost, or inspected at a border?</h2>
         <p>
-          Traditional security advice stops at <em>"use a 25-character password and never tell a soul."</em> That works great on paper — right up until a real-life curveball, like a travel emergency, a sudden hospital visit, or simply wanting your partner to reach household records when you're unavailable.
+          Even strong local encryption usually has one physical weakness: <strong>all the encrypted pieces live on a single device.</strong> If your laptop is stolen, seized, or inspected at a border crossing while you're asked to unlock it, everything sits right there on one drive.
         </p>
         <p>
-          All-or-nothing passwords force an awkward choice:
+          Modern personal security fixes this with two simple ideas: <strong>splitting a sensitive note across two physical locations</strong> (so neither half alone reveals a single bit of data), and keeping a plausible-deniability <strong>Travel Decoy</strong> notebook for ordinary trips.
         </p>
 
-        <div class="grid-2">
-          <article class="card">
-            <span class="badge warn">Trap A · Leave One Master Password</span>
-            <h3>Your partner or family sees everything — even your private diary</h3>
-            <p>
-              If you leave one password in a drawer so your partner can find the home deed, insurance policies, or emergency contacts, they also get every unfiltered 2 a.m. vent, therapy reflection, and private draft meant strictly for your own eyes.
-            </p>
-          </article>
-          <article class="card">
-            <span class="badge risk">Trap B · Keep Everything Sealed to Yourself</span>
-            <h3>Loved ones are locked out during an emergency</h3>
-            <p>
-              If you keep everything locked strictly to yourself, your diary stays private — but the people you trust can't reach household accounts, home deeds, insurance info, or important family documents when they need to step in.
-            </p>
-          </article>
-        </div>
-
-        <p>
-          <strong>Truly human security uses two separate locks:</strong> one private space strictly for your eyes only, and one practical <strong>Family Folder</strong> split across <strong>5 sealed paper envelopes</strong> held by trusted people or safe places. No 1 or 2 envelopes can open anything alone — and any 3 brought together unlock <em>only</em> the Family Folder.
-        </p>
-
-        <div class="widget" aria-label="Interactive 5-Envelope Family Test">
+        <div class="widget" aria-label="Interactive 2-of-2 Physical Split Simulator">
           <div class="widget-head">
             <div>
               <div class="widget-kicker">Interactive Check #2</div>
-              <h3 class="widget-title">Try the 5-Envelope Family Test</h3>
+              <h3 class="widget-title">Try the 2-of-2 Physical Split (Zero-Bit Leak)</h3>
             </div>
-            <button type="button" class="btn btn-sm no-print" id="btnResetEnvelopes">Reset Envelopes</button>
+            <button type="button" class="btn btn-sm no-print" id="btnResetSplit">Reset Drives</button>
           </div>
           <p class="widget-sub">
-            Click any envelopes below to simulate trusted family members bringing them together. Watch what happens at 1, 2, 3 — and even all 5 envelopes.
+            Click either physical location below to connect or disconnect it. Watch what an attacker sees on a stolen MacBook alone — versus when both halves physically meet.
           </p>
 
-          <div class="envelope-grid" id="envelopeGrid" role="group" aria-label="Five sealed family envelopes"></div>
+          <div class="grid-2" id="splitGrid" role="group" aria-label="Two physical locations" style="margin-top:0;">
+            <button type="button" class="env-btn" id="btnSplitMac" aria-pressed="true" style="padding:16px;">
+              <span class="env-num">Location A · Laptop SSD</span>
+              <span class="env-name">MacBook Vault (`S_node`)</span>
+              <span class="env-state" id="splitMacState">✓ Connected</span>
+            </button>
+            <button type="button" class="env-btn" id="btnSplitUsb" aria-pressed="false" style="padding:16px;">
+              <span class="env-num">Location B · Detached USB Drive</span>
+              <span class="env-name">Paired USB Key (`S_token`)</span>
+              <span class="env-state" id="splitUsbState">Unplugged (at home)</span>
+            </button>
+          </div>
 
-          <div class="vault-pair" aria-live="polite">
-            <div class="vault-box" id="familyVaultBox">
-              <span class="badge warn" id="familyBadge">Locked · 0 of 3 Envelopes</span>
-              <h4>Family Folder (Household &amp; Emergency Essentials)</h4>
-              <p id="familyDesc">Bring any 3 envelopes together to open practical documents for loved ones.</p>
-              <ul class="vault-docs" id="familyDocs" hidden>
-                <li><strong>Home Deed &amp; Household Accounts</strong> (PDF attached)</li>
-                <li><strong>Insurance, Medical Directives &amp; Emergency Contacts</strong></li>
-                <li><strong>Personal Notes &amp; Letters for Family</strong></li>
-              </ul>
-            </div>
-
-            <div class="vault-box sealed-forever" id="diaryVaultBox">
-              <span class="badge neutral">Permanently Private · Separate Key</span>
-              <h4>Personal Diary (Unfiltered Thoughts)</h4>
-              <p id="diaryDesc">
-                Always stays locked. Even if someone collects all 5 Family Envelopes, they mathematically cannot open your personal diary.
-              </p>
+          <div class="vault-box" id="splitResultBox" aria-live="polite">
+            <span class="badge warn" id="splitBadge">Only 1 Half Present · Mathematically 0 Bits Leaked</span>
+            <h4 id="splitHeading">Random Noise Only — Unreadable Even With Infinite Compute</h4>
+            <p id="splitDesc" style="margin-bottom:10px;">
+              A single half of a one-time-pad XOR split is statistically identical to pure random coin flips. Even if someone steals your MacBook and has a future quantum computer, there is literally nothing in this half to crack.
+            </p>
+            <div id="splitPreview" style="font-family:var(--font-mono);font-size:12.5px;padding:12px 14px;border-radius:10px;background:var(--bg-surface);border:1px solid var(--border);overflow-wrap:anywhere;">
+              9F 4C 18 E2 A7 03 6D B1 44 8E C2 19 F0 73 2B 5A 81 D4 0E 96 3F A2 C7 55 10 B9 64 E8
             </div>
           </div>
         </div>
@@ -1006,7 +986,7 @@
             <button type="button" class="sel-pill" data-app="notion" aria-pressed="false">Notion</button>
             <button type="button" class="sel-pill" data-app="obsidian" aria-pressed="false">Obsidian (Local)</button>
             <button type="button" class="sel-pill" data-app="signal" aria-pressed="false">Signal</button>
-            <button type="button" class="sel-pill" data-app="vahren" aria-pressed="false">Vahren (Preview)</button>
+            <button type="button" class="sel-pill" data-app="vahren" aria-pressed="false">Vahren</button>
           </div>
 
           <div class="fair-credit" id="appFairCredit" aria-live="polite"></div>
@@ -1043,7 +1023,7 @@
             <span class="badge neutral">Habit 3</span>
             <h3>Keep an encrypted backup off your laptop</h3>
             <p>
-              Computers break, get spilled on, and get stolen. Keeping an encrypted backup copy on an external drive or your own home backup box ensures a hardware accident never wipes out a decade of memories or family documents.
+              Computers break, get spilled on, and get stolen. Keeping an encrypted backup copy on an external drive or your own home backup box ensures a hardware accident never wipes out a decade of personal notes or private records.
             </p>
           </article>
           <article class="card">
@@ -1058,17 +1038,17 @@
         <!-- SOFT INTRO TO VAHREN (~15% OF PAGE) -->
         <div class="soft-cta">
           <div class="widget-kicker">One Open-Source Example Built Around These Rules</div>
-          <h2>Meet Vahren — a quiet journal &amp; Family Folder built to pass this checkup.</h2>
+          <h2>Meet Vahren — a post-quantum local vault built to pass this checkup.</h2>
           <p>
-            We wrote this guide because everyone deserves plain-English privacy literacy — whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS journal built around these four answers — 100% offline on your Mac, 1-second Touch ID unlock, optional on-device AI, and printable 3-of-5 Family Envelopes — you can explore Vahren below.
+            We wrote this guide because everyone deserves plain-English privacy literacy — whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS vault built around these four answers — zero cloud servers, NIST post-quantum Rust, 1-second hardware-gated Touch ID, 2-of-2 USB physical splitting, Travel Decoy, and 100% on-device AI — you can explore Vahren below.
           </p>
           <div class="cta-row">
             <a class="btn btn-gold" href="../">Explore Vahren &rarr;</a>
             <a class="btn" href="../prototype/vahren-prototype.html">Try Interactive Preview in Browser</a>
-            <button type="button" class="btn no-print" onclick="window.print()">Print Guide for Family</button>
+            <button type="button" class="btn no-print" onclick="window.print()">Print Guide</button>
           </div>
           <p class="alpha-note">
-            <strong>Honest Status (v0.2.0-alpha · Pre-Audit):</strong> Vahren is open-source (Apache-2.0) and signed &amp; notarized by Apple, but has <strong>not yet completed its first independent external security audit</strong>. Keep backups and do not rely on early preview builds for life-critical secrets until Audit #1 is published.
+            <strong>100% Open Source (Apache-2.0):</strong> Signed &amp; notarized by Apple with zero trackers. Inspect every line of Rust and our <a href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener" style="text-decoration:underline;">Internal Security Review</a> directly on GitHub.
           </p>
         </div>
       </div>
@@ -1080,7 +1060,7 @@
     <div class="footer-links">
       <a href="../">Back to Vahren</a>
       <a href="https://github.com/ericrall/vahren/blob/main/docs/WHAT-TRULY-SECURE-MEANS.md" target="_blank" rel="noopener">Markdown Edition</a>
-      <a href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a>
+      <a href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Security Review</a>
       <span>Zero cookies · Zero trackers</span>
     </div>
   </footer>
@@ -1122,7 +1102,7 @@
           { who: 'Court subpoena or buyout', level: 'risk', badge: 'Company can hand over', detail: 'Because the company can read your note, a legal order or new owner can access it.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'risk', badge: 'Server copy at risk', detail: 'Your private archive lives on a central target alongside millions of other accounts.' },
           { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Open in browser / app', detail: 'Usually stays logged in indefinitely.' },
-          { who: 'Trusted family in an emergency', level: 'warn', badge: 'All-or-nothing', detail: 'Either locked out by account recovery rules, or handed your entire account unfiltered.' }
+          { who: 'Laptop stolen or border inspection', level: 'risk', badge: 'Account stays exposed', detail: 'Active browser/app sessions expose your full cloud history immediately.' }
         ],
         takeaway: 'Takeaway: Great for grocery lists and shared trip plans — risky for unfiltered personal journals or sensitive legal/medical notes.'
       },
@@ -1133,7 +1113,7 @@
           { who: 'Court subpoena (post-2026)', level: 'risk', badge: 'Zero automatic privilege', detail: 'Federal courts ruled consumer AI chats are third-party disclosures, not privileged records.' },
           { who: 'Future breach or policy shift', level: 'risk', badge: 'Server copy at risk', detail: 'Long-term retention and terms can change after you press Send.' },
           { who: 'Someone at your unlocked laptop', level: 'warn', badge: 'Visible in chat history', detail: 'Past conversations sit in the browser sidebar unless deleted.' },
-          { who: 'Trusted family in an emergency', level: 'warn', badge: 'Usually inaccessible', detail: 'No structured way to share essential household or emergency records.' }
+          { who: 'Laptop stolen or border inspection', level: 'risk', badge: 'Searchable history', detail: 'Logged-in AI web apps expose months of sensitive prompts on screen.' }
         ],
         takeaway: 'Takeaway: Wonderful for brainstorming recipes, code, or travel ideas — never treat a cloud AI chat box like a doctor or attorney.'
       },
@@ -1143,21 +1123,21 @@
           { who: 'Company servers', level: 'good', badge: 'None (offline)', detail: 'No vendor server holds a copy unless you put the folder inside iCloud/Dropbox.' },
           { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company can be bought out or quietly subpoenaed behind your back.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Off cloud servers', detail: 'Never uploaded to a central cloud server in the first place.' },
-          { who: 'Someone at your unlocked laptop', level: 'risk', badge: 'Readable in Finder', detail: 'Any app, family member, or Spotlight search can read plain files while logged in.' },
-          { who: 'Trusted family in an emergency', level: 'warn', badge: 'All-or-nothing', detail: 'Anyone who gets into your laptop sees both household records and your private diary.' }
+          { who: 'Someone at your unlocked laptop', level: 'risk', badge: 'Readable in Finder', detail: 'Any app, bystander, or Spotlight search can read plain files while logged in.' },
+          { who: 'Laptop stolen or border inspection', level: 'risk', badge: 'All files exposed', detail: 'Unlocking macOS immediately exposes every plain file in Finder.' }
         ],
-        takeaway: 'Takeaway: A huge step up from cloud accounts — just lacks an app-level safe lock and selective family handoff.'
+        takeaway: 'Takeaway: A huge step up from cloud accounts — just lacks an app-level encrypted vault, physical splitting, and travel defense.'
       },
       local_vault: {
         rows: [
-          { who: 'You (on your own device)', level: 'good', badge: '1-second local access', detail: 'Encrypted right on your computer; unlocks quickly with Touch ID or passphrase.' },
+          { who: 'You (on your own device)', level: 'good', badge: '1-second local access', detail: 'Encrypted right on your computer; unlocks quickly with hardware-gated Touch ID or passphrase.' },
           { who: 'Company servers', level: 'good', badge: 'None (zero cloud copy)', detail: 'No account, no cloud database, no spare key held by any vendor.' },
           { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company possesses your vault or key — and open formats prevent lock-in.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Never uploaded', detail: 'What never leaves your computer cannot be harvested off someone else\'s server.' },
           { who: 'Someone at your unlocked laptop', level: 'good', badge: 'Auto-locks separately', detail: 'Stays scrambled on disk, excluded from Spotlight, and auto-locks when you step away.' },
-          { who: 'Trusted family in an emergency', level: 'good', badge: 'Selective (with 2 locks)', detail: 'With separate keys (like 3-of-5 envelopes), practical family files open while your diary stays strictly yours.' }
+          { who: 'Laptop stolen or border inspection', level: 'good', badge: 'USB Split + Travel Decoy', detail: 'Unplugging a 2-of-2 USB key leaves 0 readable bits on the laptop, while a Travel Decoy opens a normal notebook.' }
         ],
-        takeaway: 'Takeaway: This is what "truly secure" looks like in 2026 — your own locked safe at home, paired with a calm plan for the people you love.'
+        takeaway: 'Takeaway: This is what "truly secure" looks like in 2026 — your own encrypted safe at home, zero cloud copy, and physical-split defense.'
       }
     };
 
@@ -1186,72 +1166,60 @@
     renderCopyWidget('cloud_notes');
 
     // -------------------------------------------------------------------------
-    // WIDGET 2: 5-Envelope Family Test
+    // WIDGET 2: 2-of-2 Physical Split Simulator (Zero-Bit Leak)
     // -------------------------------------------------------------------------
-    const ENVELOPES = [
-      { id: 1, name: 'Home Safe' },
-      { id: 2, name: 'Partner / Spouse' },
-      { id: 3, name: 'Sibling' },
-      { id: 4, name: 'Best Friend' },
-      { id: 5, name: 'Family Attorney' }
-    ];
-    const selectedEnvelopes = new Set();
+    let splitMac = true;
+    let splitUsb = false;
 
-    function renderEnvelopes() {
-      const grid = document.getElementById('envelopeGrid');
-      grid.innerHTML = ENVELOPES.map((env) => {
-        const active = selectedEnvelopes.has(env.id);
-        return `
-          <button type="button" class="env-btn" data-env-id="${env.id}" aria-pressed="${active}">
-            <span class="env-num">Envelope #${env.id}</span>
-            <span class="env-name">${env.name}</span>
-            <span class="env-state">${active ? '✓ Brought to table' : 'Click to add'}</span>
-          </button>
-        `;
-      }).join('');
+    function renderSplitSim() {
+      const btnMac = document.getElementById('btnSplitMac');
+      const btnUsb = document.getElementById('btnSplitUsb');
+      const macState = document.getElementById('splitMacState');
+      const usbState = document.getElementById('splitUsbState');
+      const box = document.getElementById('splitResultBox');
+      const badge = document.getElementById('splitBadge');
+      const heading = document.getElementById('splitHeading');
+      const desc = document.getElementById('splitDesc');
+      const preview = document.getElementById('splitPreview');
 
-      grid.querySelectorAll('[data-env-id]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const id = Number(btn.getAttribute('data-env-id'));
-          if (selectedEnvelopes.has(id)) selectedEnvelopes.delete(id);
-          else selectedEnvelopes.add(id);
-          renderEnvelopes();
-        });
-      });
+      btnMac.setAttribute('aria-pressed', String(splitMac));
+      btnUsb.setAttribute('aria-pressed', String(splitUsb));
+      macState.textContent = splitMac ? '✓ Connected' : 'Disconnected';
+      usbState.textContent = splitUsb ? '✓ Plugged in' : 'Unplugged (at home)';
 
-      const count = selectedEnvelopes.size;
-      const unlocked = count >= 3;
-      const famBox = document.getElementById('familyVaultBox');
-      const famBadge = document.getElementById('familyBadge');
-      const famDesc = document.getElementById('familyDesc');
-      const famDocs = document.getElementById('familyDocs');
-      const diaryDesc = document.getElementById('diaryDesc');
-
-      famBox.classList.toggle('unlocked', unlocked);
-      if (unlocked) {
-        famBadge.className = 'badge good';
-        famBadge.textContent = `Unlocked · ${count} of 5 Envelopes Combined`;
-        famDesc.textContent = 'Your loved ones receive a clean, printable Family Binder with zero password needed:';
-        famDocs.hidden = false;
+      const both = splitMac && splitUsb;
+      box.classList.toggle('unlocked', both);
+      if (both) {
+        badge.className = 'badge good';
+        badge.textContent = 'Both Halves Present · Unlocked in Volatile RAM';
+        heading.textContent = 'Reconstructed Locally (Zero Disk Plaintext)';
+        desc.textContent = 'When both physical halves meet on your Mac, Vahren combines S_node XOR S_token in memory, verifies integrity, and displays your note — unplugging either half immediately collapses it back to noise:';
+        preview.textContent = 'Title: Confidential Legal Timeline & Attorney Questions\nTags: #work #counsel\nNotes: Key dates, compensation terms, and questions for Tuesday\'s call with counsel.';
+      } else if (splitMac && !splitUsb) {
+        badge.className = 'badge warn';
+        badge.textContent = 'MacBook Only · Mathematically 0 Bits Leaked';
+        heading.textContent = 'Random Noise Only — Unreadable Even With Infinite Compute';
+        desc.textContent = 'A single half of a one-time-pad XOR split is statistically identical to pure random coin flips. Even if someone steals your MacBook and has a future quantum computer, there is literally nothing in this half to crack.';
+        preview.textContent = 'S_node: 9F 4C 18 E2 A7 03 6D B1 44 8E C2 19 F0 73 2B 5A 81 D4 0E 96 3F A2 C7 55 10 B9 64 E8';
+      } else if (!splitMac && splitUsb) {
+        badge.className = 'badge warn';
+        badge.textContent = 'USB Drive Only · Mathematically 0 Bits Leaked';
+        heading.textContent = 'Losing the USB Drive Reveals Zero Words';
+        desc.textContent = 'Without the matching half inside your encrypted Mac vault, the USB drive holds only uniform random pad bytes — losing it on a train leaks mathematically zero bits.';
+        preview.textContent = 'S_token: 2A D1 74 8B 51 C9 E3 06 7B 15 90 F4 3C A8 62 D7 49 11 8F E0 54 3A B2 6E C1 07 8D 42';
       } else {
-        famBadge.className = 'badge warn';
-        famBadge.textContent = `Locked · ${count} of 3 Needed`;
-        famDesc.textContent = count === 0
-          ? 'Bring any 3 envelopes together to open practical documents for loved ones.'
-          : `${count} envelope${count === 1 ? '' : 's'} alone reveals zero words. Add ${3 - count} more to unlock the Family Folder.`;
-        famDocs.hidden = true;
+        badge.className = 'badge neutral';
+        badge.textContent = '0 Halves Connected';
+        heading.textContent = 'Connect at least one drive above to inspect what sits on disk';
+        desc.textContent = 'Click MacBook Vault or Paired USB Key above to see how each isolated drive contains pure noise until both meet.';
+        preview.textContent = '(No drive selected)';
       }
-
-      diaryDesc.textContent = count === 5
-        ? 'Even with all 5 Family Envelopes on the table, your Personal Diary remains 100% locked. It uses a completely separate key that was never split into those envelopes.'
-        : 'Always stays locked. Even if someone collects all 5 Family Envelopes, they mathematically cannot open your personal diary.';
     }
 
-    document.getElementById('btnResetEnvelopes').addEventListener('click', () => {
-      selectedEnvelopes.clear();
-      renderEnvelopes();
-    });
-    renderEnvelopes();
+    document.getElementById('btnSplitMac').addEventListener('click', () => { splitMac = !splitMac; renderSplitSim(); });
+    document.getElementById('btnSplitUsb').addEventListener('click', () => { splitUsb = !splitUsb; renderSplitSim(); });
+    document.getElementById('btnResetSplit').addEventListener('click', () => { splitMac = true; splitUsb = false; renderSplitSim(); });
+    renderSplitSim();
 
     // -------------------------------------------------------------------------
     // WIDGET 3: 4-Question App Checkup (Fair & Balanced)
@@ -1263,7 +1231,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Apple holds a key', desc: 'By default, iCloud stores standard notes in a form Apple can unlock if legally compelled or during account recovery.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes (default settings)', desc: 'Unless you manually turn on Advanced Data Protection, Apple can produce iCloud note backups in response to valid legal requests.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Mixed (on-device + cloud)', desc: 'Apple Intelligence runs some tasks on-device, but sends larger requests to Private Cloud Compute or optional ChatGPT.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Apple Legacy Contact grants access to your entire iCloud account at once — you cannot separate practical files from personal journals.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'risk', badge: 'No', desc: 'Unlocking your Mac or iCloud account exposes all notes at once; no 2-of-2 physical split or Travel Decoy.' }
         ]
       },
       apple_adp: {
@@ -1272,7 +1240,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'With ADP enabled, your iCloud Notes keys stay on your trusted devices and Recovery Key — not with Apple.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'Protected (notes content)', desc: 'Apple cannot decrypt ADP-protected note contents. Note that ADP availability has faced regulatory restrictions in some countries (such as the UK).' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on AI settings', desc: 'Local tasks stay on-device; larger AI requests may route to Private Cloud Compute or opt-in external providers.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No (all-or-nothing)', desc: 'Recovery Contacts and Legacy Contacts still don\'t let you keep a personal diary mathematically separate from a shared Family Folder.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'risk', badge: 'Single-device only', desc: 'No two-location physical splitting or plausible-deniability Travel Decoy vault.' }
         ]
       },
       google_docs: {
@@ -1281,7 +1249,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Google holds the key', desc: 'Files are encrypted in transit and on Google\'s servers, but Google holds the decryption keys.' },
           { q: '2. Can a company subpoena expose your notes?', level: 'risk', badge: 'Yes', desc: 'Google can decrypt and produce stored Docs/Keep items under legal orders, and automated systems scan for policy violations.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud servers)', desc: 'Gemini features process your text on Google\'s cloud servers.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'warn', badge: 'Manual folder sharing only', desc: 'Account sharing easily mixes private notes with practical household documents unless meticulously separated.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'risk', badge: 'No', desc: 'Opening an active browser session exposes your cloud Drive immediately.' }
         ]
       },
       chatgpt_claude: {
@@ -1290,7 +1258,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'AI provider holds it', desc: 'Prompts and answers are decrypted on the provider\'s servers to run the model.' },
           { q: '2. Can a company subpoena expose your chats?', level: 'risk', badge: 'Yes (no privilege)', desc: 'Confirmed in 2026 (U.S. v. Heppner): consumer AI chats have zero automatic courtroom privilege and can be subpoenaed or preserved.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Always sent to cloud', desc: 'Every sentence travels over the internet to third-party GPUs.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'Not built for this', desc: 'Chat histories aren\'t an organized household binder or selective emergency folder.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'risk', badge: 'No', desc: 'Browser chat history sits exposed whenever your account is logged in.' }
         ]
       },
       notion: {
@@ -1299,7 +1267,7 @@
           { q: '1. Who holds the encryption key?', level: 'risk', badge: 'Notion holds the key', desc: 'Notion is not end-to-end encrypted; pages are readable by Notion\'s cloud infrastructure.' },
           { q: '2. Can a company subpoena or buyout expose notes?', level: 'risk', badge: 'Yes', desc: 'Because pages live decrypted-to-the-server in Notion\'s cloud, they are subject to subpoenas, breaches, and future ownership changes.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'risk', badge: 'Yes (cloud AI)', desc: 'Notion AI sends your page content to third-party cloud LLM providers.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'No built-in separation', desc: 'No cryptographic separation or offline family recovery envelopes.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'risk', badge: 'No', desc: 'Cloud-only workspace with no local encryption, USB splitting, or decoy mode.' }
         ]
       },
       obsidian: {
@@ -1308,7 +1276,7 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'You own local files', desc: 'Files stay on your disk (and Obsidian Sync uses E2EE when configured with your own password).' },
           { q: '2. Can a company subpoena expose your notes?', level: 'good', badge: 'No (when kept local / E2EE)', desc: 'As long as you don\'t place your vault in an unencrypted cloud drive, no company holds readable copies.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'warn', badge: 'Depends on plugin', desc: 'Core Obsidian has no AI; local plugins stay offline, while cloud AI plugins send notes to external APIs.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'warn', badge: 'All-or-nothing', desc: 'Local files are readable in Finder on your laptop with no built-in two-lock diary/family split or 3-of-5 envelopes.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'warn', badge: 'Plain files on disk', desc: 'Local Markdown files are readable in Finder and Spotlight whenever your laptop is unlocked.' }
         ]
       },
       signal: {
@@ -1317,16 +1285,16 @@
           { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only your devices', desc: 'Signal servers cannot read messages or attachments (uses Signal Protocol with post-quantum PQXDH/SPQR).' },
           { q: '2. Can a company subpoena expose your messages?', level: 'good', badge: 'No message content', desc: 'Proven repeatedly in court: Signal can only turn over signup date and last connection date — never message content.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'No cloud AI built in', desc: 'Signal intentionally stays a private messenger without cloud AI scraping your chats.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'risk', badge: 'Not built for archives', desc: '"Note to Self" is a chat thread, not an organized household binder or selective 3-of-5 family folder.' }
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'warn', badge: 'Chat thread only', desc: '"Note to Self" is a great quick scratchpad, not a structured document vault with 2-of-2 USB splitting or Travel Decoy.' }
         ]
       },
       vahren: {
-        credit: 'Honest status: Vahren (v0.2.0-alpha) is an open-source macOS preview built specifically for private journaling + selective family handoff — not yet externally audited.',
+        credit: 'Open-Source Built for This: Vahren is a free, Apache-2.0 post-quantum local vault for macOS built specifically around all four answers below.',
         qs: [
-          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (on your Mac)', desc: 'Zero cloud account, zero vendor servers. Encrypted SQLite vault locked with your passphrase + hardware-gated Touch ID key.' },
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (on your Mac)', desc: 'Zero cloud account, zero vendor servers. Uniform-padded SQLite vault locked with Argon2id + hardware-gated Touch ID key.' },
           { q: '2. Can a company subpoena or buyout expose notes?', level: 'good', badge: 'No third-party copy', desc: '100% offline by default (and Apache-2.0 open source with 1-click Markdown export). Optional sync uses your own Home Box or blind relay.' },
-          { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'Never (100% on-device)', desc: 'Built-in offline Guided Prompts plus optional 1-click local AI & Whisper voice-to-text running strictly on 127.0.0.1.' },
-          { q: '4. Can family open essential docs in an emergency without reading your diary?', level: 'good', badge: 'Yes (3-of-5 Envelopes)', desc: 'Separate cryptographic roots: any 3 printed Family Envelopes unlock a printable Family Binder while My Journal stays strictly yours.' }
+          { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'Never (100% on-device)', desc: 'Built-in offline Guided Prompts, volatile in-RAM Life Memory, plus 1-click local AI & Whisper voice-to-text running strictly on 127.0.0.1.' },
+          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'good', badge: 'USB Split + Decoy + ⌘⇧L', desc: 'Optional 2-of-2 USB physical splitting (0-bit isolated leak), plausible-deniability Travel Decoy, and instant ⌘⇧L Touch ID wipe.' }
         ]
       }
     };

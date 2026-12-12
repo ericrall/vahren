@@ -37,21 +37,28 @@ static void delete_legacy_v1(NSString *acct) {
     SecItemDelete((__bridge CFDictionaryRef)legacyQuery);
 }
 
-static void delete_dp_v2(NSString *acct) {
+static OSStatus delete_dp_v2(NSString *acct) {
     NSDictionary *dpQuery = @{
         (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService : kServiceV2,
         (__bridge id)kSecAttrAccount : acct,
         (__bridge id)kSecUseDataProtectionKeychain : @YES,
     };
-    SecItemDelete((__bridge CFDictionaryRef)dpQuery);
+    return SecItemDelete((__bridge CFDictionaryRef)dpQuery);
 }
 
-void vahren_dpkc_purge(const char *account) {
+int32_t vahren_dpkc_purge(const char *account) {
     @autoreleasepool {
         NSString *acct = account ? [NSString stringWithUTF8String:account] : @"default";
-        delete_dp_v2(acct);
+        if (!acct) {
+            return -1;
+        }
+        OSStatus st = delete_dp_v2(acct);
         delete_legacy_v1(acct);
+        if (st == errSecSuccess || st == errSecItemNotFound) {
+            return 0;
+        }
+        return (int32_t)st;
     }
 }
 
@@ -66,6 +73,10 @@ int32_t vahren_dpkc_status(
 ) {
     @autoreleasepool {
         NSString *acct = account ? [NSString stringWithUTF8String:account] : @"default";
+        if (!acct) {
+            write_cstr(detail_buf, detail_cap, @"Invalid UTF-8 vault account identifier.");
+            return -1;
+        }
         LAContext *ctx = [[LAContext alloc] init];
         NSError *laErr = nil;
         BOOL enrolled = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr];
@@ -89,7 +100,7 @@ int32_t vahren_dpkc_status(
             CFRelease(attrs);
         }
 
-        BOOL entitled = (st != errSecMissingEntitlement);
+        BOOL entitled = (st == errSecSuccess || st == errSecItemNotFound || st == errSecInteractionNotAllowed);
         BOOL itemPresent = (st == errSecSuccess || st == errSecInteractionNotAllowed);
 
         if (out_supported) *out_supported = hardware ? 1 : 0;
@@ -128,6 +139,10 @@ int32_t vahren_dpkc_store_kek(
         }
         NSString *acct = [NSString stringWithUTF8String:account];
         NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Enable Touch ID Quick-Unlock for Vahren";
+        if (!acct || !prompt) {
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Keychain KEK storage.");
+            return -1;
+        }
 
         // Confirm current biometric enrollment interactively before enrolling the KEK.
         LAContext *ctx = [[LAContext alloc] init];
@@ -155,10 +170,6 @@ int32_t vahren_dpkc_store_kek(
             return -3;
         }
 
-        // Remove any prior v2 KEK or legacy v1 plaintext login-keychain entry.
-        delete_dp_v2(acct);
-        delete_legacy_v1(acct);
-
         CFErrorRef acErr = NULL;
         SecAccessControlRef ac = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
@@ -172,6 +183,10 @@ int32_t vahren_dpkc_store_kek(
             write_cstr(err_buf, err_cap, msg);
             return -4;
         }
+
+        // Remove any prior v2 KEK or legacy v1 plaintext login-keychain entry only after ac succeeds.
+        delete_dp_v2(acct);
+        delete_legacy_v1(acct);
 
         NSMutableData *secretData = [NSMutableData dataWithBytes:kek_32 length:32];
         NSDictionary *addQuery = @{
@@ -212,6 +227,10 @@ int32_t vahren_dpkc_read_kek(
         }
         NSString *acct = [NSString stringWithUTF8String:account];
         NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Unlock your Vahren sanctuary";
+        if (!acct || !prompt) {
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Keychain KEK read.");
+            return -1;
+        }
 
         // Pass LAContext directly into SecItemCopyMatching so macOS secd enforces
         // .biometryCurrentSet hardware gating before decrypting kSecValueData.
@@ -247,7 +266,12 @@ int32_t vahren_dpkc_read_kek(
             return (int32_t)(status == errSecSuccess ? -5 : status);
         }
 
-        NSData *data = (__bridge_transfer NSData *)result;
+        id obj = (__bridge_transfer id)result;
+        if (![obj isKindOfClass:[NSData class]]) {
+            write_cstr(err_buf, err_cap, @"Keychain KEK entry returned unexpected object type.");
+            return -6;
+        }
+        NSData *data = (NSData *)obj;
         if (data.length != 32) {
             write_cstr(err_buf, err_cap, @"Keychain KEK entry has unexpected byte length.");
             return -6;

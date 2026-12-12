@@ -594,7 +594,12 @@ impl EncryptedStore {
 
     /// Creates an atomic, single-file, 100% encrypted vault snapshot via SQLite `VACUUM INTO`.
     pub fn backup_encrypted_vault(&self, dest: &Path) -> Result<u64, String> {
-        if dest == self.db_path {
+        let same_path = if let (Ok(a), Ok(b)) = (fs::canonicalize(dest), fs::canonicalize(&self.db_path)) {
+            a == b
+        } else {
+            dest == self.db_path
+        };
+        if same_path {
             return Err("Backup destination cannot overwrite the active vault file".into());
         }
         if dest.exists() {
@@ -816,79 +821,96 @@ impl EncryptedStore {
             last_backup_utc: None,
         };
 
-        // Remove all old Real-chamber records, attachments, and RealVaultConfig rows
-        // (leaving Slot 1 Decoy rows and uniform chaff rows untouched).
-        for ch in [
-            CHAMBER_INNER_HEARTH,
-            CHAMBER_FAMILY_ESTATE,
-            CHAMBER_REAL_CONFIG,
-        ] {
-            let old_tag = old_keys.chamber_bucket_tag(ch);
-            self.conn
-                .execute(
-                    "DELETE FROM records WHERE bucket_tag = ?1",
-                    params![old_tag.as_slice()],
-                )
-                .map_err(|e| format!("Failed clearing old chamber rows during re-key: {e}"))?;
-            self.conn
-                .execute(
-                    "DELETE FROM attachments WHERE bucket_tag = ?1",
-                    params![old_tag.as_slice()],
-                )
-                .map_err(|e| format!("Failed clearing old attachment rows during re-key: {e}"))?;
-        }
+        // Perform all SQLite mutations atomically inside a single transaction so any crash or
+        // error rolls back cleanly instead of leaving Slot 0 pointing at deleted rows.
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE;")
+            .map_err(|e| format!("Failed starting atomic re-key transaction: {e}"))?;
 
-        // Write fresh RealVaultConfig under new_keys before re-saving records
-        self.save_real_config(&new_keys, &new_cfg)?;
+        let tx_res: Result<(usize, usize), String> = (|| {
+            for ch in [
+                CHAMBER_INNER_HEARTH,
+                CHAMBER_FAMILY_ESTATE,
+                CHAMBER_REAL_CONFIG,
+            ] {
+                let old_tag = old_keys.chamber_bucket_tag(ch);
+                self.conn
+                    .execute(
+                        "DELETE FROM records WHERE bucket_tag = ?1",
+                        params![old_tag.as_slice()],
+                    )
+                    .map_err(|e| format!("Failed clearing old chamber rows during re-key: {e}"))?;
+                self.conn
+                    .execute(
+                        "DELETE FROM attachments WHERE bucket_tag = ?1",
+                        params![old_tag.as_slice()],
+                    )
+                    .map_err(|e| format!("Failed clearing old attachment rows during re-key: {e}"))?;
+            }
 
-        let rotated_records = surviving_records.len();
-        for rec in surviving_records {
-            let chamber_str = rec.chamber.clone();
-            self.upsert_record(
-                &new_keys,
-                RecordDraft {
-                    chamber: &chamber_str,
-                    existing_id: Some(&rec.id),
-                    title: rec.title,
-                    body: rec.body,
-                    use_pbee: rec.pbee_sealed,
-                    reflections: rec.reflections,
-                    tags: rec.tags,
-                    created_at_override: Some(rec.created_at),
-                    trashed_at: rec.trashed_at,
-                },
-            )?;
-        }
+            self.save_real_config(&new_keys, &new_cfg)?;
 
-        let rotated_attachments = attachments.len();
-        for att in attachments {
-            let json = serde_json::to_vec(&att)
-                .map_err(|e| format!("Attachment serialize error during re-key: {e}"))?;
-            let chamber_key = new_keys.chamber_key(&att.meta.chamber);
-            let bucket_tag = new_keys.chamber_bucket_tag(&att.meta.chamber);
-            let (nonce, blob) =
-                encrypt_attachment_aead(&chamber_key, &att.meta.id, &bucket_tag, &json)?;
-            self.conn
-                .execute(
-                    "INSERT INTO attachments (attachment_id, record_id, bucket_tag, nonce, blob)
-                     VALUES (?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        att.meta.id,
-                        att.meta.record_id,
-                        bucket_tag.as_slice(),
-                        nonce.as_slice(),
-                        blob.as_slice(),
-                    ],
-                )
-                .map_err(|e| format!("Failed re-sealing attachment during re-key: {e}"))?;
-        }
+            let rotated_records = surviving_records.len();
+            for rec in surviving_records {
+                let chamber_str = rec.chamber.clone();
+                self.upsert_record(
+                    &new_keys,
+                    RecordDraft {
+                        chamber: &chamber_str,
+                        existing_id: Some(&rec.id),
+                        title: rec.title,
+                        body: rec.body,
+                        use_pbee: rec.pbee_sealed,
+                        reflections: rec.reflections,
+                        tags: rec.tags,
+                        created_at_override: Some(rec.created_at),
+                        trashed_at: rec.trashed_at,
+                    },
+                )?;
+            }
 
-        // Re-wrap Slot 0 under current_passphrase with the brand-new roots, and scrub Slot 2
-        // to uniform CSPRNG chaff (old Recovery Sheet wrapped the previous roots).
-        let new_slot0 = seal_header_slot(0, current_passphrase, kdf, &new_keys)?;
-        let chaff_slot2 = random_chaff_header_slot(2, kdf);
-        self.write_header_slot(&new_slot0)?;
-        self.write_header_slot(&chaff_slot2)?;
+            let rotated_attachments = attachments.len();
+            for att in attachments {
+                let json = serde_json::to_vec(&att)
+                    .map_err(|e| format!("Attachment serialize error during re-key: {e}"))?;
+                let chamber_key = new_keys.chamber_key(&att.meta.chamber);
+                let bucket_tag = new_keys.chamber_bucket_tag(&att.meta.chamber);
+                let (nonce, blob) =
+                    encrypt_attachment_aead(&chamber_key, &att.meta.id, &bucket_tag, &json)?;
+                self.conn
+                    .execute(
+                        "INSERT INTO attachments (attachment_id, record_id, bucket_tag, nonce, blob)
+                         VALUES (?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            att.meta.id,
+                            att.meta.record_id,
+                            bucket_tag.as_slice(),
+                            nonce.as_slice(),
+                            blob.as_slice(),
+                        ],
+                    )
+                    .map_err(|e| format!("Failed re-sealing attachment during re-key: {e}"))?;
+            }
+
+            let new_slot0 = seal_header_slot(0, current_passphrase, kdf, &new_keys)?;
+            let chaff_slot2 = random_chaff_header_slot(2, kdf);
+            self.write_header_slot(&new_slot0)?;
+            self.write_header_slot(&chaff_slot2)?;
+            Ok((rotated_records, rotated_attachments))
+        })();
+
+        let (rotated_records, rotated_attachments) = match tx_res {
+            Ok(counts) => {
+                self.conn
+                    .execute_batch("COMMIT;")
+                    .map_err(|e| format!("Failed committing atomic re-key transaction: {e}"))?;
+                counts
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                return Err(err);
+            }
+        };
 
         // Compact database pages and truncate WAL
         self.conn
@@ -955,6 +977,23 @@ impl EncryptedStore {
         if keys.mode != VaultMode::Real {
             return Ok(RealVaultConfig::default());
         }
+        match self.load_real_config_opt(keys)? {
+            Some(cfg) => Ok(cfg),
+            None => Ok(RealVaultConfig::default()),
+        }
+    }
+
+    /// Strict variant used by Touch ID KEK unlock: refuses to succeed if no encrypted config row
+    /// exists under `keys`, preventing stale pre-rekey `.touchid-wrap` files from unlocking a phantom vault.
+    pub fn load_real_config_strict(&self, keys: &UnlockedKeys) -> Result<RealVaultConfig, String> {
+        if keys.mode != VaultMode::Real {
+            return Err("Real config unavailable in current mode".into());
+        }
+        self.load_real_config_opt(keys)?
+            .ok_or_else(|| "Vault keys do not match this vault's encrypted config".to_string())
+    }
+
+    fn load_real_config_opt(&self, keys: &UnlockedKeys) -> Result<Option<RealVaultConfig>, String> {
         let bucket_tag = keys.chamber_bucket_tag(CHAMBER_REAL_CONFIG);
         let opaque_id = opaque_real_config_record_id(keys);
         let row = self
@@ -983,11 +1022,13 @@ impl EncryptedStore {
         };
 
         let Some(row) = row else {
-            return Ok(RealVaultConfig::default());
+            return Ok(None);
         };
         let key = keys.chamber_key(CHAMBER_REAL_CONFIG);
         let plain = decrypt_record_aead(&key, &row.id, &row.bucket_tag, &row.nonce, &row.blob)?;
-        serde_json::from_slice(&plain).map_err(|e| format!("Corrupt encrypted config JSON: {e}"))
+        let cfg = serde_json::from_slice(&plain)
+            .map_err(|e| format!("Corrupt encrypted config JSON: {e}"))?;
+        Ok(Some(cfg))
     }
 
     pub fn save_real_config(
@@ -1156,6 +1197,23 @@ impl EncryptedStore {
         let record_id = existing_id
             .map(ToOwned::to_owned)
             .unwrap_or_else(new_record_id);
+        crate::crypto::validate_object_id(&record_id)?;
+
+        // Prevent cross-mode / cross-chamber overwrite of an existing row belonging to another bucket
+        let bucket_tag = keys.chamber_bucket_tag(chamber);
+        if let Some(existing_tag) = self
+            .conn
+            .query_row(
+                "SELECT bucket_tag FROM records WHERE record_id = ?1",
+                params![record_id],
+                |row| row.get::<_, Vec<u8>>(0),
+            )
+            .optional()
+            .map_err(|e| format!("Failed checking record ownership: {e}"))?
+            && existing_tag.as_slice() != bucket_tag.as_slice()
+        {
+            return Err("Refused cross-chamber record ID collision".into());
+        }
 
         let fate = match (keys.mode, chamber) {
             (VaultMode::Real, CHAMBER_FAMILY_ESTATE) => RecordFate::Bequeath,
@@ -1759,6 +1817,9 @@ impl EncryptedStore {
             )?;
             let payload: EncryptedAttachmentPayload = serde_json::from_slice(&plain)
                 .map_err(|e| format!("Attachment decode error: {e}"))?;
+            if payload.meta.record_id != record_id {
+                return Err("Attachment record binding mismatch — database may be tampered".into());
+            }
             out.push(payload.meta);
         }
         out.sort_by_key(|m| std::cmp::Reverse(m.created_at));
@@ -1842,7 +1903,7 @@ impl EncryptedStore {
         let token_path = real_cfg
             .pbee_token_dir
             .as_deref()
-            .map(|d| token_share_path(Path::new(d), &row.id));
+            .and_then(|d| token_share_path(Path::new(d), &row.id).ok());
         let token_file_present = token_path.as_ref().map(|p| p.exists()).unwrap_or(false);
         let preview_len = row.blob.len().min(32);
 

@@ -63,7 +63,9 @@ impl PresenceProof {
         if !self.fuzzy_extractor_verified {
             return Err(VaultError::FuzzyExtractorFailed);
         }
-        if self.uwb_distance_meters > MAX_UWB_PRESENCE_METERS || self.uwb_distance_meters < 0.0 {
+        if !self.uwb_distance_meters.is_finite()
+            || !(0.0..=MAX_UWB_PRESENCE_METERS).contains(&self.uwb_distance_meters)
+        {
             return Err(VaultError::PresenceAbsent {
                 distance_meters: self.uwb_distance_meters,
             });

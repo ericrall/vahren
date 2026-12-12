@@ -39,7 +39,7 @@ use rand::RngCore;
 use rand_core::OsRng;
 use sha3::{Digest, Sha3_256};
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::root_trust::{BinaryTransparencyLog, MerkleInclusionProof, RootAuthority, verify_merkle_inclusion};
 
@@ -191,6 +191,14 @@ pub struct PqAnonymousCredential {
     pub epoch_mac: [u8; 32],
 }
 
+impl Drop for PqAnonymousCredential {
+    fn drop(&mut self) {
+        self.token_secret.zeroize();
+        self.blinding_salt.zeroize();
+        self.epoch_mac.zeroize();
+    }
+}
+
 /// Epoch inclusion proof emitted by `SwissEpochMint` over an admitted `commitment`.
 /// The Mint never receives `token_secret` or `blinding_salt` (though it does observe `commitment`).
 #[derive(Clone)]
@@ -293,13 +301,14 @@ impl SwissEpochMint {
             .map_err(|_| BillingError::DecapsulationFailed)?;
         let ct = ml_kem_1024::CipherText::try_from_bytes(ct_arr)
             .map_err(|_| BillingError::DecapsulationFailed)?;
-        let mut ssk_bytes = self
-            .mlkem_dk
-            .try_decaps(&ct)
-            .map_err(|_| BillingError::DecapsulationFailed)?
-            .into_bytes();
+        let ssk_bytes = Zeroizing::new(
+            self.mlkem_dk
+                .try_decaps(&ct)
+                .map_err(|_| BillingError::DecapsulationFailed)?
+                .into_bytes(),
+        );
 
-        let cipher = XChaCha20Poly1305::new((&ssk_bytes).into());
+        let cipher = XChaCha20Poly1305::new((&*ssk_bytes).into());
         let nonce = XNonce::from_slice(&attestation.envelope.aead_nonce);
         let aad = self.epoch_id.to_be_bytes();
         let plaintext = cipher
@@ -311,7 +320,6 @@ impl SwissEpochMint {
                 },
             )
             .map_err(|_| BillingError::DecapsulationFailed)?;
-        ssk_bytes.zeroize();
 
         let commitment: [u8; 32] = plaintext
             .try_into()
@@ -346,6 +354,9 @@ impl SwissEpochMint {
         batch: &SealedEpochBatch,
         commitment: &[u8; 32],
     ) -> Result<BlindEpochProof, BillingError> {
+        if batch.epoch_id != self.epoch_id {
+            return Err(BillingError::InvalidAttestation);
+        }
         let idx = batch
             .sorted_commitments
             .binary_search(commitment)

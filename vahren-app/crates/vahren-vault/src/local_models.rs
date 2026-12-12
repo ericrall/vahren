@@ -191,10 +191,19 @@ pub fn verify_installed_model_integrity(
     }
     let computed = verify_model_file_format_and_sha256(&path, spec.kind, spec.min_valid_bytes)?;
     let sidecar = model_sha_sidecar_path(models_dir, spec);
-    if let Ok(raw) = fs::read_to_string(&sidecar)
-        && let Some(recorded) = raw.split_whitespace().next()
-        && !recorded.eq_ignore_ascii_case(&computed)
-    {
+    let raw = fs::read_to_string(&sidecar).map_err(|_| {
+        format!(
+            "Missing SHA-256 verification sidecar for {} — please delete and re-download.",
+            spec.display_name
+        )
+    })?;
+    let recorded = raw.split_whitespace().next().ok_or_else(|| {
+        format!(
+            "Empty SHA-256 verification sidecar for {} — please delete and re-download.",
+            spec.display_name
+        )
+    })?;
+    if !recorded.eq_ignore_ascii_case(&computed) {
         return Err(format!(
             "Integrity check failed for {} (SHA-256 mismatch — please delete and re-download).",
             spec.display_name
@@ -218,7 +227,11 @@ pub fn list_models_in_dir(models_dir: &Path) -> Vec<InstalledModelInfo> {
             let sha256_short = if installed {
                 fs::read_to_string(model_sha_sidecar_path(models_dir, spec))
                     .ok()
-                    .and_then(|s| s.split_whitespace().next().map(|h| h[..h.len().min(12)].to_string()))
+                    .and_then(|s| {
+                        s.split_whitespace()
+                            .next()
+                            .map(|h| h.chars().take(12).collect::<String>())
+                    })
             } else {
                 None
             };

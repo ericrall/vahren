@@ -4298,11 +4298,15 @@ dependencies = [
  "tempfile",
  "vahren-sync",
  "vahren-vault",
+ "zeroize",
 ]
 
 [[package]]
 name = "vahren-macos-keychain"
 version = "0.2.0"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "vahren-node"

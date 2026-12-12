@@ -104,8 +104,16 @@ pub fn derive_estate_backup_id_hex(estate_root: &[u8; 32]) -> String {
     hex::encode(h.finalize().as_bytes())
 }
 
+fn validate_http_token_free(s: &str, label: &str) -> Result<(), String> {
+    if s.bytes().any(|b| b <= 0x20 || b == 0x7F || matches!(b, b'?' | b'#' | b'@')) {
+        return Err(format!("Invalid characters in {label}"));
+    }
+    Ok(())
+}
+
 fn parse_http_base(base_url: &str) -> Result<(String, u16, String), String> {
     let trimmed = base_url.trim().trim_end_matches('/');
+    validate_http_token_free(trimmed, "relay URL")?;
     let rest = if let Some(r) = trimmed.strip_prefix("http://") {
         r
     } else if trimmed.starts_with("https://") {
@@ -133,6 +141,12 @@ fn parse_http_base(base_url: &str) -> Result<(String, u16, String), String> {
         }
         _ => (host_port.to_string(), 80u16),
     };
+    if !host
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'[' | b']' | b':'))
+    {
+        return Err("Invalid host characters in relay URL".into());
+    }
     Ok((host, port, base_path))
 }
 
@@ -144,6 +158,9 @@ fn http_request(
     body: &[u8],
 ) -> Result<(u16, Vec<u8>), String> {
     let (host, port, base_path) = parse_http_base(base_url)?;
+    if path.bytes().any(|b| b < 0x21 || b == 0x7F) {
+        return Err("Invalid characters in HTTP request path".into());
+    }
     let full_path = format!("{base_path}{path}");
     let addr = (host.as_str(), port)
         .to_socket_addrs()
@@ -205,10 +222,7 @@ fn http_request(
 pub fn check_relay_health(relay_url: &str) -> Result<RelayHealth, String> {
     let (code, body) = http_request(relay_url, "GET", "/v1/health", None, &[])?;
     if code != 200 {
-        return Err(format!(
-            "Relay health check failed ({code}): {}",
-            String::from_utf8_lossy(&body)
-        ));
+        return Err(format!("Relay health check failed (HTTP {code})"));
     }
     serde_json::from_slice(&body).map_err(|e| format!("Invalid health JSON: {e}"))
 }
@@ -582,12 +596,13 @@ fn sync_one_chamber(
             if entry_id.contains("__conflict_") {
                 conflicts_created += 1;
             }
+            let preserve_pbee = local_map.get(entry_id).map(|r| r.pbee_sealed).unwrap_or(false);
             vault.save_entry_full(
                 chamber,
                 Some(entry_id),
                 entry.title.clone(),
                 entry.body.clone(),
-                false,
+                preserve_pbee,
                 Some(entry.tags.clone()),
                 Some(entry.updated_at),
             )?;

@@ -15,7 +15,7 @@ use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rand::RngCore;
 use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::crypto::{KdfParams, format_iso_utc};
 use crate::store::{EncryptedAttachmentPayload, JournalRecord};
@@ -110,39 +110,71 @@ pub struct CounselOpenReport {
     pub packet_digest_hex: String,
 }
 
-fn derive_handoff_key(passphrase: &str, salt: &[u8; 16], kdf: KdfParams) -> Result<[u8; 32], String> {
+fn derive_handoff_key(
+    passphrase: &str,
+    salt: &[u8; 16],
+    kdf: KdfParams,
+) -> Result<Zeroizing<[u8; 32]>, String> {
+    crate::crypto::validate_kdf_params(kdf)?;
     let params = Params::new(kdf.m_cost_kib, kdf.t_cost, kdf.p_cost, Some(32))
         .map_err(|e| format!("Invalid Argon2id parameters: {e}"))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let mut out = [0u8; 32];
+    let mut out = Zeroizing::new([0u8; 32]);
     argon2
-        .hash_password_into(passphrase.as_bytes(), salt, &mut out)
+        .hash_password_into(passphrase.as_bytes(), salt, &mut *out)
         .map_err(|e| format!("Argon2id derivation failed: {e}"))?;
     Ok(out)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn compute_packet_digest(
     version: u32,
     created_at_utc: &str,
     role: CounselRecipientRole,
+    legal_reality_notice: &str,
+    kdf: KdfParams,
     salt: &[u8],
     nonce: &[u8],
     ciphertext: &[u8],
 ) -> String {
     let mut h = blake3::Hasher::new();
-    h.update(b"VAHREN-COUNSEL-DIGEST-v1|");
+    h.update(b"VAHREN-COUNSEL-DIGEST-v2|");
     h.update(&version.to_be_bytes());
+    h.update(&(created_at_utc.len() as u32).to_be_bytes());
     h.update(created_at_utc.as_bytes());
-    h.update(b"|");
+    h.update(&(role.as_str().len() as u32).to_be_bytes());
     h.update(role.as_str().as_bytes());
+    h.update(&(legal_reality_notice.len() as u32).to_be_bytes());
+    h.update(legal_reality_notice.as_bytes());
+    h.update(&kdf.m_cost_kib.to_be_bytes());
+    h.update(&kdf.t_cost.to_be_bytes());
+    h.update(&kdf.p_cost.to_be_bytes());
     h.update(salt);
     h.update(nonce);
     h.update(ciphertext);
     hex::encode(h.finalize().as_bytes())
 }
 
-fn build_counsel_aad(created_at_utc: &str, role: CounselRecipientRole) -> Vec<u8> {
-    format!("vahren-counsel-v1|{}|{}", role.as_str(), created_at_utc).into_bytes()
+fn build_counsel_aad(
+    version: u32,
+    created_at_utc: &str,
+    role: CounselRecipientRole,
+    legal_reality_notice: &str,
+    kdf: KdfParams,
+) -> Vec<u8> {
+    let mut aad = Vec::with_capacity(64 + created_at_utc.len() + legal_reality_notice.len());
+    aad.extend_from_slice(b"vahren-counsel-v2|");
+    aad.extend_from_slice(&version.to_be_bytes());
+    aad.extend_from_slice(&(role.as_str().len() as u32).to_be_bytes());
+    aad.extend_from_slice(role.as_str().as_bytes());
+    aad.extend_from_slice(&(created_at_utc.len() as u32).to_be_bytes());
+    aad.extend_from_slice(created_at_utc.as_bytes());
+    aad.extend_from_slice(&(legal_reality_notice.len() as u32).to_be_bytes());
+    aad.extend_from_slice(legal_reality_notice.as_bytes());
+    aad.extend_from_slice(&kdf.m_cost_kib.to_be_bytes());
+    aad.extend_from_slice(&kdf.t_cost.to_be_bytes());
+    aad.extend_from_slice(&kdf.p_cost.to_be_bytes());
+    aad
 }
 
 /// Seals selected entries and attachments into a standalone Argon2id + `XChaCha20-Poly1305`
@@ -189,31 +221,39 @@ pub fn seal_counsel_handoff(
             .collect(),
     };
 
-    let mut plain_json = serde_json::to_vec(&payload)
-        .map_err(|e| format!("Failed serializing counsel payload: {e}"))?;
+    let plain_json = Zeroizing::new(
+        serde_json::to_vec(&payload)
+            .map_err(|e| format!("Failed serializing counsel payload: {e}"))?,
+    );
 
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
     let mut nonce = [0u8; 24];
     OsRng.fill_bytes(&mut nonce);
 
-    let mut key = derive_handoff_key(handoff_passphrase, &salt, kdf)?;
-    let aad = build_counsel_aad(&created_at_utc, recipient_role);
-    let cipher = XChaCha20Poly1305::new((&key).into());
+    let key = derive_handoff_key(handoff_passphrase, &salt, kdf)?;
+    let aad = build_counsel_aad(1, &created_at_utc, recipient_role, LEGAL_REALITY_NOTICE, kdf);
+    let cipher = XChaCha20Poly1305::new((&*key).into());
     let ciphertext = cipher
         .encrypt(
             XNonce::from_slice(&nonce),
             Payload {
-                msg: &plain_json,
+                msg: plain_json.as_slice(),
                 aad: &aad,
             },
         )
         .map_err(|_| "Counsel packet encryption failed".to_string())?;
-    plain_json.zeroize();
-    key.zeroize();
 
-    let packet_digest_hex =
-        compute_packet_digest(1, &created_at_utc, recipient_role, &salt, &nonce, &ciphertext);
+    let packet_digest_hex = compute_packet_digest(
+        1,
+        &created_at_utc,
+        recipient_role,
+        LEGAL_REALITY_NOTICE,
+        kdf,
+        &salt,
+        &nonce,
+        &ciphertext,
+    );
 
     Ok(CounselHandoffEnvelope {
         magic: COUNSEL_PACKET_MAGIC.to_string(),
@@ -252,6 +292,8 @@ pub fn open_counsel_handoff(
         env.version,
         &env.created_at_utc,
         env.recipient_role,
+        &env.legal_reality_notice,
+        env.kdf,
         &salt,
         &nonce,
         &ciphertext,
@@ -260,23 +302,29 @@ pub fn open_counsel_handoff(
         return Err("Packet integrity digest mismatch — file may have been tampered with".into());
     }
 
-    let mut key = derive_handoff_key(handoff_passphrase, &salt, env.kdf)?;
-    let aad = build_counsel_aad(&env.created_at_utc, env.recipient_role);
-    let cipher = XChaCha20Poly1305::new((&key).into());
-    let mut plain = cipher
-        .decrypt(
-            XNonce::from_slice(&nonce),
-            Payload {
-                msg: &ciphertext,
-                aad: &aad,
-            },
-        )
-        .map_err(|_| "Incorrect handoff passphrase or tampered packet".to_string())?;
-    key.zeroize();
+    let key = derive_handoff_key(handoff_passphrase, &salt, env.kdf)?;
+    let aad = build_counsel_aad(
+        env.version,
+        &env.created_at_utc,
+        env.recipient_role,
+        &env.legal_reality_notice,
+        env.kdf,
+    );
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| "Incorrect handoff passphrase or tampered packet".to_string())?,
+    );
 
     let payload: CounselHandoffPayload = serde_json::from_slice(&plain)
         .map_err(|e| format!("Corrupt counsel payload JSON: {e}"))?;
-    plain.zeroize();
     Ok(payload)
 }
 

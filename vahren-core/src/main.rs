@@ -96,7 +96,7 @@ fn main() {
     let heir = HeirloomKeyHierarchy::generate();
     let shards = heir.split_estate_root_3_of_5().unwrap();
     let mut hsm = SwissTimeLockedHsm::new(shards[4].clone(), 30);
-    hsm.initiate_recovery(1000);
+    hsm.initiate_recovery(1000).unwrap();
     let hsm_shard = hsm.try_release_shard(1030).unwrap();
     let estate_root: [u8; 32] = shamir_reconstruct(&[shards[2].clone(), shards[3].clone(), hsm_shard], 3)
         .unwrap()

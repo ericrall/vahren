@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use vahren_core::pbee::{
     EphemeralHandle, NodeShare, PresenceProof, TokenShare, pbee_materialize, pbee_split,
 };
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// Every encrypted record payload is padded to a multiple of 512 bytes before AEAD encryption.
 pub const RECORD_PADDING_BUCKET: usize = 512;
@@ -164,12 +164,76 @@ pub struct SealedHeaderSlot {
     pub wrapped_root: Vec<u8>,
 }
 
+/// Validates untrusted Argon2id KDF parameters before allocating memory (prevents OOM / CPU DoS).
+pub fn validate_kdf_params(kdf: KdfParams) -> Result<(), String> {
+    if !(4_096..=262_144).contains(&kdf.m_cost_kib) {
+        return Err(format!(
+            "Argon2id memory cost out of safe bounds (4 MiB..256 MiB): {} KiB",
+            kdf.m_cost_kib
+        ));
+    }
+    if !(1..=10).contains(&kdf.t_cost) {
+        return Err(format!(
+            "Argon2id iteration count out of safe bounds (1..10): {}",
+            kdf.t_cost
+        ));
+    }
+    if !(1..=4).contains(&kdf.p_cost) {
+        return Err(format!(
+            "Argon2id parallelism out of safe bounds (1..4): {}",
+            kdf.p_cost
+        ));
+    }
+    Ok(())
+}
+
+/// Validates record/attachment IDs before using them in paths or SQLite lookups.
+/// Rejects path traversal (`..`, `/`, `\`, leading `.`, NUL) and overly long IDs.
+pub fn validate_object_id(id: &str) -> Result<(), String> {
+    if id.is_empty() || id.len() > 80 {
+        return Err("Invalid object ID length".into());
+    }
+    if !id
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err("Invalid object ID characters".into());
+    }
+    Ok(())
+}
+
+/// Writes sensitive bytes to `path` with strict owner-only `0o600` permissions on Unix.
+pub fn write_private_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|e| format!("Failed creating private file {}: {e}", path.display()))?;
+        f.write_all(bytes)
+            .map_err(|e| format!("Failed writing private file {}: {e}", path.display()))?;
+        f.sync_all()
+            .map_err(|e| format!("Failed syncing private file {}: {e}", path.display()))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::write(path, bytes)
+            .map_err(|e| format!("Failed writing private file {}: {e}", path.display()))?;
+    }
+    Ok(())
+}
+
 /// Derives a 32-byte key-wrapping key (KEK) from a human passphrase via Argon2id.
 pub fn derive_passphrase_kek(
     passphrase: &str,
     salt: &[u8; 16],
     kdf: KdfParams,
 ) -> Result<[u8; 32], String> {
+    validate_kdf_params(kdf)?;
     let params = Params::new(kdf.m_cost_kib, kdf.t_cost, kdf.p_cost, Some(32))
         .map_err(|e| format!("Invalid Argon2id params: {e}"))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
@@ -486,8 +550,13 @@ pub fn pbee_materialize_from_token_dir(
         .map_err(|e| format!("PBEE materialization rejected: {e:?}"))
 }
 
-pub fn token_share_path(token_dir: &Path, record_id: &str) -> PathBuf {
-    token_dir.join(format!("{record_id}.vtoken"))
+pub fn token_share_path(token_dir: &Path, record_id: &str) -> Result<PathBuf, String> {
+    validate_object_id(record_id)?;
+    let path = token_dir.join(format!("{record_id}.vtoken"));
+    if path.parent() != Some(token_dir) {
+        return Err("Refused PBEE token path outside paired directory".into());
+    }
+    Ok(path)
 }
 
 fn write_token_share_file(
@@ -495,39 +564,31 @@ fn write_token_share_file(
     record_id: &str,
     token: &TokenShare,
 ) -> Result<(), String> {
-    let path = token_share_path(token_dir, record_id);
-    let mut raw = Vec::with_capacity(8 + 32 + token.pad_share.len());
+    let path = token_share_path(token_dir, record_id)?;
+    let mut raw = Zeroizing::new(Vec::with_capacity(8 + 32 + token.pad_share.len()));
     raw.extend_from_slice(b"VHRNTK01");
     raw.extend_from_slice(&token.mac_key);
     raw.extend_from_slice(&token.pad_share);
-
-    let mut file =
-        fs::File::create(&path).map_err(|e| format!("Failed creating PBEE token file: {e}"))?;
-    file.write_all(&raw)
-        .map_err(|e| format!("Failed writing PBEE token file: {e}"))?;
-    file.sync_all()
-        .map_err(|e| format!("Failed syncing PBEE token file: {e}"))?;
-    raw.zeroize();
-    Ok(())
+    write_private_file(&path, &raw)
 }
 
 fn read_token_share_file(token_dir: &Path, record_id: &str) -> Result<TokenShare, String> {
-    let path = token_share_path(token_dir, record_id);
+    let path = token_share_path(token_dir, record_id)?;
     if !path.exists() {
         return Err(format!(
             "PresenceAbsent: PBEE token share not found at {}",
             path.display()
         ));
     }
-    let mut raw = fs::read(&path).map_err(|e| format!("Failed reading PBEE token file: {e}"))?;
+    let raw = Zeroizing::new(
+        fs::read(&path).map_err(|e| format!("Failed reading PBEE token file: {e}"))?,
+    );
     if raw.len() < 40 || &raw[..8] != b"VHRNTK01" {
-        raw.zeroize();
         return Err("Invalid or corrupt PBEE token share header".into());
     }
     let mut mac_key = [0u8; 32];
     mac_key.copy_from_slice(&raw[8..40]);
     let pad_share = raw[40..].to_vec();
-    raw.zeroize();
     Ok(TokenShare { pad_share, mac_key })
 }
 
@@ -545,31 +606,30 @@ pub const TOUCHID_WRAP_LEN: usize = 8 + 24 + SEALED_HEADER_LEN;
 pub fn seal_touchid_root_wrap(
     keys: &UnlockedKeys,
     vault_id: &str,
-) -> Result<([u8; 32], Vec<u8>), String> {
+) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), String> {
     if keys.mode != VaultMode::Real {
         return Err("Touch ID quick-unlock can only wrap Real sanctuary roots".into());
     }
-    let mut kek = [0u8; 32];
-    OsRng.fill_bytes(&mut kek);
+    let mut kek = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(&mut *kek);
     let mut nonce_bytes = [0u8; 24];
     OsRng.fill_bytes(&mut nonce_bytes);
 
-    let mut plaintext = [0u8; HEADER_BUNDLE_LEN];
+    let mut plaintext = Zeroizing::new([0u8; HEADER_BUNDLE_LEN]);
     plaintext[..32].copy_from_slice(&keys.primary_root);
     plaintext[32..].copy_from_slice(&keys.secondary_root);
 
     let aad = format!("vahren-touchid-wrap-v1|{vault_id}");
-    let cipher = XChaCha20Poly1305::new((&kek).into());
+    let cipher = XChaCha20Poly1305::new((&*kek).into());
     let ciphertext = cipher
         .encrypt(
             XNonce::from_slice(&nonce_bytes),
             Payload {
-                msg: &plaintext,
+                msg: plaintext.as_slice(),
                 aad: aad.as_bytes(),
             },
         )
         .map_err(|_| "Touch ID root wrap encryption failed".to_string())?;
-    plaintext.zeroize();
 
     let mut out = Vec::with_capacity(TOUCHID_WRAP_LEN);
     out.extend_from_slice(TOUCHID_WRAP_MAGIC);
@@ -625,7 +685,9 @@ pub fn open_touchid_root_wrap(
 /// Note: on copy-on-write filesystems (APFS) and wear-leveled SSDs, overwriting a file in-place
 /// does NOT guarantee physical media erasure; use Re-Key & Compact for crypto-shredding.
 pub fn shred_token_share_file(token_dir: &Path, record_id: &str) {
-    let path = token_share_path(token_dir, record_id);
+    let Ok(path) = token_share_path(token_dir, record_id) else {
+        return;
+    };
     if let Ok(meta) = fs::metadata(&path) {
         let len = meta.len() as usize;
         if let Ok(mut f) = fs::OpenOptions::new().write(true).open(&path) {

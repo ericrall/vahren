@@ -141,7 +141,8 @@ fn live_tcp_relay_multi_device_sync_zero_plaintext_backup_recovery_and_hsm_gate(
     assert!(report.recovered_bequeath_records[0].body.contains("Policy #88421"));
     assert!(report.unreadable_private_records_count >= 1);
 
-    // 5. Live HTTP SLH-DSA 30-day Family Check-In Gate
+    // 5. Live HTTP SLH-DSA 30-day Check-In Gate (authoritative server clock; client clock ignored!)
+    server.set_test_clock_day(Some(20_000));
     let signer = OwnerLivenessSigner::generate("vault-family-test").unwrap();
     let shard5 = decode_shard_paper_code(&envelopes[4].paper_code).unwrap();
     let reg = hsm_register(
@@ -158,22 +159,43 @@ fn live_tcp_relay_multi_device_sync_zero_plaintext_backup_recovery_and_hsm_gate(
     .unwrap();
     assert_eq!(reg.state, "idle");
 
-    let alert = hsm_initiate(&url, "vault-family-test", 20_010, "family check-in").unwrap();
+    // Duplicate registration MUST fail (409 Conflict)
+    assert!(
+        hsm_register(
+            &url,
+            &HsmRegisterRequest {
+                vault_id: "vault-family-test".into(),
+                owner_slh_dsa_pk_hex: hex::encode(signer.public_key_bytes()),
+                shard_5_index: shard5.index,
+                shard_5_bytes_hex: hex::encode(&shard5.bytes),
+                required_delay_days: 0,
+                initial_day: 20_000,
+            },
+        )
+        .is_err()
+    );
+
+    server.set_test_clock_day(Some(20_010));
+    let alert = hsm_initiate(&url, "vault-family-test", 0, "family check-in").unwrap();
     assert_eq!(alert.earliest_release_day, 20_040);
-    assert!(hsm_try_release(&url, "vault-family-test", 20_020).is_err());
+    // Client trying to lie about current_day = 99_999 MUST STILL BE BLOCKED by server clock!
+    assert!(hsm_try_release(&url, "vault-family-test", 99_999).is_err());
 
     // Forged abort rejected (403)
     let mut forged = signer.sign_abort(20_015, 1, "forged").unwrap();
     forged.slh_dsa_signature[0] ^= 0xFF;
     assert!(hsm_submit_owner_action(&url, &forged).is_err());
 
-    // Valid SLH-DSA owner abort permanently blocks Shard 5 release
+    // Valid SLH-DSA owner abort permanently blocks Shard 5 release & rejects re-initiation
     let abort = signer.sign_abort(20_016, 1, "I am alive").unwrap();
     let st = hsm_submit_owner_action(&url, &abort).unwrap();
     assert_eq!(st.state, "aborted_by_living_owner");
+    assert!(hsm_initiate(&url, "vault-family-test", 20_020, "re-trigger").is_err());
+    server.set_test_clock_day(Some(20_500));
     assert!(hsm_try_release(&url, "vault-family-test", 20_500).is_err());
 
-    // Separate uncontested vault expires after 30 days and releases Shard 5
+    // Separate uncontested vault expires after 30 authoritative server days and releases Shard 5
+    server.set_test_clock_day(Some(20_000));
     hsm_register(
         &url,
         &HsmRegisterRequest {
@@ -186,7 +208,9 @@ fn live_tcp_relay_multi_device_sync_zero_plaintext_backup_recovery_and_hsm_gate(
         },
     )
     .unwrap();
+    server.set_test_clock_day(Some(20_100));
     hsm_initiate(&url, "vault-expiry-test", 20_100, "uncontested claim").unwrap();
+    server.set_test_clock_day(Some(20_130));
     let released = hsm_try_release(&url, "vault-expiry-test", 20_130).unwrap();
     assert_eq!(released.index, shard5.index);
     assert_eq!(released.bytes, shard5.bytes);

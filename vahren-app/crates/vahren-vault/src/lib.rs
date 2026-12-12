@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::counsel::{
     CounselExportSummary, CounselRecipientRole, seal_counsel_handoff,
@@ -221,7 +221,7 @@ impl SanctuaryVault {
         self.require_real_keys()?;
         self.store
             .change_real_passphrase(current_passphrase, new_passphrase, self.kdf)?;
-        self.delete_touchid_wrap();
+        self.delete_touchid_wrap()?;
         Ok(())
     }
 
@@ -234,7 +234,7 @@ impl SanctuaryVault {
             .store
             .rotate_real_vault_roots(current_passphrase, self.kdf)?;
         self.keys = Some(new_keys);
-        self.delete_touchid_wrap();
+        self.delete_touchid_wrap()?;
         self.sync_ai_model_from_config();
         Ok(summary)
     }
@@ -251,18 +251,22 @@ impl SanctuaryVault {
         self.touchid_wrap_path().exists()
     }
 
-    pub fn delete_touchid_wrap(&self) {
+    pub fn delete_touchid_wrap(&self) -> Result<(), String> {
         let path = self.touchid_wrap_path();
-        if path.exists() {
-            let _ = std::fs::remove_file(path);
+        match std::fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!(
+                "Failed deleting Touch ID wrap {}: {e}",
+                path.display()
+            )),
         }
     }
 
     /// Verifies `passphrase` unlocks Slot 0 (`VaultMode::Real`), wraps the 64-byte root key bundle
-    /// under a freshly generated 32-byte random KEK, persists `<vault>.touchid-wrap`, and returns
-    /// ONLY the random KEK for storage in macOS Data Protection Keychain (`.biometryCurrentSet`).
-    /// The user's raw memorized passphrase is NEVER written to Keychain or disk.
-    pub fn prepare_touchid_kek_wrap(&self, passphrase: &str) -> Result<[u8; 32], String> {
+    /// under a freshly generated 32-byte random KEK, persists `<vault>.touchid-wrap` with `0o600`
+    /// permissions, and returns ONLY the random KEK for storage in macOS Data Protection Keychain.
+    pub fn prepare_touchid_kek_wrap(&self, passphrase: &str) -> Result<Zeroizing<[u8; 32]>, String> {
         let verified_keys = self.store.unlock(passphrase)?;
         if verified_keys.mode != VaultMode::Real {
             return Err("Touch ID can only be enabled for your Sanctuary passphrase.".into());
@@ -270,13 +274,7 @@ impl SanctuaryVault {
         let vault_id = self.db_path_hash();
         let (kek, blob) = seal_touchid_root_wrap(&verified_keys, &vault_id)?;
         let wrap_path = self.touchid_wrap_path();
-        std::fs::write(&wrap_path, &blob)
-            .map_err(|e| format!("Failed writing Touch ID root wrap: {e}"))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&wrap_path, std::fs::Permissions::from_mode(0o600));
-        }
+        crate::crypto::write_private_file(&wrap_path, &blob)?;
         Ok(kek)
     }
 
@@ -290,8 +288,8 @@ impl SanctuaryVault {
         })?;
         let vault_id = self.db_path_hash();
         let keys = open_touchid_root_wrap(kek, &vault_id, &blob)?;
-        // Verify unwrapped roots decrypt this vault's RealVaultConfig (rejects stale wraps after Re-Key)
-        self.store.load_real_config(&keys).map_err(|_| {
+        // Strictly verify unwrapped roots decrypt an existing RealVaultConfig row (rejects stale wraps after Re-Key)
+        self.store.load_real_config_strict(&keys).map_err(|_| {
             "Touch ID key wrap does not match this vault (it may have been re-keyed). Unlock with passphrase."
                 .to_string()
         })?;
@@ -349,6 +347,7 @@ impl SanctuaryVault {
     }
 
     pub fn backup_encrypted_vault(&self, dest: impl AsRef<Path>) -> Result<u64, String> {
+        self.require_real_keys()?;
         self.store.backup_encrypted_vault(dest.as_ref())
     }
 
@@ -718,6 +717,7 @@ impl SanctuaryVault {
         dest_path: &Path,
     ) -> Result<CounselExportSummary, String> {
         let keys = self.require_real_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
         let mut entries = Vec::new();
         let mut attachments = Vec::new();
         for rid in record_ids {
@@ -1071,7 +1071,7 @@ mod tests {
         fs::rename(&usb_moved, &usb_dir).unwrap();
         vault.detach_token_dir(true).unwrap();
         assert_eq!(vault.status().unwrap().pbee_record_count, 0);
-        assert!(!crypto::token_share_path(&usb_dir, &rec.id).exists());
+        assert!(!crypto::token_share_path(&usb_dir, &rec.id).unwrap().exists());
         let after = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
         assert_eq!(after.records.len(), 1);
         assert!(!after.records[0].pbee_sealed);
@@ -1611,11 +1611,14 @@ mod tests {
         assert_eq!(unlocked_status.mode, Some(VaultMode::Real));
 
         // Wrong KEK MUST fail
-        let mut wrong_kek = kek;
+        let mut wrong_kek = *kek;
         wrong_kek[0] ^= 0xFF;
         vault.lock().unwrap();
         assert!(vault.unlock_with_touchid_kek(&wrong_kek).is_err());
         vault.unlock_with_touchid_kek(&kek).unwrap();
+
+        // Save pre-rekey wrap bytes to prove even restoring a stale .touchid-wrap after Re-Key fails!
+        let stale_wrap_bytes = std::fs::read(vault.touchid_wrap_path()).unwrap();
 
         // Delete the doomed note, then run Re-Key & Compact (crypto-shredding via root rotation)
         vault
@@ -1638,10 +1641,13 @@ mod tests {
             .unwrap();
         assert_eq!(att_bytes.1, b"%PDF-1.4\nHOUSE_DEED_BYTES\n%%EOF");
 
-        // Re-unlock with passphrase works, old Touch ID wrap fails, old Recovery Sheet fails,
-        // old Family Shards recover 0 records under the rotated vault, and Travel Decoy survives!
+        // Re-unlock with passphrase works, old Touch ID wrap fails (even if restored from backup!),
+        // old Recovery Sheet fails, old Family Shards recover 0 records, and Travel Decoy survives!
         vault.lock().unwrap();
         assert!(vault.unlock_with_touchid_kek(&kek).is_err());
+        std::fs::write(vault.touchid_wrap_path(), &stale_wrap_bytes).unwrap();
+        assert!(vault.unlock_with_touchid_kek(&kek).is_err());
+        let _ = vault.delete_touchid_wrap();
         assert!(
             vault
                 .recover_with_mnemonic(&old_kit.words.join(" "), "should-not-work-2026")

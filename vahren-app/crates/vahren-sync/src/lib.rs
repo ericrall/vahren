@@ -209,7 +209,9 @@ mod tests {
         );
 
         // Unauthorized premature trigger on day 20_010
-        let alert = hsm.initiate_heir_recovery(20_010, b"premature-request");
+        let alert = hsm
+            .initiate_heir_recovery(20_010, b"premature-request")
+            .unwrap();
         assert_eq!(alert.earliest_release_day, 20_040);
         assert_eq!(
             hsm.try_release_shard_5(20_025).err(),
@@ -240,7 +242,7 @@ mod tests {
         );
 
         // Owner abort permanently locks HSM even past day 30
-        hsm.initiate_heir_recovery(20_020, b"coerced-request");
+        hsm.initiate_heir_recovery(20_020, b"coerced-request").unwrap();
         let abort = signer.sign_abort(20_022, 2, "I am alive").unwrap();
         assert_eq!(
             hsm.submit_owner_action(&abort).unwrap(),
@@ -259,7 +261,9 @@ mod tests {
             30,
             20_000,
         );
-        estate_hsm.initiate_heir_recovery(21_000, b"verified-family-claim");
+        estate_hsm
+            .initiate_heir_recovery(21_000, b"verified-family-claim")
+            .unwrap();
         let released_s5 = estate_hsm.try_release_shard_5(21_030).unwrap();
 
         // Combine Guardian A + Guardian B + Released Swiss HSM Shard 5 -> reconstruct EstateRoot

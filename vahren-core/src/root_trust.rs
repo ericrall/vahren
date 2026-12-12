@@ -185,15 +185,20 @@ pub fn verify_merkle_inclusion(proof: &MerkleInclusionProof, root_pk_bytes: &[u8
     }
 
     let mut current = hash_leaf(&proof.leaf_data);
-    for step in &proof.proof_steps {
-        current = if step.sibling_is_left {
-            hash_node(&step.sibling_hash, &current)
+    let mut derived_index: usize = 0;
+    for (level, step) in proof.proof_steps.iter().enumerate() {
+        if level >= usize::BITS as usize {
+            return false;
+        }
+        if step.sibling_is_left {
+            derived_index |= 1usize << level;
+            current = hash_node(&step.sibling_hash, &current);
         } else {
-            hash_node(&current, &step.sibling_hash)
-        };
+            current = hash_node(&current, &step.sibling_hash);
+        }
     }
 
-    current == proof.signed_root
+    derived_index == proof.leaf_index && current == proof.signed_root
 }
 
 fn hash_leaf(data: &[u8]) -> [u8; 32] {
@@ -221,14 +226,25 @@ pub struct WarrantCanary {
 }
 
 impl WarrantCanary {
+    fn canonical_payload(epoch_day: u64, public_beacon_hex: &str, statement: &str) -> Vec<u8> {
+        let mut out = Vec::with_capacity(24 + public_beacon_hex.len() + statement.len());
+        out.extend_from_slice(b"VAHREN-CANARY-v2");
+        out.extend_from_slice(&epoch_day.to_be_bytes());
+        out.extend_from_slice(&(public_beacon_hex.len() as u32).to_be_bytes());
+        out.extend_from_slice(public_beacon_hex.as_bytes());
+        out.extend_from_slice(&(statement.len() as u32).to_be_bytes());
+        out.extend_from_slice(statement.as_bytes());
+        out
+    }
+
     pub fn issue(
         epoch_day: u64,
         public_beacon_hex: &str,
         statement: &str,
         authority: &RootAuthority,
     ) -> Result<Self, String> {
-        let payload = format!("{epoch_day}|{public_beacon_hex}|{statement}");
-        let signature = authority.sign(payload.as_bytes(), b"vahren-warrant-canary")?;
+        let payload = Self::canonical_payload(epoch_day, public_beacon_hex, statement);
+        let signature = authority.sign(&payload, b"vahren-warrant-canary")?;
         Ok(Self {
             epoch_day,
             public_beacon_hex: public_beacon_hex.to_string(),
@@ -241,13 +257,11 @@ impl WarrantCanary {
         if self.epoch_day < expected_min_day {
             return false;
         }
-        let payload = format!(
-            "{}|{}|{}",
-            self.epoch_day, self.public_beacon_hex, self.statement
-        );
+        let payload =
+            Self::canonical_payload(self.epoch_day, &self.public_beacon_hex, &self.statement);
         RootAuthority::verify_with_pk_bytes(
             root_pk_bytes,
-            payload.as_bytes(),
+            &payload,
             &self.signature,
             b"vahren-warrant-canary",
         )

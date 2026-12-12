@@ -30,8 +30,8 @@ impl Default for LocalAiConfig {
     fn default() -> Self {
         Self {
             ollama_port: 11434,
-            // 18434 = Vahren's managed bundled llama-server loopback port; 8080/1234 = llama.cpp / LM Studio
-            openai_compat_ports: vec![18434, 8080, 1234],
+            // 18434 = Vahren's managed llama-server loopback port; avoid generic 8080 dev proxies
+            openai_compat_ports: vec![18434, 1234],
             preferred_model: None,
         }
     }
@@ -179,8 +179,10 @@ pub fn probe_local_ai(config: &LocalAiConfig) -> LocalAiStatus {
                 })
                 .unwrap_or_default();
 
-            let active_model = choose_model(&models, config.preferred_model.as_deref())
-                .or_else(|| Some("local-model".to_string()));
+            if models.is_empty() {
+                continue;
+            }
+            let active_model = choose_model(&models, config.preferred_model.as_deref());
             return LocalAiStatus {
                 available: true,
                 kind: LocalAiKind::OpenAiCompat,
@@ -576,13 +578,21 @@ fn loopback_stream_lines(
         }
     }
 
+    const MAX_CHUNK_BYTES: usize = 256 * 1024;
+    const MAX_STREAM_BYTES: usize = 2 * 1024 * 1024;
+
     if !is_chunked {
         let mut line = String::new();
+        let mut total = 0usize;
         while !cancel.load(Ordering::Relaxed) {
             line.clear();
             let n = reader.read_line(&mut line).unwrap_or(0);
             if n == 0 {
                 break;
+            }
+            total = total.saturating_add(n);
+            if total > MAX_STREAM_BYTES {
+                return Err("Loopback AI stream exceeded maximum response size".into());
             }
             if !on_line(&line) {
                 break;
@@ -593,6 +603,7 @@ fn loopback_stream_lines(
 
     // Chunked transfer streaming decoder emitting complete lines as chunks arrive
     let mut line_buf = String::new();
+    let mut total = 0usize;
     while !cancel.load(Ordering::Relaxed) {
         let mut size_line = String::new();
         let n = reader.read_line(&mut size_line).unwrap_or(0);
@@ -605,6 +616,13 @@ fn loopback_stream_lines(
         };
         if chunk_size == 0 {
             break;
+        }
+        if chunk_size > MAX_CHUNK_BYTES {
+            return Err("Loopback AI chunk exceeded safe size cap".into());
+        }
+        total = total.saturating_add(chunk_size);
+        if total > MAX_STREAM_BYTES {
+            return Err("Loopback AI stream exceeded maximum response size".into());
         }
         let mut chunk = vec![0u8; chunk_size];
         if reader.read_exact(&mut chunk).is_err() {

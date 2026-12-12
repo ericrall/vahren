@@ -19,6 +19,7 @@ pub struct KeychainTouchIdStatus {
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::{CStr, CString};
+    use zeroize::Zeroizing;
 
     use super::KeychainTouchIdStatus;
 
@@ -50,7 +51,7 @@ mod imp {
             err_cap: usize,
         ) -> i32;
 
-        fn vahren_dpkc_purge(account: *const std::ffi::c_char);
+        fn vahren_dpkc_purge(account: *const std::ffi::c_char) -> i32;
     }
 
     fn read_cstr(buf: &[std::ffi::c_char]) -> String {
@@ -121,10 +122,10 @@ mod imp {
         }
     }
 
-    pub fn read_kek(account: &str, reason: &str) -> Result<[u8; 32], String> {
+    pub fn read_kek(account: &str, reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
         let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
         let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
-        let mut out_kek = [0u8; 32];
+        let mut out_kek = Zeroizing::new([0u8; 32]);
         let mut err_buf = [0 as std::ffi::c_char; 512];
         #[allow(unsafe_code)]
         let rc = unsafe {
@@ -148,18 +149,22 @@ mod imp {
         }
     }
 
-    pub fn purge(account: &str) {
-        if let Ok(c_acct) = CString::new(account) {
-            #[allow(unsafe_code)]
-            unsafe {
-                vahren_dpkc_purge(c_acct.as_ptr());
-            }
+    pub fn purge(account: &str) -> Result<(), String> {
+        let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
+        #[allow(unsafe_code)]
+        let rc = unsafe { vahren_dpkc_purge(c_acct.as_ptr()) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(format!("macOS Data Protection Keychain delete failed (OSStatus {rc})"))
         }
     }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
+    use zeroize::Zeroizing;
+
     use super::KeychainTouchIdStatus;
 
     pub fn status(_account: &str) -> KeychainTouchIdStatus {
@@ -176,11 +181,13 @@ mod imp {
         Err("Touch ID is available on macOS only.".into())
     }
 
-    pub fn read_kek(_account: &str, _reason: &str) -> Result<[u8; 32], String> {
+    pub fn read_kek(_account: &str, _reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
         Err("Touch ID is available on macOS only.".into())
     }
 
-    pub fn purge(_account: &str) {}
+    pub fn purge(_account: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 pub use imp::{purge, read_kek, status, store_kek};

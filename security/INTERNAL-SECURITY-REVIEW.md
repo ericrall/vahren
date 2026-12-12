@@ -1,0 +1,41 @@
+# Vahren — Internal Security & Cryptography Code Review
+
+**Date:** December 2026  
+**Scope:** Full line-by-line internal engineering review of `vahren-core`, `vahren-vault`, `vahren-sync`, `vahren-relay`, `vahren-node`, `vahren-macos-keychain` (Rust + Objective-C), `vahren-ffi` (C-ABI), `src-tauri` (IPC, CSP, Entitlements), and `vahren-app/ui/app.js`.  
+**Transparency Note:** This is an **internal engineering audit** conducted on our own source tree. Because Vahren is 100% open-source (`Apache-2.0`), every primitive, test, and fix below can be independently verified directly in the repository.
+
+---
+
+## Remediated Findings
+
+### Cryptography & Vault Storage (`vahren-core`, `vahren-vault`)
+1. **Path Traversal Guard on PBEE Token Files (`crypto.rs`, `store.rs`):** Added strict `validate_object_id` (ASCII `[A-Za-z0-9_-]`, `<= 80` chars) enforced in `token_share_path` (verifying `parent == Some(token_dir)`) and `upsert_record`, eliminating `../` or absolute-path `.vtoken` write/shred traversal.
+2. **Cross-Mode / Cross-Chamber Overwrite Prevention & Attachment Binding (`store.rs`):** `upsert_record` now rejects overwriting an existing `record_id` owned by a different `bucket_tag` (blocking Travel Decoy or import overwrites of Real rows), and `list_attachments` enforces `payload.meta.record_id == record_id`.
+3. **Atomic Root Key Rotation (`store.rs`):** Wrapped `rotate_real_vault_roots` deletes, re-encrypted inserts, and Slot 0 / Slot 2 header re-sealing inside a single `BEGIN IMMEDIATE ... COMMIT` transaction (rolling back cleanly on any failure before `VACUUM`).
+4. **Strict Touch ID Stale-Wrap Rejection (`store.rs`, `lib.rs`):** Added `load_real_config_strict` so restoring a pre-rekey `.touchid-wrap` file from backup can no longer unlock a phantom empty vault under orphaned keys (verified by new regression test).
+5. **Bounded Argon2id Parameters & Authenticated Counsel Legal Notice (`crypto.rs`, `counsel.rs`):** Added `validate_kdf_params` (`4 MiB..256 MiB`, `t=1..10`, `p=1..4`) to block OOM/CPU DoS from crafted vault headers or `.vahren-counsel` packets. Bound `version`, `kdf`, and `legal_reality_notice` into `compute_packet_digest` and `build_counsel_aad`.
+6. **`vahren-core` Primitive Hardening (`pbee.rs`, `hybrid_kem.rs`, `heirloom.rs`, `root_trust.rs`, `privacy_pass.rs`):**
+   - Blocked `f32::NAN` bypass in `PresenceProof::verify` (`is_finite()`).
+   - Enforced `was_contributory()` on X25519 DH in both `triple_hybrid_encaps` and `triple_hybrid_decaps`, using `Zeroizing` buffers across `?` early returns.
+   - Rejected `threshold < 2` in `shamir_reconstruct` (eliminating `threshold == 0` panic), made `gf256_mul` constant-time via bitmasking, blocked `SwissTimeLockedHsm::initiate_recovery` from resetting `AbortedByLivingOwner`, and domain-separated `TimeCapsule` keys.
+   - Bound `leaf_index` in `verify_merkle_inclusion`, length-prefixed `WarrantCanary` signatures, checked `batch.epoch_id == self.epoch_id` in `issue_blind_proof`, and zeroized `PqAnonymousCredential` on drop.
+7. **Attachment Extraction Path Safety & Private File Permissions (`heirloom.rs`, `recovery_kit.rs`, `crypto.rs`):** Replaced raw byte slicing `&meta.id[..8]` with filtered ASCII prefixes + parent directory verification, capped shard reads to regular files `<= 64 KiB`, added `download` on attachment links, and introduced `write_private_file` (`0o600` on Unix) for `.touchid-wrap`, `.vtoken`, and extracted files.
+8. **Fail-Closed Model Integrity & Loopback AI Guards (`local_models.rs`, `local_ai.rs`):** `verify_installed_model_integrity` now fails closed when `.sha256` sidecars are missing/empty; capped HTTP chunk size (`256 KiB`) and total stream size (`2 MiB`) in `local_ai.rs`; removed silent auto-probing of generic port `8080` dev proxies and required non-empty `/v1/models`.
+
+### Sync, Relay & Desktop Boundary (`vahren-sync`, `vahren-relay`, `vahren-macos-keychain`, `vahren-ffi`, `src-tauri`, `ui/app.js`)
+9. **Authoritative Server Clock & Replay/Overwrite Protection on Relay HSM Gate (`vahren-relay`, `vahren-sync`):** Removed client-clock bypass on `/v1/hsm/{id}/initiate` and `/release` (relay enforces server UTC epoch day), rejected duplicate `/v1/hsm/register` (`409 Conflict`), validated `SLH-DSA` public key length (`64` bytes) and `shard_5_index != 0`, used `saturating_add(1)` on nonces, and length-prefixed `canonical_action_payload`.
+10. **Relay HTTP DoS & Truncated-Body Protection (`vahren-relay`):** Capped concurrent TCP connections (`64`), enforced a 15-second total request deadline, rejected truncated bodies (`body.len() < content_len`) and `Transfer-Encoding: chunked`, probed loopback AI outside the `RelayState` mutex, handled mutex poisoning safely, and validated `after_seq <= i64::MAX`.
+11. **SSRF, HTTP CRLF Smuggling & Locked-State IPC Gating (`vahren-sync`, `src-tauri`):** Rejected control chars/whitespace/`?`/`#`/`@` in `parse_http_base` & request paths, stopped returning raw remote error bodies from `check_relay_health`, preserved `pbee_sealed` status during sync, and required unlocked `Real` mode on `probe_sync_relay`, local model/AI commands, backups, and pre-dialog actions.
+12. **Opaque Server-Side Shard Picker & Dead Legacy IPC Removal (`src-tauri`):** `pick_single_shard_file` stores chosen paths server-side behind opaque CSPRNG tokens (JS can no longer supply arbitrary filesystem paths); removed unused legacy `verify_heir_recovery_dialog` / `export_heir_recovery_pack_dialog`.
+13. **Safe `curl` Invocation & Process Readiness Checks (`src-tauri`):** Invoked `/usr/bin/curl` with `-fsSL --proto =https --proto-redir =https` and `stderr(Stdio::null())` (eliminating 64 KiB pipe deadlocks); checked `child.try_wait()` inside `start_managed_local_ai` readiness checks; moved voice transcription after vault unlock + `25 MiB` check inside CSPRNG `0o700` temp dirs.
+14. **macOS Keychain Bridge & Lockdown Race Elimination (`vahren-macos-keychain`, `src-tauri`):** Propagated `SecItemDelete` `OSStatus` on Emergency Lockdown (`⌘⇧L`), added `touchid_epoch` race guard around `touchid_enable`, validated Obj-C UTF-8 `nil` & `[NSData class]`, narrowed `entitled` check, created `SecAccessControlRef` before deleting prior items, returned `Zeroizing<[u8; 32]>` from `read_kek`, removed unused `com.apple.security.cs.allow-jit` entitlement, and tightened CSP (`base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'`).
+15. **C-FFI Concurrency & Panic Safety (`vahren-ffi`):** Replaced raw `Box::into_raw` handle pointers with an `Arc<Mutex<SanctuaryVault>>` registry (eliminating concurrent `vahren_close` UAF and double-free), wrapped every `extern "C"` entrypoint in `catch_unwind`, zeroized returned JSON strings in `vahren_free_string`, and capped sync delta batch sizes.
+16. **Frontend State & Memory Hygiene (`vahren-app/ui/app.js`):** Fixed broken `rekeyVaultForm` (`state.vaultStatus` typo & `loadActiveChamber()` on Settings), fixed Related Memory `ReferenceError: selectRecord is not defined`, added full `scrubAllSensitiveUiState()` (stopping active microphones and clearing all cached secrets on Lock / Switch Vault), snapshotted voice recording target chamber at start, and guarded async idle-lock reentrancy.
+
+---
+
+## Known Architectural Trade-Offs (Open for Community Review)
+- **Local Blind Relay Transport:** `vahren-relay` / `vahren-node` speaks zero-RSA HTTP for loopback/LAN/Tailscale deployments; internet-exposed deployments must run behind TLS/WireGuard/Caddy (and authenticated write capabilities are planned before hosted multi-tenant cloud sync).
+- **Model Downloads:** Curated on-device GGUF/GGML models currently verify format magic + fail-closed local `.sha256` sidecars (TOFU on initial download); pinning immutable upstream commit SHAs & compiled-in digests is tracked for the next release.
+- **SQLite Plausible Deniability:** Single-file SQLite headers and record blobs use uniform padding and chaff rows, though long-term multi-chamber clustering and attachment chaff remain active hardening areas.
+- **Software Mounted-Path PBEE:** On macOS laptops, 2-of-2 USB splitting protects against stolen-laptop / disconnected-drive forensics (`I = 0` for an isolated share), not against live OS malware running while both laptop and USB drive are unlocked simultaneously.

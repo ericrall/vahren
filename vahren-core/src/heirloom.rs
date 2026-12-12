@@ -24,6 +24,7 @@ pub enum HeirloomError {
     MismatchedShardLengths,
     HsmLivenessPending { days_remaining: u64 },
     HsmAbortedByOwner,
+    HsmInvalidTransition,
     ChamberIncinerated,
     TimeCapsuleLocked { current_day: u64, unlock_day: u64 },
 }
@@ -75,6 +76,9 @@ pub fn shamir_reconstruct(
     shards: &[RecoveryShard],
     threshold: usize,
 ) -> Result<Vec<u8>, HeirloomError> {
+    if threshold < 2 {
+        return Err(HeirloomError::InvalidThreshold);
+    }
     if shards.len() < threshold {
         return Err(HeirloomError::InsufficientShards {
             needed: threshold,
@@ -144,10 +148,23 @@ impl SwissTimeLockedHsm {
         }
     }
 
-    pub fn initiate_recovery(&mut self, current_day: u64) {
-        self.state = LivenessState::CountdownStarted {
-            trigger_day: current_day,
-        };
+    pub fn required_delay_days(&self) -> u64 {
+        self.required_delay_days
+    }
+
+    pub fn initiate_recovery(&mut self, current_day: u64) -> Result<(), HeirloomError> {
+        match self.state {
+            LivenessState::Idle => {
+                self.state = LivenessState::CountdownStarted {
+                    trigger_day: current_day,
+                };
+                Ok(())
+            }
+            LivenessState::AbortedByLivingOwner => Err(HeirloomError::HsmAbortedByOwner),
+            LivenessState::CountdownStarted { .. } | LivenessState::Released => {
+                Err(HeirloomError::HsmInvalidTransition)
+            }
+        }
     }
 
     /// Living owner aborts an unauthorized or premature recovery immediately.
@@ -217,14 +234,17 @@ impl HeirloomKeyHierarchy {
     pub fn derive_live_chamber_key(&self, chamber: &str, fate: PosthumousFate) -> [u8; 32] {
         match fate {
             PosthumousFate::Incinerate => derive_subkey(&self.inner_hearth_root, chamber),
-            PosthumousFate::Bequeath | PosthumousFate::TimeCapsule { .. } => {
-                derive_subkey(&self.estate_root, chamber)
+            PosthumousFate::Bequeath => derive_subkey(&self.estate_root, chamber),
+            PosthumousFate::TimeCapsule { unlock_epoch_day } => {
+                derive_timecapsule_subkey(&self.estate_root, unlock_epoch_day, chamber)
             }
         }
     }
 
-    /// Derive a chamber key strictly from the reconstructed Estate Root (posthumous heir path).
-    /// Structurally rejects `INCINERATE` chambers and enforces `TIME-CAPSULE` unlock dates.
+    /// Derive a chamber key strictly from the reconstructed Estate Root.
+    /// Structurally rejects `INCINERATE` chambers and domain-separates `TIME-CAPSULE` unlock dates.
+    /// NOTE: Cryptographic enforcement of `TIME-CAPSULE` against an heir holding `estate_root`
+    /// requires wrapping the milestone key under an external timelock/HSM key held until `unlock_epoch_day`.
     pub fn derive_heir_chamber_key(
         reconstructed_estate_root: &[u8; 32],
         chamber: &str,
@@ -241,7 +261,11 @@ impl HeirloomKeyHierarchy {
                         unlock_day: unlock_epoch_day,
                     })
                 } else {
-                    Ok(derive_subkey(reconstructed_estate_root, chamber))
+                    Ok(derive_timecapsule_subkey(
+                        reconstructed_estate_root,
+                        unlock_epoch_day,
+                        chamber,
+                    ))
                 }
             }
         }
@@ -251,6 +275,15 @@ impl HeirloomKeyHierarchy {
 fn derive_subkey(root: &[u8; 32], chamber: &str) -> [u8; 32] {
     let mut h = blake3::Hasher::new_keyed(root);
     h.update(b"VAHREN-CHAMBER-KEY-v1|");
+    h.update(chamber.as_bytes());
+    *h.finalize().as_bytes()
+}
+
+fn derive_timecapsule_subkey(root: &[u8; 32], unlock_epoch_day: u64, chamber: &str) -> [u8; 32] {
+    let mut h = blake3::Hasher::new_keyed(root);
+    h.update(b"VAHREN-CHAMBER-KEY-TIMECAPSULE-v1|");
+    h.update(&unlock_epoch_day.to_be_bytes());
+    h.update(&(chamber.len() as u32).to_be_bytes());
     h.update(chamber.as_bytes());
     *h.finalize().as_bytes()
 }
@@ -270,11 +303,8 @@ fn gf256_mul(mut a: u8, mut b: u8) -> u8 {
     for _ in 0..8 {
         let mask = (b & 1).wrapping_neg();
         p ^= a & mask;
-        let hi_bit = (a & 0x80) != 0;
-        a <<= 1;
-        if hi_bit {
-            a ^= 0x1b;
-        }
+        let hi_mask = (a >> 7).wrapping_neg();
+        a = (a << 1) ^ (0x1b & hi_mask);
         b >>= 1;
     }
     p

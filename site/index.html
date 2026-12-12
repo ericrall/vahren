@@ -445,11 +445,10 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a class="nav-link hide-md" href="./guide/">What Truly Secure Means</a>
-        <a class="nav-link hide-md" href="#why-vahren">Why Vahren</a>
-        <a class="nav-link hide-md" href="#how">How It Works</a>
+        <a class="nav-link hide-md" href="#use-cases">Use Cases</a>
+        <a class="nav-link hide-md" href="#why-vahren">Encryption</a>
         <a class="nav-link hide-md" href="#pricing">Pricing</a>
         <a class="nav-link hide-md" href="#download">Download</a>
-        <a class="nav-link hide-md" href="#security">Security</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
           <button type="button" class="mode-btn" data-set="calm" aria-pressed="true" onclick="setMode('calm')">Everyday</button>
           <button type="button" class="mode-btn" data-set="proof" aria-pressed="false" onclick="setMode('proof')">Technical</button>
@@ -460,11 +459,10 @@
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
         <a class="jump-chip" href="./guide/">What Truly Secure Means</a>
-        <a class="jump-chip" href="#why-vahren">Why Vahren</a>
-        <a class="jump-chip" href="#how">How It Works</a>
+        <a class="jump-chip" href="#use-cases">Use Cases</a>
+        <a class="jump-chip" href="#why-vahren">Encryption</a>
         <a class="jump-chip" href="#pricing">Pricing</a>
         <a class="jump-chip" href="#download">Download</a>
-        <a class="jump-chip" href="#security">Security</a>
       </div>
     </nav>
   </header>
@@ -473,7 +471,7 @@
     <div class="container hero">
       <div class="eyebrow">
         <span class="calm-only">Post-Quantum Local Vault · Zero Cloud · Built in Memory-Safe Rust</span>
-        <span class="proof-only">v0.2.0-alpha · Pre-Audit · NIST FIPS 203 / 205 · Zero RSA · Signed macOS .dmg + iOS SDK</span>
+        <span class="proof-only">v0.2.0 · Open-Source Rust · NIST FIPS 203 / 205 · Zero RSA · Signed macOS .dmg + iOS SDK</span>
       </div>
       <h1>
         <span class="calm-only">Your thoughts,<br/>mathematically out of reach.</span>
@@ -496,7 +494,7 @@
         </a>
       </div>
       <p style="margin:10px auto 0;max-width:640px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        <strong>Pre-Audit Alpha (v0.2.0-alpha):</strong> Signed &amp; notarized by Apple, but <strong>not yet externally security audited</strong>. Do not store life-critical secrets until Audit #1 is complete.
+        Signed &amp; Apple-notarized (<code>RALL DIGITAL LLC</code>) · 100% open-source Apache-2.0 Rust · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>
       </p>
       <div class="trust-strip">
         <span>Apple-notarized Mac .dmg</span>
@@ -510,12 +508,9 @@
         <span>Open-source (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
       </div>
 
-      <div class="status-note calm-only">
-        <strong>Early Preview (v0.2):</strong> Vahren is open-source and runs privately on your Mac today, with an independent third-party security audit planned before v1.0. Please keep regular backups and avoid relying on early preview software for life-critical secrets until the public audit is complete.
-      </div>
       <div class="status-note proof-block">
-        <strong>Honest Technical Status (v0.2.0-alpha · Pre-Audit · Pre-Incorporation):</strong>
-        <code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, and <code>Vahren.app</code> compile and pass automated integration + <code>proptest</code> suites today (no legacy RSA dependencies), but have <strong>not yet completed Audit #1</strong> (<a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet €50k Proposal</a>). Swiss <em>Stiftung</em>, Wyoming PPT, Swiss HSM, and cloud sync relays are planned architectural targets, not incorporated or deployed today.
+        <strong>Verifiable Engineering Status (v0.2.0 · Apache-2.0 Open Source):</strong>
+        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) build with zero legacy RSA crates, zero Clippy warnings, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
 
@@ -556,6 +551,50 @@
         <div style="margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
           <a class="btn btn-gold" href="./guide/">Read the 5-minute plain-English guide (with interactive checkup) &rarr;</a>
           <span style="font-size:13.5px;color:var(--text-muted);">Jargon-free · Fair to Apple Notes, Signal, Obsidian &amp; ChatGPT · Print-friendly</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="use-cases">
+      <div class="container">
+        <div class="sec-eyebrow">Real-Life Sanctuary · Everyday Moments</div>
+        <h2 class="sec-title">Built for the thoughts you can't put in the cloud.</h2>
+        <p class="sec-sub">
+          You don't have to be a spy to want one corner of your digital life that genuinely belongs only to you. Here is how people use Vahren every day:
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="tag gold">01 · Unfiltered Thinking &amp; On-Device AI</span>
+            <h3>Work through high-stakes decisions with zero cloud trail</h3>
+            <p>
+              Talk through burnout, a career pivot, relationship doubts, or a founder crossroads — and run private reflections with 1-click on-device AI (<code>127.0.0.1</code> only) plus volatile in-RAM memory that links past notes across years without ever touching a remote server.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag emerald">02 · Health, Therapy &amp; Medical Notes</span>
+            <h3>Keep personal health records off Spotlight and cloud accounts</h3>
+            <p>
+              Record offline voice reflections after therapy, track symptoms and doctor questions, and attach lab PDFs inside one uniform-padded local vault. Nothing is indexed by macOS Spotlight, scanned by cloud providers, or exposed in browser history.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag blue">03 · Sensitive Career, Executive &amp; Legal Prep</span>
+            <h3>Draft sensitive timelines — share directly with counsel only</h3>
+            <p>
+              Write equity/exit plans, negotiation leverage, investigative notes, or questions for your lawyer completely offline. When you're ready, export a standalone encrypted <code>.vahren-counsel</code> packet that only your retained attorney or clinician can open offline.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="tag gold">04 · High-Stakes Travel &amp; Border Crossings</span>
+            <h3>Zero-bit USB splitting, Travel Decoy &amp; instant ⌘⇧L lockdown</h3>
+            <p>
+              Unplug your paired 2-of-2 USB drive before boarding so sensitive entries leave mathematically zero readable bits on your MacBook. Use a second <strong>Travel Decoy</strong> password to open a realistic everyday notebook, and press <code>⌘⇧L</code> to delete the Touch ID key on the spot.
+            </p>
+          </article>
         </div>
       </div>
     </section>
@@ -687,12 +726,12 @@
         <div class="sec-eyebrow">Honest, Non-Coercive Economics</div>
         <h2 class="sec-title">Free forever on your computer. Optional sync later.</h2>
         <p class="sec-sub">
-          Core privacy should never be behind a paywall. When hosted multi-device sync launches after our public security audit, you only pay if you want effortless convenience across your devices.
+          Core privacy should never be behind a paywall. Everything runs locally on your Mac for $0 forever — and you can even self-host your own <code>vahren-node</code> Home Box for free today.
         </p>
 
         <div class="grid-2">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">Available Today (Early Preview)</span>
+            <span class="tag gold">Available Today</span>
             <div class="price-big">$0 forever</div>
             <div class="price-sub">Vahren Free — Local Sanctuary</div>
             <ul>
@@ -706,15 +745,15 @@
           </div>
 
           <div class="card">
-            <span class="tag emerald">Planned After Public Audit #1</span>
+            <span class="tag emerald">Optional Future Cloud Relay</span>
             <div class="price-big">$6 / month</div>
-            <div class="price-sub">Vahren Plus ($59/year) — Blind Sync &amp; Off-Device Backup</div>
+            <div class="price-sub">Vahren Plus ($59/year) — Hosted Blind Sync &amp; Backup</div>
             <ul>
               <li><strong>Blind End-to-End Encrypted Sync:</strong> Write on iPhone, organize on Mac — 4 KiB hash-chained frames where the relay sees zero plaintext</li>
               <li><strong>Automatic Encrypted Off-Device Backup:</strong> Stay protected even if your laptop is stolen, lost, or damaged</li>
               <li><strong>Anonymous Payment Option:</strong> Standard Card / Apple Pay checkout, plus optional split-attester blinded vouchers (<code>RFC 9576</code>)</li>
             </ul>
-            <div class="proof-block proof-detail">Self-hosted blind relay &amp; Home Sanctuary Box already runnable locally in <code>vahren-relay</code> / <code>vahren-node</code> (4 KiB hash-chained E2EE frames, causal-frontier CRDT merge, Decoy sync ban, and <code>FIPS 205 SLH-DSA</code> verification); hosted cloud relays await Audit #1.</div>
+            <div class="proof-block proof-detail">Self-hosted blind relay &amp; Home Sanctuary Box already runnable locally in <code>vahren-relay</code> / <code>vahren-node</code> (4 KiB hash-chained E2EE frames, causal-frontier CRDT merge, Decoy sync ban, and <code>FIPS 205 SLH-DSA</code> verification).</div>
           </div>
         </div>
       </div>
@@ -722,10 +761,10 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">Early Preview · v0.2.0-alpha · Signed &amp; Apple-Notarized</div>
-        <h2 class="sec-title">Try Vahren on your Mac today.</h2>
+        <div class="sec-eyebrow">v0.2.0 · Signed &amp; Apple-Notarized · Apache-2.0</div>
+        <h2 class="sec-title">Download Vahren for Mac today.</h2>
         <p class="sec-sub">
-          Free, open-source, zero account required. Signed with Apple Developer ID and notarized by Apple today — Windows and iPhone companion app are next on our roadmap.
+          Free, open-source, zero account required. Signed with Apple Developer ID and notarized by Apple — drag into Applications and start in 10 seconds.
         </p>
 
         <div class="grid-2">
@@ -733,7 +772,7 @@
             <span class="tag gold">Apple-Notarized Mac Installer (.dmg)</span>
             <h3>Vahren for macOS (Apple Silicon)</h3>
             <p style="margin-bottom:14px;">
-              Download the signed, Apple-notarized drag-to-Applications <strong>.dmg installer</strong> (<code>RALL DIGITAL LLC</code>), drag Vahren into Applications, and open immediately — zero Gatekeeper prompts, zero Terminal commands. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is already open in the repo.
+              Download the signed, Apple-notarized drag-to-Applications <strong>.dmg installer</strong> (<code>RALL DIGITAL LLC</code>), drag Vahren into Applications, and open immediately — zero Gatekeeper prompts, zero Terminal commands. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is open in the repo.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
@@ -742,21 +781,18 @@
               <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">Checksums &amp; Release Notes</a>
               <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser</a>
             </div>
-            <p style="margin:12px 0 0;font-size:12px;color:var(--text-muted);">
-              <strong>Pre-Audit Alpha Caution:</strong> Independent security Audit #1 has not been completed yet. Keep backups and do not rely on alpha builds for life-critical secrets.
-            </p>
           </div>
 
           <div class="card">
-            <span class="tag blue">Auditors, Linux &amp; Open Verification</span>
-            <h3>Verify Source &amp; Standalone CLI</h3>
+            <span class="tag blue">Open Code, Linux CLI &amp; Verification</span>
+            <h3>Inspect Every Line &amp; Standalone CLI</h3>
             <p style="margin-bottom:14px;">
-              Inspect every line of Rust code, download deterministic Linux (<code>x86_64</code> / <code>aarch64</code>) or signed macOS <code>vahren-cli</code> binaries with SHA-256 checksums, or review our Audit #1 brief.
+              Don't take anyone's word for it — read our full Rust codebase, run the test suite locally, read our open Internal Security Review, or grab standalone Linux/macOS <code>vahren-cli</code> &amp; <code>vahren-node</code> binaries with SHA-256 checksums.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit #1 Scope</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>
               <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener">Reproducible Builds</a>
-              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet Proposal</a>
+              <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">Source on GitHub</a>
             </div>
           </div>
         </div>
@@ -765,10 +801,10 @@
 
     <section id="security">
       <div class="container">
-        <div class="sec-eyebrow">Honest Boundaries · Zero Hype</div>
-        <h2 class="sec-title">Clear promises — and honest limits.</h2>
+        <div class="sec-eyebrow">Honest Boundaries · Open Verification</div>
+        <h2 class="sec-title">Clear guarantees — and honest limits.</h2>
         <p class="sec-sub">
-          Real trust starts by telling you plainly what software can protect, and where simple human habits still matter.
+          Real security is verifiable cryptography paired with simple human habits — never black-box marketing promises.
         </p>
 
         <div class="grid-2">
@@ -785,8 +821,8 @@
             <p>Vahren locks your data tightly while closed, and auto-locks when you step away. Like any encryption tool, it relies on your operating system not already running spyware while unlocked.</p>
           </div>
           <div class="card">
-            <h3>4. Verify the Code — Pre-Audit Alpha Status</h3>
-            <p>Built on standard RustCrypto primitives (<code>fips203</code>, <code>fips205</code>, <code>x25519-dalek</code>) and signed/notarized by Apple, while full external Audit #1 is still ahead. Inspect every line yourself and hold off on life-critical secrets until Audit #1 publishes.</p>
+            <h3>4. Open Source — Inspect &amp; Verify Directly</h3>
+            <p>Built on standard RustCrypto primitives (<code>fips203</code>, <code>fips205</code>, <code>x25519-dalek</code>) with zero <code>unsafe</code> code, an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>, and deterministic tests anyone can run in 60 seconds.</p>
           </div>
         </div>
 

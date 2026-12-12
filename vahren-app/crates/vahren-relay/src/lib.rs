@@ -13,10 +13,10 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
@@ -32,11 +32,15 @@ use vahren_sync::hsm_gate::{AuthenticatedSwissHsm, SignedLivenessAction};
 use vahren_vault::crypto::format_iso_utc;
 
 const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024; // 100 MiB
+const MAX_CONCURRENT_CONNS: usize = 64;
+const REQUEST_DEADLINE: Duration = Duration::from_secs(15);
 
 struct RelayState {
     conn: Connection,
     hsm_gates: HashMap<String, AuthenticatedSwissHsm>,
     service_name: String,
+    /// Authoritative clock override strictly for deterministic unit tests (never settable via HTTP).
+    test_clock_day: Option<u64>,
 }
 
 impl RelayState {
@@ -78,10 +82,21 @@ impl RelayState {
             conn,
             hsm_gates: HashMap::new(),
             service_name,
+            test_clock_day: None,
         })
     }
 
-    fn health(&self) -> RelayHealth {
+    fn current_epoch_day(&self) -> u64 {
+        if let Some(day) = self.test_clock_day {
+            return day;
+        }
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs() / 86_400)
+            .unwrap_or(0)
+    }
+
+    fn health(&self, local_ai_reachable: bool) -> RelayHealth {
         let streams_count: i64 = self
             .conn
             .query_row("SELECT COUNT(DISTINCT stream_id) FROM sync_frames", [], |r| {
@@ -100,16 +115,6 @@ impl RelayState {
             .conn
             .query_row("SELECT COUNT(*) FROM pbee_slots", [], |r| r.get(0))
             .unwrap_or(0);
-        let local_ai_reachable = TcpStream::connect_timeout(
-            &SocketAddr::from(([127, 0, 0, 1], 18434)),
-            Duration::from_millis(80),
-        )
-        .is_ok()
-            || TcpStream::connect_timeout(
-                &SocketAddr::from(([127, 0, 0, 1], 11434)),
-                Duration::from_millis(80),
-            )
-            .is_ok();
 
         RelayHealth {
             service: self.service_name.clone(),
@@ -193,6 +198,9 @@ impl RelayState {
     }
 
     fn pull_frames(&self, stream_id_hex: &str, after_seq: u64) -> Result<Vec<UniformSyncFrame>, String> {
+        if after_seq > i64::MAX as u64 {
+            return Err("after_seq exceeds signed 64-bit SQLite range".into());
+        }
         let sid_bytes: [u8; 32] = hex::decode(stream_id_hex)
             .map_err(|_| "Invalid stream_id hex".to_string())?
             .try_into()
@@ -327,12 +335,16 @@ fn format_liveness_state(st: LivenessState) -> String {
 }
 
 fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let deadline = Instant::now() + REQUEST_DEADLINE;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
     let mut buf = Vec::new();
     let mut tmp = [0u8; 4096];
     let header_end = loop {
+        if Instant::now() >= deadline {
+            return Err("HTTP header read deadline exceeded".into());
+        }
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             break pos;
         }
@@ -361,26 +373,41 @@ fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>)
         .ok_or_else(|| "Missing HTTP path".to_string())?
         .to_string();
 
-    let mut content_len = 0usize;
+    let mut content_len: Option<usize> = None;
     for line in lines {
-        if let Some((k, v)) = line.split_once(':')
-            && k.trim().eq_ignore_ascii_case("content-length")
-        {
-            content_len = v.trim().parse::<usize>().unwrap_or(0);
+        if let Some((k, v)) = line.split_once(':') {
+            let key = k.trim();
+            if key.eq_ignore_ascii_case("transfer-encoding") {
+                return Err("Transfer-Encoding not supported on blind relay".into());
+            }
+            if key.eq_ignore_ascii_case("content-length") {
+                if content_len.is_some() {
+                    return Err("Duplicate Content-Length header rejected".into());
+                }
+                content_len = Some(
+                    v.trim()
+                        .parse::<usize>()
+                        .map_err(|_| "Invalid Content-Length header".to_string())?,
+                );
+            }
         }
     }
+    let content_len = content_len.unwrap_or(0);
     if content_len > MAX_REQUEST_BYTES {
         return Err("Request body exceeds 100 MiB limit".into());
     }
 
     let mut body = buf[header_end + 4..].to_vec();
     while body.len() < content_len {
+        if Instant::now() >= deadline {
+            return Err("HTTP body read deadline exceeded".into());
+        }
         let need = (content_len - body.len()).min(tmp.len());
         let n = stream
             .read(&mut tmp[..need])
             .map_err(|e| format!("Body read error: {e}"))?;
         if n == 0 {
-            break;
+            return Err("Truncated HTTP request body".into());
         }
         body.extend_from_slice(&tmp[..n]);
     }
@@ -407,6 +434,10 @@ fn write_http_response(stream: &mut TcpStream, status: u16, content_type: &str, 
     let _ = stream.flush();
 }
 
+fn lock_state(state: &Arc<Mutex<RelayState>>) -> std::sync::MutexGuard<'_, RelayState> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     let Ok((method, full_path, body)) = read_http_request(&mut stream) else {
         write_http_response(&mut stream, 400, "text/plain", b"Malformed HTTP request");
@@ -414,9 +445,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     };
     let (path, query) = full_path.split_once('?').unwrap_or((&full_path, ""));
 
-    // Health check
+    // Health check (probe loopback AI strictly OUTSIDE the RelayState mutex)
     if method == "GET" && path == "/v1/health" {
-        let h = state.lock().unwrap().health();
+        let local_ai_reachable = TcpStream::connect_timeout(
+            &SocketAddr::from(([127, 0, 0, 1], 18434)),
+            Duration::from_millis(80),
+        )
+        .is_ok()
+            || TcpStream::connect_timeout(
+                &SocketAddr::from(([127, 0, 0, 1], 11434)),
+                Duration::from_millis(80),
+            )
+            .is_ok();
+        let h = lock_state(&state).health(local_ai_reachable);
         let json = serde_json::to_vec(&h).unwrap_or_default();
         write_http_response(&mut stream, 200, "application/json", &json);
         return;
@@ -431,7 +472,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                 write_http_response(&mut stream, 400, "text/plain", b"Invalid frame JSON");
                 return;
             };
-            let res = state.lock().unwrap().push_frame(sid, frame);
+            let res = lock_state(&state).push_frame(sid, frame);
             match res {
                 Ok(seq) => {
                     let out = format!("{{\"seq\":{seq}}}");
@@ -447,7 +488,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                 .find_map(|kv| kv.strip_prefix("after="))
                 .and_then(|v| v.parse::<u64>().ok())
                 .unwrap_or(0);
-            let res = state.lock().unwrap().pull_frames(sid, after_seq);
+            let res = lock_state(&state).pull_frames(sid, after_seq);
             match res {
                 Ok(frames) => {
                     let json = serde_json::to_vec(&frames).unwrap_or_default();
@@ -462,7 +503,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     // Encrypted backup snapshot endpoints: /v1/backups/{backup_id_hex}
     if let Some(backup_id) = path.strip_prefix("/v1/backups/") {
         if method == "PUT" {
-            let res = state.lock().unwrap().put_backup(backup_id, &body);
+            let res = lock_state(&state).put_backup(backup_id, &body);
             match res {
                 Ok(receipt) => {
                     let json = serde_json::to_vec(&receipt).unwrap_or_default();
@@ -473,7 +514,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
             return;
         }
         if method == "GET" {
-            let res = state.lock().unwrap().get_backup(backup_id);
+            let res = lock_state(&state).get_backup(backup_id);
             match res {
                 Ok(Some(bytes)) => {
                     write_http_response(&mut stream, 200, "application/octet-stream", &bytes);
@@ -488,14 +529,14 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     // Home Sanctuary Box PBEE slot endpoints: /v1/pbee/{slot_hex}
     if let Some(slot_id) = path.strip_prefix("/v1/pbee/") {
         if method == "PUT" {
-            match state.lock().unwrap().put_pbee_slot(slot_id, &body) {
+            match lock_state(&state).put_pbee_slot(slot_id, &body) {
                 Ok(()) => write_http_response(&mut stream, 201, "application/json", b"{\"ok\":true}"),
                 Err(e) => write_http_response(&mut stream, 400, "text/plain", e.as_bytes()),
             }
             return;
         }
         if method == "GET" {
-            match state.lock().unwrap().get_pbee_slot(slot_id) {
+            match lock_state(&state).get_pbee_slot(slot_id) {
                 Ok(Some(bytes)) => {
                     write_http_response(&mut stream, 200, "application/octet-stream", &bytes);
                 }
@@ -505,7 +546,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
             return;
         }
         if method == "DELETE" {
-            match state.lock().unwrap().delete_pbee_slot(slot_id) {
+            match lock_state(&state).delete_pbee_slot(slot_id) {
                 Ok(deleted) => {
                     let out = format!("{{\"deleted\":{deleted}}}");
                     write_http_response(&mut stream, 200, "application/json", out.as_bytes());
@@ -516,20 +557,34 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
         }
     }
 
-    // 30-day Family Check-In / SLH-DSA HSM Gate endpoints
+    // 30-day SLH-DSA HSM Gate endpoints (authoritative server clock; no unauthenticated overwrite)
     if method == "POST" && path == "/v1/hsm/register" {
         let Ok(req) = serde_json::from_slice::<HsmRegisterRequest>(&body) else {
             write_http_response(&mut stream, 400, "text/plain", b"Invalid HSM register JSON");
             return;
         };
+        if req.shard_5_index == 0 {
+            write_http_response(&mut stream, 400, "text/plain", b"shard_5_index must be non-zero");
+            return;
+        }
         let Ok(pk) = hex::decode(&req.owner_slh_dsa_pk_hex) else {
             write_http_response(&mut stream, 400, "text/plain", b"Invalid owner_slh_dsa_pk_hex");
             return;
         };
+        if pk.len() != 64 {
+            write_http_response(&mut stream, 400, "text/plain", b"Invalid SLH-DSA-SHAKE-256f public key length");
+            return;
+        }
         let Ok(shard_bytes) = hex::decode(&req.shard_5_bytes_hex) else {
             write_http_response(&mut stream, 400, "text/plain", b"Invalid shard_5_bytes_hex");
             return;
         };
+        let mut guard = lock_state(&state);
+        if guard.hsm_gates.contains_key(&req.vault_id) {
+            write_http_response(&mut stream, 409, "text/plain", b"HSM gate already registered for vault_id");
+            return;
+        }
+        let now_day = guard.current_epoch_day();
         let shard = RecoveryShard {
             index: req.shard_5_index,
             label: "Swiss HSM Shard 5".into(),
@@ -540,15 +595,15 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
             pk,
             shard,
             req.required_delay_days,
-            req.initial_day,
+            now_day,
         );
         let resp = HsmStatusResponse {
             vault_id: req.vault_id.clone(),
             state: format_liveness_state(hsm.state()),
             last_checkin_day: hsm.last_checkin_day,
-            required_delay_days: req.required_delay_days,
+            required_delay_days: hsm.required_delay_days(),
         };
-        state.lock().unwrap().hsm_gates.insert(req.vault_id, hsm);
+        guard.hsm_gates.insert(req.vault_id, hsm);
         let json = serde_json::to_vec(&resp).unwrap_or_default();
         write_http_response(&mut stream, 201, "application/json", &json);
         return;
@@ -558,13 +613,13 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
         if let Some(vault_id) = rest.strip_suffix("/status")
             && method == "GET"
         {
-            let guard = state.lock().unwrap();
+            let guard = lock_state(&state);
             if let Some(hsm) = guard.hsm_gates.get(vault_id) {
                 let resp = HsmStatusResponse {
                     vault_id: vault_id.to_string(),
                     state: format_liveness_state(hsm.state()),
                     last_checkin_day: hsm.last_checkin_day,
-                    required_delay_days: 30,
+                    required_delay_days: hsm.required_delay_days(),
                 };
                 let json = serde_json::to_vec(&resp).unwrap_or_default();
                 write_http_response(&mut stream, 200, "application/json", &json);
@@ -580,12 +635,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                 write_http_response(&mut stream, 400, "text/plain", b"Invalid initiate JSON");
                 return;
             };
-            let mut guard = state.lock().unwrap();
+            let mut guard = lock_state(&state);
+            let now_day = guard.current_epoch_day();
             if let Some(hsm) = guard.hsm_gates.get_mut(vault_id) {
-                let alert =
-                    hsm.initiate_heir_recovery(req.current_day, req.guardian_request_note.as_bytes());
-                let json = serde_json::to_vec(&alert).unwrap_or_default();
-                write_http_response(&mut stream, 200, "application/json", &json);
+                match hsm.initiate_heir_recovery(now_day, req.guardian_request_note.as_bytes()) {
+                    Ok(alert) => {
+                        let json = serde_json::to_vec(&alert).unwrap_or_default();
+                        write_http_response(&mut stream, 200, "application/json", &json);
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:?}");
+                        write_http_response(&mut stream, 409, "text/plain", msg.as_bytes());
+                    }
+                }
             } else {
                 write_http_response(&mut stream, 404, "text/plain", b"HSM gate not found");
             }
@@ -598,7 +660,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                 write_http_response(&mut stream, 400, "text/plain", b"Invalid owner action JSON");
                 return;
             };
-            let mut guard = state.lock().unwrap();
+            let mut guard = lock_state(&state);
             if let Some(hsm) = guard.hsm_gates.get_mut(vault_id) {
                 match hsm.submit_owner_action(&action) {
                     Ok(st) => {
@@ -606,7 +668,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                             vault_id: vault_id.to_string(),
                             state: format_liveness_state(st),
                             last_checkin_day: hsm.last_checkin_day,
-                            required_delay_days: 30,
+                            required_delay_days: hsm.required_delay_days(),
                         };
                         let json = serde_json::to_vec(&resp).unwrap_or_default();
                         write_http_response(&mut stream, 200, "application/json", &json);
@@ -624,13 +686,14 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
         if let Some(vault_id) = rest.strip_suffix("/release")
             && method == "POST"
         {
-            let Ok(req) = serde_json::from_slice::<HsmReleaseRequest>(&body) else {
+            let Ok(_req) = serde_json::from_slice::<HsmReleaseRequest>(&body) else {
                 write_http_response(&mut stream, 400, "text/plain", b"Invalid release JSON");
                 return;
             };
-            let mut guard = state.lock().unwrap();
+            let mut guard = lock_state(&state);
+            let now_day = guard.current_epoch_day();
             if let Some(hsm) = guard.hsm_gates.get_mut(vault_id) {
-                match hsm.try_release_shard_5(req.current_day) {
+                match hsm.try_release_shard_5(now_day) {
                     Ok(shard) => {
                         let resp = HsmReleaseResponse {
                             shard_index: shard.index,
@@ -656,6 +719,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
 
 pub struct RunningRelayServer {
     pub addr: SocketAddr,
+    state: Arc<Mutex<RelayState>>,
     shutdown: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -663,6 +727,12 @@ pub struct RunningRelayServer {
 impl RunningRelayServer {
     pub fn base_url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+
+    /// Sets an authoritative server clock day strictly for deterministic local integration tests.
+    /// Never exposed over HTTP.
+    pub fn set_test_clock_day(&self, day: Option<u64>) {
+        lock_state(&self.state).test_clock_day = day;
     }
 
     pub fn stop(&mut self) {
@@ -702,13 +772,25 @@ pub fn start_relay_server(
 
     let shutdown = Arc::new(AtomicBool::new(false));
     let stop_flag = shutdown.clone();
+    let state_for_loop = relay_state.clone();
+    let active_conns = Arc::new(AtomicUsize::new(0));
     let handle = thread::spawn(move || {
         while !stop_flag.load(Ordering::SeqCst) {
             match listener.accept() {
-                Ok((stream, _)) => {
+                Ok((mut stream, _)) => {
+                    let prev = active_conns.fetch_add(1, Ordering::SeqCst);
+                    if prev >= MAX_CONCURRENT_CONNS {
+                        active_conns.fetch_sub(1, Ordering::SeqCst);
+                        write_http_response(&mut stream, 503, "text/plain", b"Relay busy");
+                        continue;
+                    }
                     let _ = stream.set_nonblocking(false);
-                    let st = relay_state.clone();
-                    thread::spawn(move || handle_client(stream, st));
+                    let st = state_for_loop.clone();
+                    let conns = active_conns.clone();
+                    thread::spawn(move || {
+                        handle_client(stream, st);
+                        conns.fetch_sub(1, Ordering::SeqCst);
+                    });
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(15));
@@ -720,6 +802,7 @@ pub fn start_relay_server(
 
     Ok(RunningRelayServer {
         addr,
+        state: relay_state,
         shutdown,
         handle: Some(handle),
     })

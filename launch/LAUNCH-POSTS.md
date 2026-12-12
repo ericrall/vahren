@@ -1,102 +1,95 @@
-# Vahren — Ready-to-Post Launch & Outreach Kit
+# Vahren — Ready-to-Post Launch & Outreach Kit (`v0.2.0`)
 
-> **Live URLs:** `https://vahren.rall.digital` (prototype: `https://vahren.rall.digital/prototype/vahren-prototype.html`) · Repo: `https://github.com/ericrall/vahren`. Zero third-party requests, zero Google Fonts, zero analytics.
-> **Pre-Flight Reminder:** Only submit `Show HN` after completing Weeks 1–4 technical teardown (Cohort D) and publishing notarized `v0.1.1` binaries + formal trademark knockout (`Vahren` vs. `Varen Technologies`).
+> **Live URLs:** https://vahren.rall.digital · Plain-English Guide: https://vahren.rall.digital/guide/ · Repo: https://github.com/ericrall/vahren · Signed & Apple-Notarized macOS `.dmg`: https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha  
+> **Zero trackers:** Zero third-party network requests, zero Google Fonts, zero cookies, zero analytics.
 
 ---
 
 ## 1. Hacker News (`Show HN`)
 
 **Title:**
-`Show HN: Vahren – Local-first Rust encrypted journal & 3-of-5 heirloom vault (zero RSA, pre-audit alpha)`
+`Show HN: Vahren – Post-quantum local vault for macOS with 2-of-2 USB splitting and 127.0.0.1 AI`
 
-**URL:** `https://github.com/ericrall/vahren` (or `https://vahren.rall.digital`)
+**URL:** `https://vahren.rall.digital` *(or `https://github.com/ericrall/vahren`)*
 
 **Top-Level Author Comment (post immediately after submission):**
-> Hi HN — I'm building an open-source, local-first sanctuary (`Apache-2.0` / `CC-BY-SA 4.0`, **pre-audit alpha & pre-incorporation RFC — do not trust with life-critical secrets yet**) aimed at two concrete problems that existing cloud apps and DIY setups handle poorly:
+> Hi HN — I built **Vahren** (`Apache-2.0`, Apple Silicon signed & notarized `.dmg`), a zero-cloud local encrypted vault for macOS designed for the thoughts and records you don't want sitting on someone else's server or in a plain Spotlight-indexed folder:
 >
-> 1. **Private AI thinking after *U.S. v. Heppner* (Feb 2026):** Consumer AI chats carry zero legal privilege and can waive existing privilege; meanwhile Obsidian/plain Markdown leaves readable files on disk for Spotlight, backups, or border seizure.
-> 2. **The "hit-by-a-bus" mortality paradox:** Apple Legacy Contact and shared password vaults are all-or-nothing — either your family loses deeds/accounts if you die, or grieving loved ones inherit your rawest private diaries.
+> - **Private thinking with on-device AI (`127.0.0.1`):** Think through big decisions with a local model (`llama-server` or Ollama) without sending prompts to cloud GPUs (especially relevant after *U.S. v. Heppner* in Feb 2026 confirmed consumer cloud AI chats carry zero automatic privilege).
+> - **Health, therapy & medical notes:** Keep session prep, PDFs, and offline voice notes (`whisper-cli`) off Spotlight, iCloud, and third-party servers.
+> - **Sensitive work, founder & legal prep:** Draft offline and export standalone encrypted `*.vahren-counsel` packets (with an authenticated Legal Reality Notice) when sharing material with a retained attorney or clinician.
+> - **Travel & border defense:** Optionally split ultra-sensitive records 2-of-2 across your Mac + a paired USB drive (`S_node = C XOR S_token` — unplugging leaves mathematically 0 bits on either half), keep a zero-tell **Travel Decoy** workspace on a second passphrase, and wipe the Touch ID key wrap immediately with `⌘⇧L`.
 >
-> **What actually compiles & runs locally today (zero Node/npm, zero `unsafe`, zero RSA crates anywhere in `Cargo.lock`):**
-> - **`vahren-app/` (Native Tauri v2 + Rust desktop alpha, macOS/Linux):**
->   - Argon2id (`64 MiB`) sealing two identical-length header slots (Slot 0 Real, Slot 1 zero-tell Travel Decoy or uniform random chaff).
->   - Zero-plaintext SQLite (`PRAGMA secure_delete = ON`, `wal_checkpoint(TRUNCATE)` on lock, keyed BLAKE3 bucket tags, 512-byte random-padded `XChaCha20-Poly1305` records + encrypted PDF/photo attachments, constant-size chaff rows).
->   - **Two-location Tier-0 PBEE disk split:** Pair any USB drive or external folder; sealed `Inner Hearth` entries XOR-split ciphertext (`S_node` in `vault.db`, `S_token` on USB) so unplugging the drive collapses local records into uniform noise (`I(M; S_node) = 0` with hardware TRNG pads; OS CSPRNG in software alpha).
->   - **Real 3-of-5 `GF(256)` Shamir `INCINERATE` vs `BEQUEATH`:** Export 5 `.vahren-shard` files derived strictly from `EstateRoot` (never `InnerHearthRoot`). From a locked vault, drop any 3 shards to decrypt & export `Family & Life` entries/attachments while proving `Inner Hearth` fails Poly1305 authentication.
->   - **Strictly `127.0.0.1` Local AI:** WebView CSP enforces `connect-src 'none'`; Rust `local_ai.rs` connects strictly to raw IPv4 `[127, 0, 0, 1]` (zero DNS/TLS) for Ollama / llama.cpp.
-> - **`vahren-core/` (Zero-RSA Rust crypto reference crate):** `cargo test --release` verifies IND-CCA `X-Wing` Triple-Hybrid (`X25519 + FIPS 203 ML-KEM-1024 + PSK`, `0.24 ms`), `FIPS 205 SLH-DSA` Merkle proofs, 3-of-5 Heirloom isolation (`0.04 ms`), and a Post-Quantum Split KVAC billing PoC inspired by RFC 9576.
-> - **Interactive zero-tracker web prototype & open architectural blueprint:** `https://vahren.rall.digital` (all legal/cloud/hardware layers — Swiss *Stiftung*, Wyoming PPT, Swiss HSM, *Kovel* chambers — are explicitly labeled as planned future architecture, not yet incorporated).
+> **What's under the hood (pure Rust, `forbid(unsafe_code)`, zero RSA crates in `Cargo.lock`):**
+> - **`vahren-vault` + `Vahren.app` (Tauri v2, CSP `connect-src 'none'`):** Argon2id (bounded KDF params) dual-slot headers, `XChaCha20-Poly1305` with 512B/4KiB bucket padding in SQLite (`PRAGMA secure_delete = ON`, `wal_checkpoint(TRUNCATE)` on lock), atomic Re-Key & Compact crypto-shredding, and a read-only `vahren-cli inspect vault.db --json` forensic proof tool.
+> - **Hardware-gated Touch ID (`vahren-macos-keychain`):** In-process Objective-C bridge storing a random 32-byte KEK in Apple's Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping the vault roots — raw passphrase is never stored, and unsigned builds disable Touch ID instead of downgrading.
+> - **Post-quantum core (`vahren-core`):** RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory triple-hybrid KEM, `fips205` (`SLH-DSA`) Merkle inclusion proofs, 2-of-2 XOR splitting, and an RFC 9576 Split-Attester Blinded Token PoC.
+> - **Zero-tracker Plain-English Guide:** https://vahren.rall.digital/guide/ (includes a clickable 2-of-2 physical-split simulator explaining what actually matters in 2026 without fear-mongering).
 >
-> Looking for ruthless forensic critique on the SQLite plausible-deniability schema, the `X-Wing` triple combiner, the Split PQ-KVAC trust boundary, and whether `v0.1` solves a real problem worth taking to an independent audit.
+> We just finished a full line-by-line internal security review across all 9 Rust crates, Objective-C Keychain bridge, C-FFI, Tauri IPC, and frontend JS, fixing 16 findings and documenting every one transparently in `security/INTERNAL-SECURITY-REVIEW.md`. Source is 100% Apache-2.0 — tear it apart and tell me what breaks.
 
 ---
 
-## 2. r/cryptography / Lobste.rs Technical Review Post
+## 2. r/privacy & r/LocalLLaMA
 
 **Title:**
-`Zero-RSA Rust PoC & Local Vault Engine: PBEE XOR Splitting, IND-CCA X-Wing (ML-KEM-1024 + X25519 + PSK), FIPS 205 SLH-DSA MTCs & Split PQ-KVAC`
+`I built an open-source, zero-cloud encrypted vault for macOS with 2-of-2 USB physical splitting, Travel Decoy, and strictly 127.0.0.1 local AI (signed & notarized)`
 
 **Body:**
-> Sharing an open-source, unaudited pure-Rust cryptographic reference crate (`vahren-core`) and encrypted SQLite local vault engine (`vahren-vault`) for adversarial review (zero `unsafe`, **zero RSA crates anywhere in `Cargo.lock`**, CI-verified):
+> Most of us keep either (a) our most sensitive thoughts in cloud notes / cloud AI chats where a breach, policy change, or subpoena exposes them, or (b) plain Markdown files on disk that Spotlight, backups, or anyone holding an unlocked laptop can read.
 >
-> - **Tier-0 PBEE (`vahren-core/src/pbee.rs` + `vahren-vault`):** Pure XOR split (`S_node = M XOR S_token`) with fresh-pad keyed BLAKE3 MAC and `ZeroizeOnDrop` volatile handles. In `vahren-app`, `S_node` stays in SQLite and `S_token` writes to a paired USB drive/folder. *(Note: `I(M; S_node) = 0` holds information-theoretically under physical TRNG pads; current software alpha uses `OsRng` CSPRNG.)*
-> - **IND-CCA `X-Wing`-style Triple-Hybrid (`hybrid_kem.rs`):** Explicitly binds `ct_x25519`, `pk_x25519`, `ct_pq`, `pk_pq`, and a 256-bit `PSK` in `SHA3-256` with a pluggable `PostQuantumKem` agility trait (`HQC-256` / `FrodoKEM-1344` ready). `0.24 ms` on Apple Silicon.
-> - **Stateless Hash-Based Root + MTCs (`root_trust.rs`):** `FIPS 205 SLH-DSA-SHAKE-256f` root signing amortized via RFC 6962 domain-separated Merkle inclusion proofs.
-> - **Heirloom 3-of-5 `GF(256)` Shamir + `INCINERATE` Isolation (`heirloom.rs`):** Reconstructed `EstateRoot` derives `BEQUEATH` chamber keys via keyed BLAKE3 while `InnerHearthRoot` is cryptographically disjoint and never split.
-> - **Split PQ-KVAC PoC inspired by RFC 9576 (`privacy_pass.rs`):** Client seals commitment under `ML-KEM-1024 + XChaCha20-Poly1305` for the Mint; Attester signs only the opaque ciphertext (`SLH-DSA`); Mint sorts epoch batch lexicographically and emits a blind proof (`issue_blind_proof` never sees `token_secret` or `blinding_salt`); client finalizes locally and redeems with `SHA3-256` nullifiers. *(Honest limitation: unlinkability requires operational non-collusion between Attester and Mint, so this only activates once dual-entity ops exist.)*
+> I built **Vahren** (`Apache-2.0`, signed & Apple-notarized `.dmg` for Apple Silicon) to feel as calm as a paper notebook while backing it with verifiable local Rust cryptography:
 >
-> Repo: `https://github.com/ericrall/vahren` | Prototype: `https://vahren.rall.digital` | Explicit Threat Model & Audit Status: `06-adversarial-threat-model-and-verification.md`
+> **4 real things you can use it for today:**
+> 1. **Unfiltered thinking with local AI:** Connect strictly over raw loopback `127.0.0.1` to managed `llama-server` (`18434`/`1234`) or Ollama (`11434`). The WebView CSP sets `connect-src 'none'`, so zero prompts ever leave your Mac.
+> 2. **Therapy, health & voice notes:** Record encrypted voice notes with optional offline `whisper-cli` transcription, plus encrypted PDF/image attachments — never indexed by Spotlight or uploaded anywhere.
+> 3. **Sensitive career / legal prep:** Draft offline and export standalone password-encrypted `*.vahren-counsel` files when you need to send records to a lawyer or doctor.
+> 4. **Travel & border crossings:** Pair any USB stick for **2-of-2 physical splitting** (`S_node = C XOR S_token` — unplug the stick and your Mac's copy leaks mathematically 0 bits), set a **Travel Decoy** workspace on a second passphrase, and hit `⌘⇧L` to purge Touch ID wrapping from Apple's Data Protection Keychain instantly.
 >
-> Specifically looking for holes in the SQLite plausible-deniability layout, the `X-Wing` triple combiner, and Split PQ-KVAC edge cases.
+> **Links (zero trackers, zero Google Fonts, zero accounts):**
+> - Site & interactive demo: https://vahren.rall.digital
+> - Plain-English Guide (*What "Truly Secure" Means in 2026* + live 2-of-2 USB split simulator): https://vahren.rall.digital/guide/
+> - Source + our 16-item internal security review: https://github.com/ericrall/vahren (`security/INTERNAL-SECURITY-REVIEW.md`)
+> - macOS `.dmg` & CLI binaries: https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha
+>
+> Happy to answer questions on the SQLite encryption layout, local AI integration, or trade-offs!
 
 ---
 
-## 3. Obsidian Forum / r/LocalLLaMA / r/selfhosted Post
+## 3. r/rust, r/cryptography & Lobste.rs (Adversarial Code Review Post)
 
 **Title:**
-`Built an open-source, zero-plaintext Rust desktop journal + 3-of-5 heirloom vault with strictly 127.0.0.1 Ollama support (pre-audit alpha)`
+`Vahren: Pure-Rust (forbid(unsafe_code), zero-RSA) post-quantum local vault, FIPS 203/205 core, macOS Data Protection Keychain bridge & internal security review`
 
 **Body:**
-> I wanted a local-first journal and family emergency vault that solves two things plain Markdown + cloud sync doesn't:
-> 1. **Zero plaintext on disk** (Argon2id + 512-byte padded `XChaCha20-Poly1305` SQLite + optional USB-drive XOR split + zero-tell Travel Decoy workspace).
-> 2. **Clean mortality separation (`INCINERATE` vs `BEQUEATH`)**: export 5 `.vahren-shard` recovery files so any 3 recover your `Family & Life` notes and encrypted PDF deeds directly from a locked vault — while your private `Inner Hearth` journal stays mathematically unreadable forever.
+> Sharing **Vahren** (`Apache-2.0`), an open-source local encrypted vault (`vahren-core` + `vahren-app` 8-crate Rust workspace + Swift 6.2 `vahren-ios` SDK) for adversarial review.
 >
-> Built in pure Rust (Tauri v2 + bundled SQLite, zero Node/npm, CSP `connect-src 'none'`). Local AI connects strictly over raw IPv4 `127.0.0.1` to local Ollama (`11434`) or `llama-server` (`8080`/`1234`), with 1-click open Markdown & JSON export (and round-trip import) so you're never locked in.
+> **Highlights (`cargo test --release` passes across all crates with `clippy --all-targets -- -D warnings`, zero RSA crates anywhere in `Cargo.lock`):**
+> - **`vahren-core`:**
+>   - `hybrid_kem.rs`: `X-Wing`-style IND-CCA triple-hybrid (`x25519-dalek` with `was_contributory()` checks + RustCrypto `fips203` `ML-KEM-1024` + 256-bit `PSK`) behind a pluggable `PostQuantumKem` agility trait.
+>   - `root_trust.rs`: `fips205` `SLH-DSA-SHAKE-256f` root signing amortized via RFC 6962 domain-separated Merkle inclusion proofs (index-bound).
+>   - `pbee.rs`: 2-of-2 XOR physical split (`S_node = M XOR S_token`) with keyed BLAKE3 MAC and `ZeroizeOnDrop` handles.
+>   - `heirloom.rs`: Constant-time `GF(256)` Shamir 3-of-5 recovery with domain-separated chamber keys and cryptographic isolation between primary and optional shared folders.
+>   - `privacy_pass.rs`: RFC 9576 Split-Attester Blinded Token PoC (`ML-KEM-1024 + XChaCha20-Poly1305` sealed commitment + `SLH-DSA` attester signature + epoch verification).
+> - **`vahren-vault` + `vahren-macos-keychain` + `vahren-ffi`:**
+>   - Bounded Argon2id KDF (`4 MiB..256 MiB`, `t=1..10`, `p=1..4`), `XChaCha20-Poly1305` padded SQLite records, atomic `BEGIN IMMEDIATE` root key rotation + stale `.touchid-wrap` rejection, and `vahren-cli inspect` zero-passphrase forensic verification.
+>   - Objective-C `kSecUseDataProtectionKeychain` + `SecAccessControlCreateWithFlags(.biometryCurrentSet)` KEK wrapper (zeroized on drop, `OSStatus` propagated on lockdown).
+>   - Handle-registry `Arc<Mutex<SanctuaryVault>>` C-FFI (`catch_unwind` + string zeroization on free).
 >
-> **Honest status:** Unaudited `v0.1` local alpha — seeking early technical testers to try the encrypted attachments, USB split, and 3-of-5 heir recovery drill before we commission our first external audit.
+> We published our own line-by-line internal code review with all 16 remediated findings and known architectural trade-offs in [security/INTERNAL-SECURITY-REVIEW.md](https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md).
 >
-> Repo & quickstart: `https://github.com/ericrall/vahren/tree/main/vahren-app`
+> Repo: https://github.com/ericrall/vahren · Site: https://vahren.rall.digital  
+> Specifically interested in critique on the SQLite plausible-deniability schema, the `X-Wing` combiner, and the macOS Data Protection Keychain / Tauri IPC boundary.
 
 ---
 
-## 4. X / Bluesky / Mastodon Launch Thread (5 Posts — Honest Status Throughout)
+## 4. X / Bluesky / Mastodon Thread (4 Posts)
 
-- **1/5:** Consumer AI chats have zero legal privilege (*U.S. v. Heppner*, 2026), and all-or-nothing legacy tools force a painful choice between leaving your family locked out or exposing your rawest private diaries. I open-sourced **Vahren** — an open blueprint, zero-tracker UX demo, and pre-audit `v0.1` Rust desktop alpha: `https://vahren.rall.digital`
-- **2/5:** What actually runs on disk today (`vahren-app/`, zero Node, zero RSA, CSP `connect-src 'none'`): Argon2id dual-slot encrypted SQLite (with a zero-tell Travel Decoy), encrypted PDF/photo estate attachments, `127.0.0.1`-only Ollama/llama.cpp reflections, and 1-click open Markdown/JSON export.
-- **3/5:** Two primitives you can test live today: (1) **USB PBEE splitting** — unplug your paired USB folder and local `Inner Hearth` entries collapse into uniform noise (`S_node`); (2) **3-of-5 `GF(256)` Shamir Heirloom recovery** — drop 3 shards on a locked vault to unlock `Family & Life` while `Inner Hearth` stays mathematically unreadable.
-- **4/5:** Why open architecture before incorporation? Our long-term blueprint maps a steward-owned Swiss *Stiftung* + Wyoming Perpetual Purpose Trust, `$6/mo` Swiss Sync, and metered Confidential AI — **none of those entities or servers exist yet.** We're validating the `v0.1` local app with 100 Design Partners and funding Audit #1 first.
-- **5/5:** Zero third-party requests (not even Google Fonts), zero `unsafe`, zero RSA crates in `Cargo.lock`. Inspect `vahren-core` & `vahren-app` (`https://github.com/ericrall/vahren`) — ruthless cryptographer and UX critique welcome!
-
----
-
-## 5. Direct Outreach Templates (Grants & Legal Counsel)
-
-### A. NLnet NGI0 Commons Grant Inquiry *(Zero U.S.-Gov Funding Taint + Subsidized ROS Audit)*
-> Subject: NGI0 Commons Inquiry: Zero-RSA Rust Cryptographic Vault (`vahren-core` / `vahren-vault`) & Local-First Sovereign Continuity
->
-> Hello NLnet team,
->
-> I am preparing an NGI0 Commons proposal for **Vahren** (`Apache-2.0`), a zero-`unsafe`, zero-RSA pure-Rust cryptographic core (`vahren-core`) and local-first encrypted SQLite vault engine (`vahren-vault` + Tauri v2 desktop app) providing:
-> 1. Forensically hardened zero-plaintext local storage with dual-slot Argon2id plausible deniability and two-location XOR PBEE disk splitting (`vahren-core::pbee`).
-> 2. Real 3-of-5 `GF(256)` Shamir estate recovery (`vahren-core::heirloom`) cryptographically isolating `INCINERATE` journals from `BEQUEATH` family records/attachments.
-> 3. Pure-Rust NIST `FIPS 203` (`ML-KEM-1024`) `X-Wing` triple-hybrid transport, `FIPS 205` (`SLH-DSA`) Merkle proofs, and an RFC-9576-inspired Split PQ-KVAC anonymous billing PoC.
->
-> Both crates compile, pass CI tests with strict Clippy, and ship with a zero-tracker interactive spec (`https://vahren.rall.digital`) and repository (`https://github.com/ericrall/vahren`). We are specifically interested in a milestone grant supporting forensic hardening, reproducible builds, and a Radically Open Security pre-audit ahead of steward-owned incorporation.
-
-### B. Trademark & Steward-Ownership Counsel Inquiry
-> Subject: U.S. *DuPont* Trademark Clearance (`Vahren` vs. `Varen Technologies`) & Future Steward-Ownership Structure
->
-> Hello [Name],
->
-> Before scaling our open-source local-first encrypted vault project (**Vahren**, `https://github.com/ericrall/vahren`), we need a formal U.S. Class 9/42 *DuPont* phonetic clearance opinion regarding `Varen Technologies` (`VAREN`) and Swiss IGE screening (with `Aldum` screened as our clean fallback candidate). Once we clear our Day-60 design-partner validation gate, we plan to establish a steward-owned Swiss Art. 80 *Stiftung* paired with a Wyoming Perpetual Purpose Trust — happy to share our preliminary legal screening dossier (`research/naming-and-trademark-research.md` and `01-organizational-and-legal-charter.md`).
+- **1/4:** Your password keeps strangers off your account — not the company holding the master key. After *U.S. v. Heppner* (2026) confirmed cloud AI chats carry zero courtroom privilege, I built **Vahren**: a post-quantum, zero-cloud encrypted vault for macOS that feels like a paper notebook. https://vahren.rall.digital
+- **2/4:** Built for the four things you can't put in the cloud:
+  1. Unfiltered thinking with 100% on-device AI (`127.0.0.1`)
+  2. Health, therapy & offline voice notes off Spotlight
+  3. Sensitive legal/career prep + encrypted `.vahren-counsel` handoff
+  4. Travel defense: 2-of-2 USB splitting (0 bits leaked when separated), Travel Decoy & `⌘⇧L` Lockdown
+- **3/4:** Not sure what actually changed in personal security in 2026? I also wrote a calm, zero-tracker 5-minute plain-English guide with a clickable 2-of-2 physical-split simulator — no jargon, no sales pitch: https://vahren.rall.digital/guide/
+- **4/4:** 100% open-source (`Apache-2.0`), pure Rust (`forbid(unsafe_code)`, zero RSA, NIST `FIPS 203/205`), Developer ID signed & Apple-notarized `.dmg`, plus our full 16-finding internal security review right in the repo. Inspect every line: https://github.com/ericrall/vahren

@@ -327,6 +327,16 @@ mod tests {
             },
         );
 
+        // Threshold 0 or 1 MUST return InvalidThreshold (no panic)
+        assert_eq!(
+            shamir_reconstruct(&shards, 0).err(),
+            Some(HeirloomError::InvalidThreshold)
+        );
+        assert_eq!(
+            shamir_reconstruct(&shards, 1).err(),
+            Some(HeirloomError::InvalidThreshold)
+        );
+
         // 2 shards MUST fail threshold check
         assert!(matches!(
             shamir_reconstruct(&shards[0..2], 3),
@@ -335,13 +345,18 @@ mod tests {
 
         // Swiss HSM enforces mandatory 30-day liveness window & supports living owner abort
         let mut hsm = SwissTimeLockedHsm::new(shards[4].clone(), 30);
-        hsm.initiate_recovery(1000);
+        hsm.initiate_recovery(1000).expect("initiate");
         assert_eq!(
             hsm.try_release_shard(1015).err(),
             Some(HeirloomError::HsmLivenessPending { days_remaining: 15 })
         );
         hsm.owner_abort();
         assert_eq!(hsm.state, LivenessState::AbortedByLivingOwner);
+        // Re-initiating after owner abort MUST be rejected
+        assert_eq!(
+            hsm.initiate_recovery(1020).err(),
+            Some(HeirloomError::HsmAbortedByOwner)
+        );
         assert_eq!(
             hsm.try_release_shard(1050).err(),
             Some(HeirloomError::HsmAbortedByOwner)
@@ -349,7 +364,7 @@ mod tests {
 
         // Now simulate legitimate estate event where liveness window expires uncontested
         let mut estate_hsm = SwissTimeLockedHsm::new(shards[4].clone(), 30);
-        estate_hsm.initiate_recovery(2000);
+        estate_hsm.initiate_recovery(2000).expect("initiate");
         let released_hsm_shard = estate_hsm.try_release_shard(2030).expect("released");
 
         // Assemble Guardian A (idx 2), Guardian B (idx 3), and Released Swiss HSM (idx 4)

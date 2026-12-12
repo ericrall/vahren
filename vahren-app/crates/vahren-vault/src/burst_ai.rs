@@ -23,7 +23,7 @@ use vahren_core::hybrid_kem::{
     TripleHybridSecretKey, triple_hybrid_decaps, triple_hybrid_encaps, triple_hybrid_keygen,
 };
 use vahren_core::root_trust::{MerkleInclusionProof, verify_merkle_inclusion};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 /// Explicit per-prompt consent guard — prevents silent accidental fallback to remote AI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +57,7 @@ pub struct SealedBurstResponse {
     pub ciphertext: Vec<u8>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 struct BurstPromptPayload {
     prompt: String,
     context_summary: String,
@@ -125,8 +125,9 @@ pub fn seal_burst_prompt(
         context_summary: context_summary.to_string(),
         response_key_hex: hex::encode(response_key),
     };
-    let mut plain =
-        serde_json::to_vec(&payload).map_err(|e| format!("Burst serialize error: {e}"))?;
+    let plain = Zeroizing::new(
+        serde_json::to_vec(&payload).map_err(|e| format!("Burst serialize error: {e}"))?,
+    );
 
     let (mut session_key, kem_ciphertext) =
         triple_hybrid_encaps::<MlKem1024Backend>(&bundle.enclave_public_key, psk)
@@ -140,12 +141,11 @@ pub fn seal_burst_prompt(
         .encrypt(
             XNonce::from_slice(&nonce),
             Payload {
-                msg: &plain,
+                msg: plain.as_slice(),
                 aad: aad.as_bytes(),
             },
         )
         .map_err(|_| "Burst prompt encryption failed".to_string())?;
-    plain.zeroize();
     session_key.0.zeroize();
 
     Ok((
@@ -167,18 +167,19 @@ pub fn open_burst_response(
 ) -> Result<String, String> {
     let aad = format!("vahren-burst-resp-v1|{}", resp.request_id);
     let cipher = XChaCha20Poly1305::new(response_key.into());
-    let mut plain = cipher
-        .decrypt(
-            XNonce::from_slice(&resp.nonce),
-            Payload {
-                msg: &resp.ciphertext,
-                aad: aad.as_bytes(),
-            },
-        )
-        .map_err(|_| "Burst response authentication failed".to_string())?;
-    let text = String::from_utf8(plain.clone())
+    let plain = Zeroizing::new(
+        cipher
+            .decrypt(
+                XNonce::from_slice(&resp.nonce),
+                Payload {
+                    msg: &resp.ciphertext,
+                    aad: aad.as_bytes(),
+                },
+            )
+            .map_err(|_| "Burst response authentication failed".to_string())?,
+    );
+    let text = String::from_utf8(plain.to_vec())
         .map_err(|_| "Invalid UTF-8 in burst response".to_string())?;
-    plain.zeroize();
     Ok(text)
 }
 
@@ -217,32 +218,36 @@ impl LocalAttestedEnclave {
                 .map_err(|e| format!("Enclave X-Wing decaps failed: {e:?}"))?;
         let aad = format!("vahren-burst-req-v1|{}|{}", req.image_digest_hex, req.request_id);
         let cipher = XChaCha20Poly1305::new((&session_key.0).into());
-        let mut plain = cipher
-            .decrypt(
-                XNonce::from_slice(&req.nonce),
-                Payload {
-                    msg: &req.ciphertext,
-                    aad: aad.as_bytes(),
-                },
-            )
-            .map_err(|_| "Enclave prompt decryption failed".to_string())?;
+        let plain = Zeroizing::new(
+            cipher
+                .decrypt(
+                    XNonce::from_slice(&req.nonce),
+                    Payload {
+                        msg: &req.ciphertext,
+                        aad: aad.as_bytes(),
+                    },
+                )
+                .map_err(|_| "Enclave prompt decryption failed".to_string())?,
+        );
         session_key.0.zeroize();
 
         let parsed: BurstPromptPayload = serde_json::from_slice(&plain)
             .map_err(|e| format!("Corrupt burst payload: {e}"))?;
-        plain.zeroize();
 
-        let resp_key_vec =
-            hex::decode(&parsed.response_key_hex).map_err(|_| "Invalid response key hex")?;
-        let mut resp_key: [u8; 32] = resp_key_vec
+        let resp_key_vec = Zeroizing::new(
+            hex::decode(&parsed.response_key_hex).map_err(|_| "Invalid response key hex")?,
+        );
+        let resp_key_arr: [u8; 32] = resp_key_vec
+            .as_slice()
             .try_into()
             .map_err(|_| "Invalid response key length")?;
+        let resp_key = Zeroizing::new(resp_key_arr);
 
         let reply_text = responder(&parsed.prompt, &parsed.context_summary);
         let mut nonce = [0u8; 24];
         OsRng.fill_bytes(&mut nonce);
         let resp_aad = format!("vahren-burst-resp-v1|{}", req.request_id);
-        let resp_cipher = XChaCha20Poly1305::new((&resp_key).into());
+        let resp_cipher = XChaCha20Poly1305::new((&*resp_key).into());
         let ciphertext = resp_cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
@@ -252,7 +257,6 @@ impl LocalAttestedEnclave {
                 },
             )
             .map_err(|_| "Enclave response encryption failed".to_string())?;
-        resp_key.zeroize();
 
         Ok(SealedBurstResponse {
             request_id: req.request_id.clone(),

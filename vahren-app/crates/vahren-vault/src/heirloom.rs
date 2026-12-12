@@ -498,6 +498,14 @@ fn reconstruct_estate_from_inputs(
     for input in inputs {
         match input {
             ShardInput::FilePath { path } => {
+                let meta = fs::metadata(path)
+                    .map_err(|e| format!("Failed reading envelope file {}: {e}", path.display()))?;
+                if !meta.is_file() || meta.len() > 64 * 1024 {
+                    return Err(format!(
+                        "Envelope file {} is not a valid regular shard file (max 64 KiB)",
+                        path.display()
+                    ));
+                }
                 let raw = fs::read_to_string(path)
                     .map_err(|e| format!("Failed reading envelope file {}: {e}", path.display()))?;
                 let parsed: ShardFilePayload = serde_json::from_str(&raw)
@@ -749,10 +757,22 @@ pub fn export_heir_recovery_pack_from_inputs(
             att_links_html.push_str("<div class=\"atts\"><strong>Attached Documents:</strong><ul>");
             for a in &entry_atts {
                 let safe_name = sanitize_filename(&a.meta.filename);
-                let out_name = format!("{}_{}", &a.meta.id[..8], safe_name);
+                let safe_prefix: String = a
+                    .meta
+                    .id
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .take(8)
+                    .collect();
+                let safe_prefix = if safe_prefix.is_empty() {
+                    "att".to_string()
+                } else {
+                    safe_prefix
+                };
+                let out_name = format!("{safe_prefix}_{safe_name}");
                 writeln!(md, "  - `attachments/{out_name}` ({} bytes)", a.meta.size_bytes).ok();
                 att_links_html.push_str(&format!(
-                    "<li><a href=\"attachments/{href}\">{name}</a> <span class=\"meta\">({kb} KB)</span></li>",
+                    "<li><a href=\"attachments/{href}\" download>{name}</a> <span class=\"meta\">({kb} KB)</span></li>",
                     href = esc(&out_name),
                     name = esc(&a.meta.filename),
                     kb = a.meta.size_bytes.div_ceil(1024),
@@ -775,10 +795,24 @@ pub fn export_heir_recovery_pack_from_inputs(
     let mut attachments_written = 0usize;
     for a in &rec.attachments {
         let safe_name = sanitize_filename(&a.meta.filename);
-        let out_name = format!("{}_{}", &a.meta.id[..8], safe_name);
-        let dest = att_dir.join(out_name);
-        fs::write(&dest, &a.data)
-            .map_err(|e| format!("Failed writing recovered attachment {}: {e}", dest.display()))?;
+        let safe_prefix: String = a
+            .meta
+            .id
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .take(8)
+            .collect();
+        let safe_prefix = if safe_prefix.is_empty() {
+            "att".to_string()
+        } else {
+            safe_prefix
+        };
+        let out_name = format!("{safe_prefix}_{safe_name}");
+        let dest = att_dir.join(&out_name);
+        if dest.parent() != Some(att_dir.as_path()) {
+            return Err("Refused unsafe attachment extraction path".into());
+        }
+        crate::crypto::write_private_file(&dest, &a.data)?;
         attachments_written += 1;
     }
 
