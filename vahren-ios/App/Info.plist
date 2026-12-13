@@ -33,6 +33,8 @@
 	<array>
 		<string>_vahren-pbee._tcp</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Vahren uses the camera strictly on device to scan a local transfer QR code when linking your Mac or moving your encrypted vault to a new iPhone.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Vahren uses Face ID to unlock your encrypted local vault via a hardware-gated Keychain key.</string>
 	<key>NSLocalNetworkUsageDescription</key>

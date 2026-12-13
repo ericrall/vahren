@@ -7,6 +7,7 @@ public struct LockScreenView: View {
     @State private var isRevealed = false
     @State private var showPassphraseCreate = false
     @State private var showPassphraseUnlock = false
+    @State private var showTransferRestoreSheet = false
     @FocusState private var unlockFieldFocused: Bool
 
     private let authenticator = BiometricAuthenticator()
@@ -68,6 +69,11 @@ public struct LockScreenView: View {
                 .padding()
             }
             .background(SanctuaryTheme.paperBackground.ignoresSafeArea())
+            .sheet(isPresented: $showTransferRestoreSheet) {
+                RestoreAndTransferSheet(store: store) {
+                    showTransferRestoreSheet = false
+                }
+            }
         }
     }
 
@@ -123,23 +129,40 @@ public struct LockScreenView: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(SanctuaryTheme.vaultGold)
                 .padding(.top, 4)
+
+                Button("Transfer or Restore Existing Vault") {
+                    store.errorMessage = nil
+                    showTransferRestoreSheet = true
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(SanctuaryTheme.inkSecondary)
+                .padding(.top, 2)
             }
         } else {
-            PassphraseSetupView(
-                store: store,
-                mode: .createNewVault,
-                onSwitchToBiometrics: authenticator.isBiometryAvailable()
-                    ? {
-                        store.errorMessage = nil
-                        showPassphraseCreate = false
-                    }
-                    : nil
-            )
-            .padding(18)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(SanctuaryTheme.cardBackground)
-            )
+            VStack(spacing: 12) {
+                PassphraseSetupView(
+                    store: store,
+                    mode: .createNewVault,
+                    onSwitchToBiometrics: authenticator.isBiometryAvailable()
+                        ? {
+                            store.errorMessage = nil
+                            showPassphraseCreate = false
+                        }
+                        : nil
+                )
+                .padding(18)
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(SanctuaryTheme.cardBackground)
+                )
+
+                Button("Transfer or Restore Existing Vault") {
+                    store.errorMessage = nil
+                    showTransferRestoreSheet = true
+                }
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(SanctuaryTheme.vaultGold)
+            }
         }
     }
 

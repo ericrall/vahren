@@ -12,6 +12,7 @@ private struct EncryptedHeaderSlot: Codable, Sendable {
 private struct VaultPayload: Codable, Sendable {
     var entries: [JournalEntry]
     var presenceSlots: [String: Data]
+    var relayURL: String?
 }
 
 private struct EncryptedVaultFile: Codable, Sendable {
@@ -150,6 +151,86 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         )
         container.hasPassphrase = true
         try writeContainer(container)
+    }
+
+    /// Initializes a new vault (or links an existing unlocked Real vault) using an imported 32-byte
+    /// `primary_root`, preserving any pre-existing local entries by merging on `id` and `updatedAt`.
+    public func importVault(
+        rootKey: Data,
+        entries: [JournalEntry],
+        relayURL: String?,
+        passphrase: String?
+    ) async throws {
+        guard rootKey.count == 32 else { throw VaultEngineError.corruptVaultData }
+        var mergedById: [String: JournalEntry] = [:]
+        var existingSlots: [String: Data] = [:]
+        var existingRelay: String?
+        if activeSlotMode == .real, let existing = cachedPayload {
+            for e in existing.entries {
+                mergedById[e.id] = e
+            }
+            existingSlots = existing.presenceSlots
+            existingRelay = existing.relayURL
+        }
+        for incoming in entries {
+            if let current = mergedById[incoming.id], current.updatedAt > incoming.updatedAt {
+                continue
+            }
+            mergedById[incoming.id] = incoming
+        }
+        let sortedEntries = mergedById.values.sorted { $0.updatedAt > $1.updatedAt }
+        let trimmedRelay = relayURL?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalRelay = (trimmedRelay?.isEmpty == false) ? trimmedRelay : existingRelay
+
+        let realSlot: EncryptedHeaderSlot
+        let hasPw: Bool
+        if let pw = passphrase, pw.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 {
+            realSlot = try Self.sealSlot(slotIndex: 0, passphrase: pw, iterations: kdfIterations, rootKey: rootKey)
+            hasPw = true
+        } else {
+            realSlot = EncryptedHeaderSlot(
+                salt: Self.randomBytes(count: 16),
+                iterations: kdfIterations,
+                wrappedRoot: Self.randomBytes(count: 60)
+            )
+            hasPw = false
+        }
+        let decoyChaffSlot = EncryptedHeaderSlot(
+            salt: Self.randomBytes(count: 16),
+            iterations: kdfIterations,
+            wrappedRoot: Self.randomBytes(count: 60)
+        )
+        let payload = VaultPayload(entries: sortedEntries, presenceSlots: existingSlots, relayURL: finalRelay)
+        let realCiphertext = try Self.encryptPayload(payload, rootKey: rootKey, mode: .real)
+        let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
+
+        let container = EncryptedVaultFile(
+            version: 1,
+            hasPassphrase: hasPw,
+            realSlot: realSlot,
+            decoySlot: decoyChaffSlot,
+            realPayload: realCiphertext,
+            decoyPayload: decoyChaffPayload
+        )
+        try writeContainer(container)
+
+        activeSlotMode = .real
+        activeRootKey = rootKey
+        cachedPayload = payload
+    }
+
+    public func getRelayURL() async -> String? {
+        guard activeSlotMode == .real else { return nil }
+        return cachedPayload?.relayURL
+    }
+
+    public func setRelayURL(_ url: String?) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines)
+        payload.relayURL = (trimmed?.isEmpty ?? true) ? nil : trimmed
+        try persistActivePayload(payload)
     }
 
     public func unlock(passphrase: String) async throws {
@@ -343,10 +424,19 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
     }
 
     private func writeContainer(_ container: EncryptedVaultFile) throws {
-        let dir = fileURL.deletingLastPathComponent()
+        var dir = fileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var dirValues = URLResourceValues()
+        dirValues.isExcludedFromBackup = true
+        try? dir.setResourceValues(dirValues)
+
         let encoded = try JSONEncoder().encode(container)
         try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+
+        var fileURLCopy = fileURL
+        var fileValues = URLResourceValues()
+        fileValues.isExcludedFromBackup = true
+        try? fileURLCopy.setResourceValues(fileValues)
     }
 
     private static func randomBytes(count: Int) -> Data {

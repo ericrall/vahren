@@ -58,6 +58,21 @@ public struct OpaqueSyncFramePayload: Codable, Sendable, Equatable {
     }
 }
 
+/// Wire-compatible backup receipt returned by `vahren-relay` / `vahren-node` (`PUT /v1/backups/{id}`).
+public struct BackupReceiptPayload: Codable, Sendable, Equatable {
+    public let backupIdHex: String
+    public let bytes: Int
+    public let sha256Hex: String
+    public let uploadedAtUtc: String
+
+    enum CodingKeys: String, CodingKey {
+        case backupIdHex = "backup_id_hex"
+        case bytes
+        case sha256Hex = "sha256_hex"
+        case uploadedAtUtc = "uploaded_at_utc"
+    }
+}
+
 public enum RelayClientError: Error, LocalizedError, Sendable {
     case invalidURL
     case httpStatus(Int, String)
@@ -181,6 +196,35 @@ public struct RelaySyncClient: Sendable {
         req.httpMethod = "DELETE"
         let (data, response) = try await session.data(for: req)
         try Self.validateHTTP(response: response, data: data)
+    }
+
+    public func putBackup(
+        baseURL rawURL: String,
+        backupIdHex: String,
+        blob: Data
+    ) async throws -> BackupReceiptPayload {
+        try ProximityPresenceKey.validateSlotHex(backupIdHex)
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/backups/\(backupIdHex)")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "PUT"
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.httpBody = blob
+        let (data, response) = try await session.data(for: req)
+        try Self.validateHTTP(response: response, data: data)
+        return try JSONDecoder().decode(BackupReceiptPayload.self, from: data)
+    }
+
+    public func getBackup(
+        baseURL rawURL: String,
+        backupIdHex: String
+    ) async throws -> Data {
+        try ProximityPresenceKey.validateSlotHex(backupIdHex)
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/backups/\(backupIdHex)")
+        let (data, response) = try await session.data(from: endpoint)
+        try Self.validateHTTP(response: response, data: data)
+        return data
     }
 
     private static func validateHTTP(response: URLResponse, data: Data) throws {

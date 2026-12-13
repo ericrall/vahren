@@ -570,7 +570,7 @@
     <div class="container hero">
       <div class="eyebrow">
         <span class="calm-only">Private Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
-        <span class="proof-only">v0.3.0 · Open-Source Rust · NIST FIPS 203 / 205 · Notarized macOS .dmg + Native iOS App</span>
+        <span class="proof-only">v0.4.0 · Open-Source Rust · NIST FIPS 203 / 205 · Notarized macOS .dmg + Native iOS App</span>
       </div>
       <h1>
         <span class="calm-only">Your digital home,<br/>with real walls.</span>
@@ -583,9 +583,9 @@
         Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), zero-dongle two-half <code>OsRng</code> XOR splitting over your own <code>vahren-node</code> Home Box (or open <code>vahren-ios</code> iPhone SDK / optional USB), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) in a signed, Apple-notarized macOS app.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.3.0/Vahren-v0.3.0-macos-arm64.dmg">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.4.0/Vahren-v0.4.0-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (v0.3.0)
+          Download Vahren for Mac (v0.4.0)
         </a>
         <a class="btn" href="#download">
           <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
@@ -612,7 +612,7 @@
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (v0.3.0 · Apache-2.0 Open Source):</strong>
+        <strong>Verifiable Engineering Status (v0.4.0 · Apache-2.0 Open Source):</strong>
         All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, submitted to the Apple App Store) build with zero legacy RSA crates, zero Clippy warnings, 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
@@ -933,28 +933,28 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.3.0 · Apple-Notarized Mac + Native iOS · Apache-2.0</div>
+        <div class="sec-eyebrow">v0.4.0 · Apple-Notarized Mac + Native iOS · Apache-2.0</div>
         <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
-          Free, open-source, wholly on your own devices. Install on Mac via drag-and-drop or Homebrew, and pair with Vahren for iPhone over local Wi-Fi in one click.
+          Free, open-source, wholly on your own devices. Install on Mac via drag-and-drop or Homebrew, link your iPhone in 3 seconds with a local QR code, and back up to your own Home Box with a 24-word recovery key.
         </p>
 
         <div class="grid-3">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">macOS · Apple-Notarized v0.3.0</span>
+            <span class="tag gold">macOS · Apple-Notarized v0.4.0</span>
             <h3>Vahren for Mac (Apple Silicon)</h3>
             <p style="margin-bottom:12px;">
-              Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with 1-click Bonjour discovery for your iPhone Mac Key. Install via <code>.dmg</code> or one Homebrew command:
+              Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with 1-click Bonjour Mac Key discovery and single-use local QR transfer to link your iPhone. Install via <code>.dmg</code> or Homebrew:
             </p>
             <div class="cmd-box" style="margin:0 0 14px;padding:10px 12px;">
               <code id="brewCmd" style="font-size:12px;">brew install --cask ericrall/vahren/vahren</code>
               <button type="button" class="copy-btn" id="copyBrewBtn" onclick="copyBrewCmd()">Copy</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.3.0/Vahren-v0.3.0-macos-arm64.dmg">
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.4.0/Vahren-v0.4.0-macos-arm64.dmg">
                 Download .dmg (5.3 MB) &rarr;
               </a>
-              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.3.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.4.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
             </div>
           </div>
 

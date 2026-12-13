@@ -469,4 +469,165 @@ struct SanctuaryStoreTests {
         #expect(PassphraseGenerator.evaluateStrength("amber cedar harbor lantern") == .strong)
         #expect(PassphraseGenerator.evaluateStrength(generated) == .veryStrong)
     }
+
+    @Test("Encrypted .vahren-backup archive preserves root key, rejects tampering, and excludes iCloud Backup")
+    func encryptedBackupArchiveRoundTripAndTamperRejection() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-backup-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let oldVault = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "old.vhrn"), kdfIterations: 2_000)
+        try await oldVault.createSanctuary(passphrase: "old-phone-pass-123")
+        _ = try await oldVault.saveEntry(
+            JournalEntry(chamber: .myJournal, title: "Phone Transfer Note", body: "SUPER_PRIVATE_AIRDROP_991", tags: ["transfer"])
+        )
+        try await oldVault.setRelayURL("http://192.168.1.50:18770")
+        let oldRoot = try await oldVault.exportRealRootKey()
+
+        // Verify iCloud Backup exclusion is set on disk
+        let resourceValues = try tempDir.appending(path: "old.vhrn").resourceValues(forKeys: [.isExcludedFromBackupKey])
+        #expect(resourceValues.isExcludedFromBackup == true)
+
+        let bundle = TransferredVaultBundle(
+            primaryRoot: oldRoot,
+            relayURL: "http://192.168.1.50:18770",
+            entries: try await oldVault.listEntries(in: .myJournal)
+        )
+        let archive = try EncryptedBackupArchive.seal(
+            bundle: bundle,
+            passphrase: "amber cedar harbor lantern",
+            iterations: 2_000
+        )
+        #expect(archive.range(of: Data("SUPER_PRIVATE_AIRDROP_991".utf8)) == nil)
+
+        // Wrong passphrase must fail
+        #expect(throws: VaultTransferError.self) {
+            _ = try EncryptedBackupArchive.open(data: archive, passphrase: "wrong-passphrase")
+        }
+
+        // 1-bit tamper must fail
+        var tampered = archive
+        tampered[tampered.count - 5] ^= 0x01
+        #expect(throws: Error.self) {
+            _ = try EncryptedBackupArchive.open(data: tampered, passphrase: "amber cedar harbor lantern")
+        }
+
+        // Import onto brand-new phone vault engine and verify shared root + Home Box URL
+        let newVault = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "new.vhrn"), kdfIterations: 2_000)
+        let newStore = SanctuaryStore(engine: newVault)
+        let ok = await newStore.importEncryptedBackupData(
+            archive,
+            passphrase: "amber cedar harbor lantern",
+            enableBiometrics: false
+        )
+        #expect(ok == true)
+        #expect(try await newVault.exportRealRootKey() == oldRoot)
+        #expect(newStore.relayURL == "http://192.168.1.50:18770")
+        #expect(newStore.journalEntries.first?.body == "SUPER_PRIVATE_AIRDROP_991")
+    }
+
+    @Test("Live LocalTransferServer enforces cryptographic proof, single-use shutdown, and exact root transfer")
+    func liveLocalTransferServerSingleUseAndProofEnforcement() async throws {
+        let root = Data(repeating: 0x3C, count: 32)
+        let bundle = TransferredVaultBundle(
+            primaryRoot: root,
+            relayURL: "http://100.64.0.10:18770",
+            entries: [
+                JournalEntry(chamber: .myJournal, title: "Live QR Note", body: "Moved in 3 seconds over local Wi-Fi.", tags: ["qr"]),
+            ]
+        )
+        let server = LocalTransferServer()
+        let offer = try await server.start(bundle: bundle, ttlSeconds: 30, port: 0, overrideHost: "127.0.0.1")
+        defer { server.stop() }
+
+        let client = LocalTransferClient()
+
+        // Tampered key in URI must be rejected
+        let forgedURI = offer.uri.replacingOccurrences(of: "&k=", with: "&k=AAAA")
+        await #expect(throws: Error.self) {
+            _ = try await client.claim(uriString: forgedURI)
+        }
+
+        // Legitimate claim succeeds once and delivers exact root + notes
+        let received = try await client.claim(uriString: offer.uri)
+        #expect(try received.decodedPrimaryRoot() == root)
+        #expect(received.relayURL == "http://100.64.0.10:18770")
+        #expect(received.entries.first?.title == "Live QR Note")
+
+        // Second claim on the same single-use URI must fail
+        try? await Task.sleep(for: .milliseconds(50))
+        await #expect(throws: Error.self) {
+            _ = try await client.claim(uriString: offer.uri)
+        }
+    }
+
+    @Test("24-word Home Box Recovery Capsule validates checksums, catches typos, and unwraps root key")
+    func homeBox24WordRecoveryChecksumAndCapsuleRoundTrip() throws {
+        let (words, entropy23) = HomeBoxRecoveryCapsule.generate24Words()
+        #expect(words.count == 24)
+        let parsed = try HomeBoxRecoveryCapsule.parse24Words(words.joined(separator: " "))
+        #expect(parsed == entropy23)
+
+        // Mutating one word must fail checksum validation
+        var badWords = words
+        badWords[0] = (badWords[0] == "acorn") ? "alder" : "acorn"
+        #expect(throws: VaultTransferError.self) {
+            _ = try HomeBoxRecoveryCapsule.parse24Words(badWords.joined(separator: " "))
+        }
+
+        let root = Data((0..<32).map { UInt8($0 + 7) })
+        let (capsuleId, blob) = try HomeBoxRecoveryCapsule.sealCapsule(rootKey: root, entropy23: entropy23)
+        #expect(capsuleId.count == 64)
+        let unwrapped = try HomeBoxRecoveryCapsule.openCapsule(blob: blob, entropy23: entropy23)
+        #expect(unwrapped == root)
+    }
+
+    @Test("Live Home Box (vahren-node) 24-word disaster restore recovers full vault without old device")
+    func liveHomeBox24WordDisasterRestoreEndToEnd() async throws {
+        guard let nodeURL = ProcessInfo.processInfo.environment["VAHREN_DISASTER_NODE_URL"], !nodeURL.isEmpty else {
+            return
+        }
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-disaster-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        // Old Phone: create vault, write notes, upload 24-word Home Box Recovery Key + sync 4 KiB frames
+        let oldEngine = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "lost-phone.vhrn"), kdfIterations: 2_000)
+        let oldStore = SanctuaryStore(engine: oldEngine)
+        await oldStore.createSanctuary(passphrase: "old-phone-vault-pass")
+        await oldStore.saveQuickEntry(in: .myJournal, title: "Life Note One", body: "Survived phone loss via Home Box!", tags: ["homebox"])
+        await oldStore.saveQuickEntry(in: .myJournal, title: "Life Note Two", body: "Zero cloud company involved.", tags: ["sovereign"])
+        oldStore.relayURL = nodeURL
+        let expectedRoot = try await oldEngine.exportRealRootKey()
+        let recoveryWords = try await oldStore.createHomeBoxRecoveryKey()
+        #expect(recoveryWords.count == 24)
+
+        // Brand-New Phone (completely empty vault file, zero state from Old Phone!)
+        let newEngine = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "brand-new-phone.vhrn"), kdfIterations: 2_000)
+        let newStore = SanctuaryStore(engine: newEngine)
+        let restored = await newStore.restoreFromHomeBox(
+            wordsInput: recoveryWords.joined(separator: " "),
+            relayURL: nodeURL,
+            enableBiometrics: false
+        )
+        #expect(restored == true)
+        #expect(try await newEngine.exportRealRootKey() == expectedRoot)
+        #expect(newStore.journalEntries.count == 2)
+        let titles = Set(newStore.journalEntries.map(\.title))
+        #expect(titles == ["Life Note One", "Life Note Two"])
+    }
+
+    @Test("Live Mac (Rust) to iPhone (Swift) QR transfer interop when VAHREN_LIVE_TRANSFER_URI is set")
+    func liveMacToIosTransferClaim() async throws {
+        guard let uri = ProcessInfo.processInfo.environment["VAHREN_LIVE_TRANSFER_URI"], !uri.isEmpty else {
+            return
+        }
+        let client = LocalTransferClient()
+        let bundle = try await client.claim(uriString: uri)
+        #expect(try bundle.decodedPrimaryRoot() == Data(repeating: 0x99, count: 32))
+        #expect(bundle.relayURL == "http://192.168.1.50:18770")
+        #expect(bundle.entries.first?.title == "Transferred From Mac")
+    }
 }

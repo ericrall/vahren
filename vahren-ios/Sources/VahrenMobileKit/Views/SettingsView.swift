@@ -8,6 +8,10 @@ public struct SettingsView: View {
     @State private var backupPassphraseReason: String?
     @State private var showDecoySetup = false
     @State private var showLockdownConfirm = false
+    @State private var showSendTransfer = false
+    @State private var showReceiveTransfer = false
+    @State private var showExportBackup = false
+    @State private var showHomeBoxRecovery = false
 
     @State private var curPw = ""
     @State private var newPw = ""
@@ -97,6 +101,26 @@ public struct SettingsView: View {
                     }
                 }
 
+                if store.activeMode == .real {
+                    Section("Transfer & Multi-Device Backup") {
+                        Button("Link / Transfer to New Device (QR)", systemImage: "qrcode") {
+                            showSendTransfer = true
+                        }
+
+                        Button("Link With Existing Mac / Phone", systemImage: "arrow.down.doc.fill") {
+                            showReceiveTransfer = true
+                        }
+
+                        Button("Export Encrypted Backup (.vahren-backup)", systemImage: "lock.doc.fill") {
+                            showExportBackup = true
+                        }
+
+                        Button("Create 24-Word Home Box Recovery Key", systemImage: "key.2.on.ring.fill") {
+                            showHomeBoxRecovery = true
+                        }
+                    }
+                }
+
                 Section("Export & Ownership") {
                     ShareLink(
                         item: store.markdownExportText(),
@@ -145,6 +169,26 @@ public struct SettingsView: View {
                 Button("Cancel", role: .cancel) {}
             } message: {
                 Text("This immediately stops the Mac Key bridge, deletes the hardware-gated biometric key from Keychain, and locks Vahren so only your password can open it.")
+            }
+            .sheet(isPresented: $showSendTransfer) {
+                SendVaultTransferSheet(store: store) {
+                    showSendTransfer = false
+                }
+            }
+            .sheet(isPresented: $showReceiveTransfer) {
+                RestoreAndTransferSheet(store: store) {
+                    showReceiveTransfer = false
+                }
+            }
+            .sheet(isPresented: $showExportBackup) {
+                ExportEncryptedBackupSheet(store: store) {
+                    showExportBackup = false
+                }
+            }
+            .sheet(isPresented: $showHomeBoxRecovery) {
+                HomeBoxRecoveryKeySheet(store: store) {
+                    showHomeBoxRecovery = false
+                }
             }
             .sheet(isPresented: $showAddBackupPassphrase) {
                 NavigationStack {

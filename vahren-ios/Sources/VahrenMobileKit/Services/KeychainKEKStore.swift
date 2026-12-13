@@ -89,9 +89,17 @@ public struct KeychainKEKStore: Sendable {
             throw KeychainKEKError.keychainFailure(status)
         }
 
-        let dir = wrapFileURL.deletingLastPathComponent()
+        var dir = wrapFileURL.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var dirValues = URLResourceValues()
+        dirValues.isExcludedFromBackup = true
+        try? dir.setResourceValues(dirValues)
+
         try sealed.combined.write(to: wrapFileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        var wrapCopy = wrapFileURL
+        var fileValues = URLResourceValues()
+        fileValues.isExcludedFromBackup = true
+        try? wrapCopy.setResourceValues(fileValues)
     }
 
     public func unwrapRootKey(reason: String = "Unlock Vahren") throws -> Data {

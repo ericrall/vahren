@@ -71,6 +71,8 @@ const state = {
   discoveredCompanions: [],
   scanningCompanions: false,
   scannedCompanionsOnce: false,
+  transferOffer: null,
+  transferClaimed: false,
   guardianNames: [
     "Home Fireproof Safe",
     "Partner / Spouse",
@@ -1797,6 +1799,37 @@ function renderSettingsPanel() {
         </div>
       </div>
 
+      <div class="card">
+        <h3>Link iPhone / Transfer Vault (Local QR) <span class="nav-tag gold" style="margin-left:6px;">Zero Cloud</span></h3>
+        <p>
+          Scan a single-use QR code from Vahren on your iPhone (same Wi-Fi) to transfer your encrypted vault and link both devices onto the same root key so Home Box sync works automatically. Encrypted end-to-end with <code>XChaCha20-Poly1305</code>; Travel Decoy is never included.
+        </p>
+        ${
+          state.transferClaimed
+            ? `<div class="mono-box" style="margin-bottom:10px;border-color:rgba(16,185,129,0.45);"><strong>Transfer complete.</strong> Your iPhone now shares this Mac's encrypted vault root.</div>`
+            : ""
+        }
+        ${
+          state.transferOffer
+            ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:12px;">
+                 <div style="width:210px;height:210px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;">
+                   ${state.transferOffer.qr_svg}
+                 </div>
+                 <div style="flex:1;min-width:220px;">
+                   <div class="mono-box" style="margin-bottom:10px;word-break:break-all;font-size:11.5px;">
+                     <strong>Single-use local session (120s)</strong> · ${state.transferOffer.entry_count} notes<br/>
+                     ${esc(state.transferOffer.uri)}
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <button type="button" class="btn btn-sm" id="btnCopyTransferUri">Copy Pairing Code</button>
+                     <button type="button" class="btn btn-danger btn-sm" id="btnStopTransfer">Stop Session</button>
+                   </div>
+                 </div>
+               </div>`
+            : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Transfer QR for iPhone</button>`
+        }
+      </div>
+
       <details class="adv-details">
         <summary>Advanced Protection (Optional: Zero-Dongle Presence, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
@@ -2942,6 +2975,41 @@ function bindWorkspaceEvents() {
     });
   });
 
+  // Local Wi-Fi Single-Use Device Transfer (Mac -> iPhone QR)
+  document.getElementById("btnStartTransfer")?.addEventListener("click", async () => {
+    try {
+      state.busy = true;
+      state.transferClaimed = false;
+      render();
+      const offer = await invoke("start_device_transfer");
+      state.transferOffer = offer;
+      showToast("Single-use transfer QR ready (valid 120 seconds).", "success");
+      startTransferPoll();
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+  document.getElementById("btnStopTransfer")?.addEventListener("click", async () => {
+    try {
+      await invoke("stop_device_transfer");
+    } catch {}
+    stopTransferPoll();
+    state.transferOffer = null;
+    render();
+  });
+  document.getElementById("btnCopyTransferUri")?.addEventListener("click", async () => {
+    if (!state.transferOffer) return;
+    try {
+      await navigator.clipboard.writeText(state.transferOffer.uri);
+      showToast("Pairing code copied to clipboard.", "success");
+    } catch {
+      showToast("Select and copy the pairing code above.", "info");
+    }
+  });
+
   // Zero-Dongle Home Box / Companion Presence + Bonjour 1-Click Scan + Optional USB Folder
   document.getElementById("btnScanCompanions")?.addEventListener("click", async () => {
     try {
@@ -3887,6 +3955,35 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+let transferPollTimer = null;
+function stopTransferPoll() {
+  if (transferPollTimer) {
+    clearInterval(transferPollTimer);
+    transferPollTimer = null;
+  }
+}
+function startTransferPoll() {
+  stopTransferPoll();
+  transferPollTimer = setInterval(async () => {
+    try {
+      const st = await invoke("device_transfer_status");
+      if (st && st.claimed) {
+        stopTransferPoll();
+        state.transferOffer = null;
+        state.transferClaimed = true;
+        showToast("iPhone linked cleanly.", "success");
+        render();
+      } else if (st && !st.active && state.transferOffer) {
+        stopTransferPoll();
+        state.transferOffer = null;
+        render();
+      }
+    } catch {
+      stopTransferPoll();
+    }
+  }, 1500);
+}
 
 refreshStatusAndView().catch((err) => {
   document.getElementById("app").innerHTML = `<div class="boot-state">Could not open Vahren: ${esc(err)}</div>`;

@@ -1,0 +1,830 @@
+import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import CoreImage
+import CoreImage.CIFilterBuiltins
+import UIKit
+#endif
+#if canImport(AVFoundation) && canImport(UIKit)
+import AVFoundation
+#endif
+
+// MARK: - Native CoreImage QR Renderer
+
+public struct QRCodeImageView: View {
+    public let payload: String
+
+    public init(payload: String) {
+        self.payload = payload
+    }
+
+    public var body: some View {
+        #if canImport(UIKit)
+        if let uiImage = Self.makeQRImage(from: payload) {
+            Image(uiImage: uiImage)
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .padding(14)
+                .background(Color.white)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else {
+            ContentUnavailableView("QR Unavailable", systemImage: "qrcode")
+        }
+        #else
+        Image(systemName: "qrcode")
+            .resizable()
+            .scaledToFit()
+            .frame(width: 160, height: 160)
+        #endif
+    }
+
+    #if canImport(UIKit)
+    private static func makeQRImage(from text: String) -> UIImage? {
+        let context = CIContext()
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+    #endif
+}
+
+// MARK: - Native AVFoundation QR Scanner (iOS)
+
+#if canImport(AVFoundation) && canImport(UIKit)
+private struct CameraQRScannerView: UIViewControllerRepresentable {
+    let onScanned: (String) -> Void
+    let onError: (String) -> Void
+
+    func makeUIViewController(context: Context) -> QRScannerController {
+        let vc = QRScannerController()
+        vc.onScanned = onScanned
+        vc.onError = onError
+        return vc
+    }
+
+    func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
+
+    final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var onScanned: ((String) -> Void)?
+        var onError: ((String) -> Void)?
+        private var captureSession: AVCaptureSession?
+        private var previewLayer: AVCaptureVideoPreviewLayer?
+        private var didDeliver = false
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = .black
+            configureSession()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            previewLayer?.frame = view.bounds
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            stopSession()
+        }
+
+        private func configureSession() {
+            let session = AVCaptureSession()
+            guard let device = AVCaptureDevice.default(for: .video) else {
+                onError?("Camera unavailable on this device. Paste the pairing code below instead.")
+                return
+            }
+            do {
+                let input = try AVCaptureDeviceInput(device: device)
+                guard session.canAddInput(input) else {
+                    onError?("Could not access camera input. Paste the pairing code below instead.")
+                    return
+                }
+                session.addInput(input)
+                let output = AVCaptureMetadataOutput()
+                guard session.canAddOutput(output) else {
+                    onError?("QR scanner unavailable. Paste the pairing code below instead.")
+                    return
+                }
+                session.addOutput(output)
+                output.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+                output.metadataObjectTypes = [.qr]
+
+                let preview = AVCaptureVideoPreviewLayer(session: session)
+                preview.videoGravity = .resizeAspectFill
+                preview.frame = view.bounds
+                view.layer.addSublayer(preview)
+                self.previewLayer = preview
+                self.captureSession = session
+
+                DispatchQueue.global(qos: .userInitiated).async {
+                    session.startRunning()
+                }
+            } catch {
+                onError?("Camera permission denied or unavailable. Paste the pairing code below instead.")
+            }
+        }
+
+        private func stopSession() {
+            let session = captureSession
+            captureSession = nil
+            DispatchQueue.global(qos: .userInitiated).async {
+                session?.stopRunning()
+            }
+        }
+
+        nonisolated func metadataOutput(
+            _ output: AVCaptureMetadataOutput,
+            didOutput metadataObjects: [AVMetadataObject],
+            from connection: AVCaptureConnection
+        ) {
+            guard let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+                  let value = readable.stringValue else { return }
+            MainActor.assumeIsolated {
+                guard !didDeliver else { return }
+                didDeliver = true
+                stopSession()
+                onScanned?(value)
+            }
+        }
+    }
+}
+#endif
+
+// MARK: - 1. Receiver Sheet: Transfer or Restore Existing Vault (Screen 1 & Settings)
+
+public struct RestoreAndTransferSheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onComplete: () -> Void
+
+    private enum RestoreTab: String, CaseIterable, Identifiable {
+        case qrCode = "Scan / Code"
+        case backupFile = "Backup File"
+        case homeBox = "Home Box"
+        var id: String { rawValue }
+    }
+
+    @State private var selectedTab: RestoreTab = .qrCode
+    @State private var pairingURI = ""
+    @State private var showScanner = false
+    @State private var scannerNotice: String?
+
+    @State private var showFileImporter = false
+    @State private var selectedFileData: Data?
+    @State private var selectedFileName: String?
+    @State private var backupPassphrase = ""
+    @State private var revealBackupPass = false
+
+    @State private var homeBoxURL = ""
+    @State private var recoveryWords = ""
+
+    public init(store: SanctuaryStore, onComplete: @escaping () -> Void) {
+        self.store = store
+        self.onComplete = onComplete
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    Picker("Method", selection: $selectedTab) {
+                        ForEach(RestoreTab.allCases) { tab in
+                            Text(tab.rawValue).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+
+                    switch selectedTab {
+                    case .qrCode:
+                        qrTransferSection
+                    case .backupFile:
+                        backupFileSection
+                    case .homeBox:
+                        homeBoxRestoreSection
+                    }
+
+                    if let err = store.errorMessage {
+                        Text(err)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Transfer or Restore")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onComplete() }
+                }
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.data, .item],
+                allowsMultipleSelection: false
+            ) { result in
+                switch result {
+                case let .success(urls):
+                    guard let url = urls.first else { return }
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    do {
+                        selectedFileData = try Data(contentsOf: url)
+                        selectedFileName = url.lastPathComponent
+                        store.errorMessage = nil
+                    } catch {
+                        store.errorMessage = "Could not read backup file: \(error.localizedDescription)"
+                    }
+                case let .failure(err):
+                    store.errorMessage = err.localizedDescription
+                }
+            }
+            .sheet(isPresented: $showScanner) {
+                NavigationStack {
+                    #if canImport(AVFoundation) && canImport(UIKit)
+                    CameraQRScannerView(
+                        onScanned: { code in
+                            pairingURI = code
+                            showScanner = false
+                            scannerNotice = nil
+                            Task {
+                                let ok = await store.claimLocalDeviceTransfer(uri: code)
+                                if ok { onComplete() }
+                            }
+                        },
+                        onError: { msg in
+                            scannerNotice = msg
+                            showScanner = false
+                        }
+                    )
+                    .ignoresSafeArea(edges: .bottom)
+                    #else
+                    Text("Camera scanning is available on iPhone.")
+                    #endif
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Close") { showScanner = false }
+                    }
+                }
+            }
+        }
+    }
+
+    private var qrTransferSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Move from an Old iPhone or Link Your Mac")
+                .font(.headline)
+            Text("On your existing iPhone or Mac Vahren.app, open Settings -> Link / Transfer to New Device on the same Wi-Fi, then scan the QR code or paste the pairing code below.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            #if os(iOS)
+            Button {
+                scannerNotice = nil
+                showScanner = true
+            } label: {
+                Label("Scan Transfer QR Code", systemImage: "qrcode.viewfinder")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(SanctuaryTheme.vaultGold)
+            #endif
+
+            if let scannerNotice {
+                Text(scannerNotice)
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Or paste pairing code:")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                TextField("vahren://transfer?url=...", text: $pairingURI, axis: .vertical)
+                    .font(.system(.footnote, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...4)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .textContentType(nil)
+                    #endif
+            }
+
+            Button {
+                let code = pairingURI
+                Task {
+                    let ok = await store.claimLocalDeviceTransfer(uri: code)
+                    if ok { onComplete() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if store.isAuthenticating { ProgressView() }
+                    Text(store.isAuthenticating ? "Receiving Encrypted Vault..." : "Claim & Link Vault")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(pairingURI.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isAuthenticating)
+        }
+    }
+
+    private var backupFileSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Import Offline Encrypted Backup (.vahren-backup)")
+                .font(.headline)
+            Text("Select an encrypted .vahren-backup file received via AirDrop, USB drive, or Apple Files, then enter the backup passphrase used to create it.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            Button {
+                showFileImporter = true
+            } label: {
+                Label(
+                    selectedFileName ?? "Choose .vahren-backup File",
+                    systemImage: selectedFileData == nil ? "doc.badge.plus" : "checkmark.circle.fill"
+                )
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+
+            HStack(spacing: 8) {
+                Group {
+                    if revealBackupPass {
+                        TextField("Backup passphrase", text: $backupPassphrase)
+                            .font(.system(.body, design: .monospaced))
+                    } else {
+                        SecureField("Backup passphrase", text: $backupPassphrase)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .textContentType(nil)
+                #endif
+
+                Button {
+                    revealBackupPass.toggle()
+                } label: {
+                    Image(systemName: revealBackupPass ? "eye.slash" : "eye")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Button {
+                guard let data = selectedFileData else { return }
+                let pw = backupPassphrase
+                Task {
+                    let ok = await store.importEncryptedBackupData(data, passphrase: pw)
+                    if ok { onComplete() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if store.isAuthenticating { ProgressView().tint(.black) }
+                    Text(store.isAuthenticating ? "Decrypting Backup..." : "Decrypt & Import Vault")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(SanctuaryTheme.vaultGold)
+            .disabled(selectedFileData == nil || backupPassphrase.isEmpty || store.isAuthenticating)
+        }
+    }
+
+    private var homeBoxRestoreSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Disaster Restore from Home Box (No Old Phone Needed)")
+                .font(.headline)
+            Text("Enter your vahren-node Home Box address and your 24-word Home Box Recovery Key to unwrap your root key and replay every encrypted note.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            TextField("http://192.168.1.50:18770", text: $homeBoxURL)
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.URL)
+                .textContentType(nil)
+                #endif
+
+            TextField("Enter all 24 recovery words separated by spaces", text: $recoveryWords, axis: .vertical)
+                .font(.system(.footnote, design: .monospaced))
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(4...8)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .textContentType(nil)
+                #endif
+
+            Button {
+                let words = recoveryWords
+                let url = homeBoxURL
+                Task {
+                    let ok = await store.restoreFromHomeBox(wordsInput: words, relayURL: url)
+                    if ok { onComplete() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if store.isAuthenticating { ProgressView().tint(.black) }
+                    Text(store.isAuthenticating ? "Restoring Encrypted Notes..." : "Restore from Home Box")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(SanctuaryTheme.vaultGold)
+            .disabled(
+                homeBoxURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || recoveryWords.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    || store.isAuthenticating
+            )
+        }
+    }
+}
+
+// MARK: - 2. Sender Sheet: Link / Transfer to New Device (QR + 120s Timer)
+
+public struct SendVaultTransferSheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onDismiss: () -> Void
+    @State private var copiedURI = false
+    @State private var remainingSeconds = 120
+
+    public init(store: SanctuaryStore, onDismiss: @escaping () -> Void) {
+        self.store = store
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    if let banner = store.transferCompletedBanner {
+                        VStack(spacing: 12) {
+                            Image(systemName: "checkmark.shield.fill")
+                                .font(.system(size: 48))
+                                .foregroundStyle(SanctuaryTheme.familySage)
+                            Text("Vault Linked")
+                                .font(.title2.weight(.semibold))
+                            Text(banner)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("Done") { onDismiss() }
+                                .buttonStyle(.borderedProminent)
+                                .tint(SanctuaryTheme.vaultGold)
+                        }
+                        .padding(.top, 24)
+                    } else if let offer = store.activeTransferOffer {
+                        Text("Scan this QR code from Vahren on your new iPhone on the same Wi-Fi.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+
+                        QRCodeImageView(payload: offer.uri)
+                            .frame(maxWidth: 260, maxHeight: 260)
+
+                        Text("Single-use encrypted session · Expires in \(remainingSeconds)s")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(SanctuaryTheme.vaultGold)
+
+                        Button {
+                            #if canImport(UIKit)
+                            UIPasteboard.general.string = offer.uri
+                            #endif
+                            copiedURI = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedURI = false
+                            }
+                        } label: {
+                            Label(copiedURI ? "Copied Pairing Code" : "Copy Pairing Code", systemImage: copiedURI ? "checkmark" : "doc.on.doc")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+
+                        Text("Encrypted end-to-end with XChaCha20-Poly1305. Travel Decoy is never included.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    } else if let err = store.errorMessage {
+                        Text(err)
+                            .font(.subheadline)
+                            .foregroundStyle(.red)
+                    } else {
+                        ProgressView("Starting encrypted transfer session...")
+                            .padding(.top, 40)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Transfer to New Device")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") {
+                        store.stopLocalDeviceTransfer()
+                        onDismiss()
+                    }
+                }
+            }
+            .task {
+                await store.startLocalDeviceTransfer()
+                while !Task.isCancelled {
+                    if let exp = store.activeTransferOffer?.expiresAt {
+                        remainingSeconds = max(0, Int(exp.timeIntervalSinceNow.rounded(.up)))
+                    }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+            .onDisappear {
+                store.stopLocalDeviceTransfer()
+            }
+        }
+    }
+}
+
+// MARK: - 3. Export Offline Encrypted Backup (.vahren-backup via AirDrop / Files)
+
+public struct ExportEncryptedBackupSheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onDismiss: () -> Void
+
+    @State private var passphrase = ""
+    @State private var isRevealed = true
+    @State private var exportedURL: URL?
+    @State private var localError: String?
+    @State private var isExporting = false
+
+    public init(store: SanctuaryStore, onDismiss: @escaping () -> Void) {
+        self.store = store
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Create an encrypted .vahren-backup file you can AirDrop to a new iPhone or save on a USB drive. Travel Decoy is excluded.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+
+                    HStack {
+                        Button {
+                            passphrase = PassphraseGenerator.generate(wordCount: 6)
+                            isRevealed = true
+                            exportedURL = nil
+                        } label: {
+                            Label("Suggest 6 Words", systemImage: "dice.fill")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(SanctuaryTheme.vaultGold)
+
+                        Spacer()
+
+                        Button {
+                            isRevealed.toggle()
+                        } label: {
+                            Image(systemName: isRevealed ? "eye.slash" : "eye")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Group {
+                        if isRevealed {
+                            TextField("Backup passphrase (8+ characters)", text: $passphrase, axis: .vertical)
+                                .font(.system(.body, design: .monospaced))
+                        } else {
+                            SecureField("Backup passphrase (8+ characters)", text: $passphrase)
+                        }
+                    }
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .textContentType(nil)
+                    #endif
+                    .onChange(of: passphrase) { _, _ in
+                        exportedURL = nil
+                        localError = nil
+                    }
+
+                    if let localError {
+                        Text(localError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+
+                    if let exportedURL {
+                        ShareLink(
+                            item: exportedURL,
+                            subject: Text("Vahren Encrypted Vault Backup")
+                        ) {
+                            Label("AirDrop or Save .vahren-backup", systemImage: "square.and.arrow.up")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.familySage)
+
+                        Text("Encrypted file ready. Make sure you keep the backup passphrase above so your new phone can decrypt it.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Button {
+                            let pw = passphrase
+                            isExporting = true
+                            localError = nil
+                            Task {
+                                defer { isExporting = false }
+                                do {
+                                    let data = try await store.exportEncryptedBackupData(passphrase: pw)
+                                    let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                                    let url = FileManager.default.temporaryDirectory
+                                        .appending(path: "Vahren-Backup-\(stamp).vahren-backup")
+                                    try data.write(to: url, options: .atomic)
+                                    exportedURL = url
+                                } catch {
+                                    localError = error.localizedDescription
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isExporting { ProgressView().tint(.black) }
+                                Text(isExporting ? "Encrypting Backup..." : "Prepare Encrypted Backup File")
+                                    .font(.headline)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.vaultGold)
+                        .disabled(passphrase.trimmingCharacters(in: .whitespacesAndNewlines).count < 8 || isExporting)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Encrypted Backup")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { onDismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 4. 24-Word Home Box Recovery Key Sheet
+
+public struct HomeBoxRecoveryKeySheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onDismiss: () -> Void
+
+    @State private var generatedWords: [String] = []
+    @State private var isCreating = false
+    @State private var localError: String?
+    @State private var copiedWords = false
+
+    public init(store: SanctuaryStore, onDismiss: @escaping () -> Void) {
+        self.store = store
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if generatedWords.isEmpty {
+                        Text("Save a 24-Word Home Box Recovery Key")
+                            .font(.headline)
+                        Text("This uploads a small encrypted root capsule to your own vahren-node Home Box and syncs all encrypted notes. If your iPhone is ever lost or destroyed, these 24 words restore your entire vault onto a new phone.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        TextField("http://192.168.1.50:18770", text: $store.relayURL)
+                            .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                            .textContentType(nil)
+                            #endif
+
+                        if let localError {
+                            Text(localError)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+
+                        Button {
+                            isCreating = true
+                            localError = nil
+                            Task {
+                                defer { isCreating = false }
+                                do {
+                                    generatedWords = try await store.createHomeBoxRecoveryKey()
+                                } catch {
+                                    localError = error.localizedDescription
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isCreating { ProgressView().tint(.black) }
+                                Text(isCreating ? "Uploading Encrypted Capsule..." : "Generate 24-Word Key & Sync Home Box")
+                                    .font(.headline)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.vaultGold)
+                        .disabled(store.relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isCreating)
+                    } else {
+                        Label("Encrypted capsule saved on Home Box", systemImage: "checkmark.shield.fill")
+                            .font(.headline)
+                            .foregroundStyle(SanctuaryTheme.familySage)
+
+                        Text("Write down or print these 24 words in order and store them somewhere safe. Vahren never sees them.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(Array(generatedWords.enumerated()), id: \.offset) { idx, word in
+                                HStack {
+                                    Text("\(idx + 1).")
+                                        .font(.caption.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, alignment: .trailing)
+                                    Text(word)
+                                        .font(.system(.subheadline, design: .monospaced).weight(.medium))
+                                    Spacer()
+                                }
+                                .padding(.vertical, 6)
+                                .padding(.horizontal, 10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(SanctuaryTheme.cardBackground)
+                                )
+                            }
+                        }
+
+                        Button {
+                            #if canImport(UIKit)
+                            UIPasteboard.general.string = generatedWords.joined(separator: " ")
+                            #endif
+                            copiedWords = true
+                            Task {
+                                try? await Task.sleep(for: .seconds(2))
+                                copiedWords = false
+                            }
+                        } label: {
+                            Label(copiedWords ? "Copied All 24 Words" : "Copy All 24 Words", systemImage: copiedWords ? "checkmark" : "doc.on.doc")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Home Box Recovery Key")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { onDismiss() }
+                }
+            }
+        }
+    }
+}

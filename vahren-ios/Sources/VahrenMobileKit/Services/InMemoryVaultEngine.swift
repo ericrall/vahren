@@ -45,7 +45,8 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     private var realEntries: [String: JournalEntry] = [:]
     private var decoyEntries: [String: JournalEntry] = [:]
     private var presenceSlots: [String: Data] = [:]
-    private let syntheticRoot = Data(repeating: 0x5A, count: 32)
+    private var storedRelayURL: String?
+    private var syntheticRoot = Data(repeating: 0x5A, count: 32)
 
     public init() {}
 
@@ -94,6 +95,42 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
             throw VaultEngineError.passphraseTooShort
         }
         realPassphrase = updated
+    }
+
+    public func importVault(
+        rootKey: Data,
+        entries: [JournalEntry],
+        relayURL: String?,
+        passphrase: String?
+    ) async throws {
+        guard rootKey.count == 32 else { throw VaultEngineError.corruptVaultData }
+        syntheticRoot = rootKey
+        initialized = true
+        mode = .real
+        if let passphrase, !passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            realPassphrase = passphrase
+        } else if realPassphrase == nil {
+            realPassphrase = nil
+        }
+        if let relayURL, !relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            storedRelayURL = relayURL
+        }
+        for entry in entries {
+            if let existing = realEntries[entry.id], existing.updatedAt > entry.updatedAt {
+                continue
+            }
+            realEntries[entry.id] = entry
+        }
+    }
+
+    public func getRelayURL() async -> String? {
+        mode == .real ? storedRelayURL : nil
+    }
+
+    public func setRelayURL(_ url: String?) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        let trimmed = url?.trimmingCharacters(in: .whitespacesAndNewlines)
+        storedRelayURL = (trimmed?.isEmpty ?? true) ? nil : trimmed
     }
 
     public func unlock(passphrase: String) async throws {

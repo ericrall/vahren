@@ -17,6 +17,7 @@ pub mod memory;
 pub mod pbee_remote;
 pub mod recovery_kit;
 pub mod store;
+pub mod transfer;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -789,6 +790,32 @@ impl SanctuaryVault {
     pub fn save_real_config(&self, cfg: &crate::store::RealVaultConfig) -> Result<(), String> {
         let keys = self.require_real_keys()?;
         self.store.save_real_config(keys, cfg)
+    }
+
+    /// Builds a portable Real-only transfer bundle (`primary_root`, `secondary_root`, Home Box URL,
+    /// and active Inner Hearth entries) for 1-click QR linking with iPhone. Travel Decoy is barred.
+    pub fn build_local_transfer_bundle(&self) -> Result<crate::transfer::TransferredVaultBundle, String> {
+        let keys = self.require_real_keys()?;
+        let cfg = self.store.load_real_config(keys).unwrap_or_default();
+        let listed = self.list_chamber(CHAMBER_INNER_HEARTH)?;
+        let entries = listed
+            .records
+            .into_iter()
+            .map(|r| crate::transfer::TransferredEntry {
+                id: r.id,
+                title: r.title,
+                body: r.body,
+                tags: r.tags,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+            })
+            .collect();
+        Ok(crate::transfer::TransferredVaultBundle::from_raw(
+            &keys.primary_root,
+            Some(&keys.secondary_root),
+            cfg.sync_relay_url,
+            entries,
+        ))
     }
 
     /// Runs a scoped closure with borrowed active `UnlockedKeys` strictly inside Rust RAM

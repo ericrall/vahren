@@ -9,6 +9,9 @@ public protocol VaultEngineProtocol: Sendable {
     func createSanctuaryWithRandomRoot() async throws -> Data
     func rollbackFailedCreation() async
     func setInitialPassphrase(_ updated: String) async throws
+    func importVault(rootKey: Data, entries: [JournalEntry], relayURL: String?, passphrase: String?) async throws
+    func getRelayURL() async -> String?
+    func setRelayURL(_ url: String?) async throws
     func unlock(passphrase: String) async throws
     func unlockWithRootKey(_ rootKey: Data) async throws
     func exportRealRootKey() async throws -> Data

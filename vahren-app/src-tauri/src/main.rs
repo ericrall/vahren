@@ -40,6 +40,10 @@ use vahren_vault::local_models::{
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
+use vahren_vault::transfer::{
+    DeviceTransferOffer, DeviceTransferStatus, LocalTransferServerHandle,
+    start_local_transfer_server,
+};
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
     SearchHit,
@@ -75,6 +79,7 @@ struct AppState {
     managed_llama: Arc<Mutex<ManagedLlamaState>>,
     touchid_epoch: Arc<AtomicU64>,
     picked_shard_paths: Arc<Mutex<HashMap<String, PathBuf>>>,
+    active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -474,6 +479,11 @@ fn lock_sanctuary(
     if let Ok(mut managed) = state.managed_llama.lock() {
         managed.stop();
     }
+    if let Ok(mut tx) = state.active_transfer.lock()
+        && let Some(handle) = tx.take()
+    {
+        handle.stop();
+    }
     let lockdown_err = if constitutional_lockdown.unwrap_or(false) {
         let account = touchid_account_for(&state.vault);
         purge_touchid_keychain(&state.vault, &account).err()
@@ -712,6 +722,53 @@ async fn discover_presence_companions() -> Result<Vec<DiscoveredCompanion>, Stri
     tauri::async_runtime::spawn_blocking(discover_bonjour_companions)
         .await
         .map_err(|e| format!("Bonjour scan worker failed: {e}"))
+}
+
+#[tauri::command]
+fn start_device_transfer(state: State<'_, AppState>) -> Result<DeviceTransferOffer, String> {
+    let bundle = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.build_local_transfer_bundle()?
+    };
+    let handle = start_local_transfer_server(bundle, 120, None)?;
+    let offer = handle.offer.clone();
+    let mut slot = state
+        .active_transfer
+        .lock()
+        .map_err(|_| "Transfer state lock poisoned".to_string())?;
+    if let Some(prev) = slot.take() {
+        prev.stop();
+    }
+    *slot = Some(handle);
+    Ok(offer)
+}
+
+#[tauri::command]
+fn stop_device_transfer(state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut slot) = state.active_transfer.lock()
+        && let Some(prev) = slot.take()
+    {
+        prev.stop();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn device_transfer_status(state: State<'_, AppState>) -> Result<DeviceTransferStatus, String> {
+    let slot = state
+        .active_transfer
+        .lock()
+        .map_err(|_| "Transfer state lock poisoned".to_string())?;
+    Ok(match slot.as_ref() {
+        Some(h) => h.status(),
+        None => DeviceTransferStatus {
+            active: false,
+            claimed: false,
+        },
+    })
 }
 
 #[tauri::command]
@@ -1142,6 +1199,11 @@ fn stop_managed_local_ai(state: State<'_, AppState>) -> Result<LocalRuntimeStatu
     if let Ok(mut managed) = state.managed_llama.lock() {
         managed.stop();
     }
+    if let Ok(mut tx) = state.active_transfer.lock()
+        && let Some(handle) = tx.take()
+    {
+        handle.stop();
+    }
     local_models_status(state)
 }
 
@@ -1558,6 +1620,11 @@ async fn switch_vault_dialog(
     if let Ok(mut managed) = state.managed_llama.lock() {
         managed.stop();
     }
+    if let Ok(mut tx) = state.active_transfer.lock()
+        && let Some(handle) = tx.take()
+    {
+        handle.stop();
+    }
     if let Ok(mut map) = state.picked_shard_paths.lock() {
         map.clear();
     }
@@ -1716,6 +1783,7 @@ fn main() {
         })),
         touchid_epoch: Arc::new(AtomicU64::new(0)),
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
+        active_transfer: Arc::new(Mutex::new(None)),
     };
 
     tauri::Builder::default()
@@ -1741,6 +1809,9 @@ fn main() {
             choose_and_pair_token_dir,
             pair_remote_presence,
             discover_presence_companions,
+            start_device_transfer,
+            stop_device_transfer,
+            device_transfer_status,
             detach_token_dir,
             list_chamber,
             search_all_chambers,

@@ -22,6 +22,8 @@ public final class SanctuaryStore {
     public private(set) var relayHealth: RelayHealthPayload?
     public private(set) var isProbingRelay = false
     public private(set) var isSyncingRelay = false
+    public private(set) var activeTransferOffer: LocalTransferOffer?
+    public private(set) var transferCompletedBanner: String?
     private var syncedInnerSeq: UInt64 = 0
     private var syncedInnerHeadHash: [UInt8] = UniformSyncEnvelope.genesisChainHash
     private var pushedEntryFingerprints: [String: Date] = [:]
@@ -33,6 +35,8 @@ public final class SanctuaryStore {
     private let keychain: KeychainKEKStore
     private let relayClient: RelaySyncClient
     private let presenceServer: LocalPresenceServer
+    private let transferServer = LocalTransferServer()
+    private let transferClient = LocalTransferClient()
 
     public init(
         engine: any VaultEngineProtocol = CryptoKitVaultEngine(),
@@ -200,6 +204,7 @@ public final class SanctuaryStore {
 
     public func lock() async {
         stopMacPresenceBridge()
+        stopLocalDeviceTransfer()
         await engine.lock()
         isUnlocked = false
         activeMode = .real
@@ -298,6 +303,9 @@ public final class SanctuaryStore {
             journalEntries = try await engine.listEntries(in: .myJournal)
             familyEntries = try await engine.listEntries(in: .familyFolder)
             presenceSlotCount = await engine.presenceSlotCount()
+            if activeMode == .real, let savedRelay = await engine.getRelayURL(), relayURL.isEmpty {
+                relayURL = savedRelay
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -342,6 +350,9 @@ public final class SanctuaryStore {
         defer { isProbingRelay = false }
         do {
             relayHealth = try await relayClient.checkHealth(baseURL: relayURL)
+            if activeMode == .real {
+                try? await engine.setRelayURL(relayURL)
+            }
         } catch {
             relayHealth = nil
             errorMessage = error.localizedDescription
@@ -451,12 +462,253 @@ public final class SanctuaryStore {
 
             syncStatus.lastSyncedAt = Date()
             syncStatus.pendingEncryptedFrames = 0
+            try? await engine.setRelayURL(target)
             relayHealth = try? await relayClient.checkHealth(baseURL: target)
             await reloadChambers()
             statusMessage = "Encrypted sync complete (pulled \(pulledCount), pushed \(pushedCount))."
         } catch {
             errorMessage = "Home Box sync failed: \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - Transferability (Encrypted Backup File, Live Local QR Transfer, 24-Word Home Box Restore)
+
+    /// Exports an encrypted `.vahren-backup` (`VHRNBK01`) of the Real vault (Travel Decoy excluded).
+    public func exportEncryptedBackupData(passphrase: String) async throws -> Data {
+        guard isUnlocked, activeMode == .real else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let rootKey = try await engine.exportRealRootKey()
+        let entries = try await engine.listEntries(in: .myJournal)
+        let savedRelay = await engine.getRelayURL() ?? (relayURL.isEmpty ? nil : relayURL)
+        let bundle = TransferredVaultBundle(
+            primaryRoot: rootKey,
+            relayURL: savedRelay,
+            entries: entries
+        )
+        return try EncryptedBackupArchive.seal(bundle: bundle, passphrase: passphrase)
+    }
+
+    /// Imports an encrypted `.vahren-backup` file, preserving its `primary_root` + Home Box URL
+    /// so ongoing sync works immediately on the new iPhone.
+    public func importEncryptedBackupData(
+        _ data: Data,
+        passphrase: String,
+        enableBiometrics: Bool = true
+    ) async -> Bool {
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            let bundle = try EncryptedBackupArchive.open(data: data, passphrase: passphrase)
+            let rootKey = try bundle.decodedPrimaryRoot()
+            let entries = bundle.entries.map { $0.toJournalEntry() }
+            try await engine.importVault(
+                rootKey: rootKey,
+                entries: entries,
+                relayURL: bundle.relayURL,
+                passphrase: passphrase
+            )
+            await finalizeImportedVault(
+                rootKey: rootKey,
+                importedRelayURL: bundle.relayURL,
+                hasPassphrase: true,
+                enableBiometrics: enableBiometrics
+            )
+            statusMessage = "Imported \(entries.count) encrypted notes cleanly."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Starts a single-use 120-second local Wi-Fi transfer offer (QR code + copyable URI) to move
+    /// or link this Real vault onto a new iPhone or Mac.
+    public func startLocalDeviceTransfer() async {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = "Unlock your main vault before starting a device transfer."
+            return
+        }
+        errorMessage = nil
+        transferCompletedBanner = nil
+        do {
+            let rootKey = try await engine.exportRealRootKey()
+            let entries = try await engine.listEntries(in: .myJournal)
+            let savedRelay = await engine.getRelayURL() ?? (relayURL.isEmpty ? nil : relayURL)
+            let bundle = TransferredVaultBundle(
+                primaryRoot: rootKey,
+                relayURL: savedRelay,
+                entries: entries
+            )
+            activeTransferOffer = try await transferServer.start(bundle: bundle, ttlSeconds: 120) { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.activeTransferOffer = nil
+                    self?.transferCompletedBanner = "Transfer complete. The new device now shares your encrypted vault root."
+                }
+            }
+        } catch {
+            activeTransferOffer = nil
+            errorMessage = "Could not start local device transfer: \(error.localizedDescription)"
+        }
+    }
+
+    public func stopLocalDeviceTransfer() {
+        transferServer.stop()
+        activeTransferOffer = nil
+    }
+
+    /// Claims a single-use local Wi-Fi transfer from an existing iPhone or Mac `Vahren.app`.
+    public func claimLocalDeviceTransfer(uri: String, enableBiometrics: Bool = true) async -> Bool {
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            let bundle = try await transferClient.claim(uriString: uri)
+            let rootKey = try bundle.decodedPrimaryRoot()
+            let entries = bundle.entries.map { $0.toJournalEntry() }
+            try await engine.importVault(
+                rootKey: rootKey,
+                entries: entries,
+                relayURL: bundle.relayURL,
+                passphrase: nil
+            )
+            await finalizeImportedVault(
+                rootKey: rootKey,
+                importedRelayURL: bundle.relayURL,
+                hasPassphrase: await engine.hasPassphrase(),
+                enableBiometrics: enableBiometrics
+            )
+            statusMessage = "Linked vault cleanly (\(entries.count) notes transferred)."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Generates a fresh 24-word checksummed Recovery Key, uploads an opaque `VHRNRC01` root
+    /// capsule to the user's Home Box (`vahren-node`), and syncs all notes so a lost phone can
+    /// be recovered cleanly without the old device.
+    public func createHomeBoxRecoveryKey() async throws -> [String] {
+        guard isUnlocked, activeMode == .real else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let target = relayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            throw RelayClientError.invalidURL
+        }
+        let rootKey = try await engine.exportRealRootKey()
+        let (words, entropy23) = HomeBoxRecoveryCapsule.generate24Words()
+        let (capsuleIdHex, blob) = try HomeBoxRecoveryCapsule.sealCapsule(rootKey: rootKey, entropy23: entropy23)
+        _ = try await relayClient.putBackup(baseURL: target, backupIdHex: capsuleIdHex, blob: blob)
+        try? await engine.setRelayURL(target)
+        await syncWithHomeBox()
+        statusMessage = "24-word Home Box Recovery Key saved and synced."
+        return words
+    }
+
+    /// Disaster restore onto a brand-new iPhone strictly from a 24-word Recovery Key and
+    /// the user's own `vahren-node` Home Box address (zero old phone required).
+    public func restoreFromHomeBox(
+        wordsInput: String,
+        relayURL rawRelayURL: String,
+        enableBiometrics: Bool = true
+    ) async -> Bool {
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            let target = try RelaySyncClient.normalizedBaseURL(rawRelayURL).absoluteString
+            let entropy23 = try HomeBoxRecoveryCapsule.parse24Words(wordsInput)
+            let (_, capsuleIdHex) = HomeBoxRecoveryCapsule.deriveCapsuleKeys(entropy23: entropy23)
+            let blob = try await relayClient.getBackup(baseURL: target, backupIdHex: capsuleIdHex)
+            let rootKey = try HomeBoxRecoveryCapsule.openCapsule(blob: blob, entropy23: entropy23)
+
+            let (syncKey, streamId) = try UniformSyncEnvelope.deriveInnerHearthStream(primaryRoot: rootKey)
+            let streamHex = UniformSyncEnvelope.hexString(streamId)
+            let frames = try await relayClient.pullFrames(baseURL: target, streamIdHex: streamHex, afterSeq: 0)
+
+            var expectedSeq: UInt64 = 1
+            var expectedPrev = UniformSyncEnvelope.genesisChainHash
+            var restoredById: [String: JournalEntry] = [:]
+            for frame in frames {
+                let delta = try UniformSyncEnvelope.open(
+                    frame: frame,
+                    syncKey: syncKey,
+                    expectedStreamId: streamId,
+                    expectedSeq: expectedSeq,
+                    expectedPrevHash: expectedPrev
+                )
+                expectedSeq += 1
+                expectedPrev = frame.frameHash
+                switch delta.op {
+                case let .upsertEntry(title, body, tags, updatedAt):
+                    let date = Date(timeIntervalSince1970: TimeInterval(updatedAt))
+                    restoredById[delta.recordId] = JournalEntry(
+                        id: delta.recordId,
+                        chamber: .myJournal,
+                        title: title,
+                        body: body,
+                        tags: tags,
+                        createdAt: date,
+                        updatedAt: date
+                    )
+                case .softDelete:
+                    restoredById.removeValue(forKey: delta.recordId)
+                }
+            }
+
+            let entries = restoredById.values.sorted { $0.updatedAt > $1.updatedAt }
+            try await engine.importVault(
+                rootKey: rootKey,
+                entries: entries,
+                relayURL: target,
+                passphrase: nil
+            )
+            syncedInnerSeq = expectedSeq - 1
+            syncedInnerHeadHash = expectedPrev
+            pushedEntryFingerprints = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0.updatedAt) })
+
+            await finalizeImportedVault(
+                rootKey: rootKey,
+                importedRelayURL: target,
+                hasPassphrase: await engine.hasPassphrase(),
+                enableBiometrics: enableBiometrics
+            )
+            statusMessage = "Restored \(entries.count) encrypted notes from your Home Box."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func finalizeImportedVault(
+        rootKey: Data,
+        importedRelayURL: String?,
+        hasPassphrase: Bool,
+        enableBiometrics: Bool
+    ) async {
+        isInitialized = true
+        self.hasPassphrase = hasPassphrase
+        isUnlocked = true
+        activeMode = .real
+        if let importedRelayURL, !importedRelayURL.isEmpty {
+            relayURL = importedRelayURL
+        }
+        if enableBiometrics {
+            do {
+                try keychain.enableQuickUnlock(rootKey: rootKey)
+                isFaceIdEnabled = true
+            } catch {
+                isFaceIdEnabled = keychain.isEnabled()
+            }
+        }
+        await reloadChambers()
     }
 
     public func markdownExportText() -> String {
