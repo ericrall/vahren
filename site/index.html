@@ -569,8 +569,8 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Private Sanctuary for macOS · Post-Quantum Rust · Open-Source</span>
-        <span class="proof-only">v0.2.0 · Open-Source Rust · NIST FIPS 203 / 205 · Signed macOS .dmg + iOS SDK</span>
+        <span class="calm-only">Private Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
+        <span class="proof-only">v0.3.0 · Open-Source Rust · NIST FIPS 203 / 205 · Notarized macOS .dmg + Native iOS App</span>
       </div>
       <h1>
         <span class="calm-only">Your digital home,<br/>with real walls.</span>
@@ -583,33 +583,37 @@
         Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), zero-dongle two-half <code>OsRng</code> XOR splitting over your own <code>vahren-node</code> Home Box (or open <code>vahren-ios</code> iPhone SDK / optional USB), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) in a signed, Apple-notarized macOS app.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.3.0/Vahren-v0.3.0-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac
+          Download Vahren for Mac (v0.3.0)
+        </a>
+        <a class="btn" href="#download">
+          <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+          iPhone App &amp; Homebrew
         </a>
         <a class="btn" href="./prototype/vahren-prototype.html">
           <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-          Try Interactive Preview in Browser
+          Try in Browser
         </a>
       </div>
-      <p style="margin:10px auto 0;max-width:660px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · Wholly on your Mac · Open and begin · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
+      <p style="margin:10px auto 0;max-width:720px;font-size:12.5px;color:var(--text-muted);text-align:center;">
+        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app in Apple Review · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
       </p>
       <div class="trust-strip">
         <span>Apple-notarized Mac app</span>
         <span>·</span>
-        <span>Zero dongles required</span>
+        <span>Native iPhone Mac Key</span>
         <span>·</span>
-        <span>Wholly on your Mac</span>
+        <span>Zero dongles required</span>
         <span>·</span>
         <span>NIST Category 5 Rust (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
         <span>·</span>
-        <span>1-second Touch ID</span>
+        <span>1-second Touch ID &amp; Face ID</span>
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (v0.2.0 · Apache-2.0 Open Source):</strong>
-        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) build with zero legacy RSA crates, zero Clippy warnings, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
+        <strong>Verifiable Engineering Status (v0.3.0 · Apache-2.0 Open Source):</strong>
+        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, submitted to the Apple App Store) build with zero legacy RSA crates, zero Clippy warnings, 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
 
@@ -929,38 +933,53 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.2.0 · Apple-Notarized · Apache-2.0</div>
+        <div class="sec-eyebrow">v0.3.0 · Apple-Notarized Mac + Native iOS · Apache-2.0</div>
         <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
-          Free, open-source, wholly on your Mac. Signed with Apple Developer ID and notarized by Apple: drag into Applications, open, and begin.
+          Free, open-source, wholly on your own devices. Install on Mac via drag-and-drop or Homebrew, and pair with Vahren for iPhone over local Wi-Fi in one click.
         </p>
 
-        <div class="grid-2">
+        <div class="grid-3">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">Apple-Notarized Mac Installer (.dmg)</span>
-            <h3>Vahren for macOS (Apple Silicon)</h3>
+            <span class="tag gold">macOS · Apple-Notarized v0.3.0</span>
+            <h3>Vahren for Mac (Apple Silicon)</h3>
+            <p style="margin-bottom:12px;">
+              Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with 1-click Bonjour discovery for your iPhone Mac Key. Install via <code>.dmg</code> or one Homebrew command:
+            </p>
+            <div class="cmd-box" style="margin:0 0 14px;padding:10px 12px;">
+              <code id="brewCmd" style="font-size:12px;">brew install --cask ericrall/vahren/vahren</code>
+              <button type="button" class="copy-btn" id="copyBrewBtn" onclick="copyBrewCmd()">Copy</button>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.3.0/Vahren-v0.3.0-macos-arm64.dmg">
+                Download .dmg (5.3 MB) &rarr;
+              </a>
+              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.3.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
+            </div>
+          </div>
+
+          <div class="card" style="border-color:rgba(16,185,129,0.38);">
+            <span class="tag emerald">iPhone · Submitted to App Store</span>
+            <h3>Vahren for iPhone (iOS 18+)</h3>
             <p style="margin-bottom:14px;">
-              Download the signed, Apple-notarized drag-to-Applications <strong>.dmg installer</strong> (<code>RALL DIGITAL LLC</code>), drag Vahren into Applications, and open immediately. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is open in the repo.
+              Native SwiftUI local vault with 256-bit Apple <code>CryptoKit</code> encryption, hardware-gated Face ID Keychain quick-unlock, Travel Decoy, Emergency Lockdown, and zero-dongle <strong>Mac Key</strong> over local Wi-Fi (<code>_vahren-pbee._tcp</code>). Currently in Apple App Review (<code>v1.0.0</code>, Data Not Collected).
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
-                Download Vahren .dmg (5.2 MB) &rarr;
-              </a>
-              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha" target="_blank" rel="noopener">Checksums &amp; Release Notes</a>
-              <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/tree/main/vahren-ios" target="_blank" rel="noopener">Inspect SwiftUI Source</a>
+              <a class="btn" href="./privacy/">iOS Privacy Policy</a>
             </div>
           </div>
 
           <div class="card">
-            <span class="tag blue">Open Code, Linux CLI &amp; Verification</span>
-            <h3>Inspect Every Line &amp; Standalone CLI</h3>
+            <span class="tag blue">CLI, Home Box &amp; Verification</span>
+            <h3>Inspect Every Line &amp; Self-Host</h3>
             <p style="margin-bottom:14px;">
-              Read the full Rust codebase yourself, run the test suite in 60 seconds, inspect our open Internal Review, or grab standalone Linux/macOS <code>vahren-cli</code> &amp; <code>vahren-node</code> binaries with SHA-256 checksums.
+              Audit the Rust codebase, run the full test suite in 60 seconds, or install standalone <code>vahren-cli</code> and your own <code>vahren-node</code> Home Box via Homebrew (<code>brew install ericrall/vahren/vahren-node</code>).
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
-              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener">Reproducible Builds</a>
-              <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">Source on GitHub</a>
+              <a class="btn" href="./prototype/vahren-prototype.html">Try in Browser</a>
+              <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
             </div>
           </div>
         </div>
@@ -1052,7 +1071,8 @@
     <div><strong>Vahren</strong> · Your Digital Home, With Real Walls · Open-Source Apache-2.0.</div>
     <div class="footer-links">
       <a class="footer-link" href="./guide/">Plain-English Privacy Guide</a>
-      <a class="footer-link" href="https://vahren.rall.digital/">vahren.rall.digital</a>
+      <a class="footer-link" href="./privacy/">Privacy Policy</a>
+      <a class="footer-link" href="https://github.com/ericrall/homebrew-vahren" target="_blank" rel="noopener">Homebrew Tap</a>
       <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
       <span style="padding:0 6px;">Quiet software · Apache-2.0</span>
     </div>
@@ -1075,6 +1095,17 @@
         setMode(cur === 'calm' ? 'proof' : 'calm');
       }
     });
+
+    function copyBrewCmd() {
+      const cmd = document.getElementById('brewCmd').textContent;
+      const btn = document.getElementById('copyBrewBtn');
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(cmd).then(() => {
+          btn.textContent = 'Copied';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1800);
+        }).catch(() => {});
+      }
+    }
 
     function copyCargoCmd() {
       const cmd = document.getElementById('cargoCmd').textContent;
