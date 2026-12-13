@@ -5,8 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUNDLE_DIR="$APP_ROOT/Vahren.app"
 
-echo "Building Vahren v0.2.0 release binaries (desktop + standalone CLI)..."
-(cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli)
+echo "Building Vahren v0.3.0 release binaries (desktop + standalone CLI + Home Box node)..."
+(cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
 rm -rf "$BUNDLE_DIR"
@@ -50,13 +50,19 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.2.0</string>
+  <string>0.3.0</string>
   <key>CFBundleVersion</key>
-  <string>2</string>
+  <string>3</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_vahren-pbee._tcp</string>
+  </array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Vahren uses your local Wi-Fi network only when you scan for a nearby iPhone Mac Key or connect to your own Home Box (vahren-node).</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Vahren uses your microphone strictly offline to record private voice memos encrypted on your Mac.</string>
 </dict>

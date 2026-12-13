@@ -38,6 +38,7 @@ use vahren_vault::local_models::{
     verify_model_file_format_and_sha256, write_model_sha_sidecar,
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
+use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
@@ -704,6 +705,13 @@ fn pair_remote_presence(
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
     guard.pair_remote_presence(&endpoint_url)
+}
+
+#[tauri::command]
+async fn discover_presence_companions() -> Result<Vec<DiscoveredCompanion>, String> {
+    tauri::async_runtime::spawn_blocking(discover_bonjour_companions)
+        .await
+        .map_err(|e| format!("Bonjour scan worker failed: {e}"))
 }
 
 #[tauri::command]
@@ -1732,6 +1740,7 @@ fn main() {
             set_preferred_ai_model,
             choose_and_pair_token_dir,
             pair_remote_presence,
+            discover_presence_companions,
             detach_token_dir,
             list_chamber,
             search_all_chambers,

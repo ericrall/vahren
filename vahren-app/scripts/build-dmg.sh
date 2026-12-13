@@ -27,7 +27,7 @@ BUNDLE_DIR="$APP_ROOT/Vahren.app"
 ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements.plist"
 SIGNED_ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements-signed.plist"
 PROVISION_PROFILE="${VAHREN_PROVISIONING_PROFILE:-$HOME/.apple-signing-archive/vahren-devid.provisionprofile}"
-VERSION="${VAHREN_VERSION:-0.2.0-alpha}"
+VERSION="${VAHREN_VERSION:-0.3.0}"
 ARCH="$(uname -m)"
 OUT_DIR="${VAHREN_DMG_OUT_DIR:-$APP_ROOT/dist}"
 DMG_NAME="Vahren-v${VERSION}-macos-${ARCH}.dmg"
@@ -206,17 +206,17 @@ ln -s /Applications "$STAGE_DIR/Applications"
 
 if [ "$IS_NOTARIZED" -eq 1 ]; then
   cat > "$STAGE_DIR/How to Install.txt" <<'TXT'
-Welcome to Vahren — Vault-Grade Security, Paper-Notebook Simplicity.
+Welcome to Vahren: Your digital home, with real walls.
 
 1. Drag Vahren.app into the Applications folder.
 2. Open Vahren from Applications (or Spotlight).
 
 Signed with Apple Developer ID and notarized by Apple (RALL DIGITAL LLC).
-Your vault stays 100% local on your Mac — no account, no cloud, no tracking.
+Your vault stays 100% local on your Mac: no account, no cloud, no tracking.
 TXT
 else
   cat > "$STAGE_DIR/How to Install.txt" <<'TXT'
-Welcome to Vahren — Vault-Grade Security, Paper-Notebook Simplicity.
+Welcome to Vahren: Your digital home, with real walls.
 
 1. Drag Vahren.app into the Applications folder.
 2. Open Vahren from Applications (or Spotlight).

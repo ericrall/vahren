@@ -68,6 +68,9 @@ const state = {
   syncHealth: null,
   syncRelayDraft: "",
   syncBusy: false,
+  discoveredCompanions: [],
+  scanningCompanions: false,
+  scannedCompanionsOnce: false,
   guardianNames: [
     "Home Fireproof Safe",
     "Partner / Spouse",
@@ -1815,6 +1818,32 @@ function renderSettingsPanel() {
                 : "Not paired (Standard Mac encryption active)"
             }</strong> · Sealed entries: ${s.pbee_record_count}
           </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanions" ${state.scanningCompanions || state.busy ? "disabled" : ""}>
+              ${state.scanningCompanions ? "Scanning Local Wi-Fi…" : "Scan Nearby iPhone / Home Box"}
+            </button>
+            <span style="font-size:12px;color:var(--ink-soft);">Auto-discovers iPhones running Mac Key (<code>_vahren-pbee._tcp</code>) on the same Wi-Fi.</span>
+          </div>
+          ${
+            state.discoveredCompanions.length
+              ? `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+                  ${state.discoveredCompanions
+                    .map(
+                      (c) => `
+                    <div class="mono-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;">
+                      <div>
+                        <strong>${esc(c.name)}</strong> <span style="opacity:.75;">(${esc(c.service_kind)})</span><br/>
+                        <span style="font-size:12px;opacity:.8;">${esc(c.endpoint_url)}${c.reachable ? " · Ready" : " · Responding via Bonjour"}</span>
+                      </div>
+                      <button type="button" class="btn btn-gold btn-sm" data-pair-companion-url="${esc(c.endpoint_url)}" ${state.busy ? "disabled" : ""}>Pair 1-Click</button>
+                    </div>`
+                    )
+                    .join("")}
+                </div>`
+              : state.scannedCompanionsOnce && !state.scanningCompanions
+                ? `<div class="mono-box" style="margin-bottom:12px;opacity:.85;">No nearby iPhone Mac Key detected yet. Open Vahren on your iPhone, tap <strong>Mac Key -> Activate Mac Presence Key</strong> on the same Wi-Fi, then scan again, or paste its address below.</div>`
+                : ""
+          }
           <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
             <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Home Box or Tailscale IP)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : state.syncConfig && state.syncConfig.relay_url ? state.syncConfig.relay_url : "")}" style="flex:1;min-width:240px;" required />
             <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Pair Home Box / Companion</button>
@@ -2913,7 +2942,44 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // Zero-Dongle Home Box / Companion Presence + Optional USB Folder
+  // Zero-Dongle Home Box / Companion Presence + Bonjour 1-Click Scan + Optional USB Folder
+  document.getElementById("btnScanCompanions")?.addEventListener("click", async () => {
+    try {
+      state.scanningCompanions = true;
+      render();
+      const found = await invoke("discover_presence_companions");
+      state.discoveredCompanions = Array.isArray(found) ? found : [];
+      state.scannedCompanionsOnce = true;
+      if (state.discoveredCompanions.length > 0) {
+        showToast(`Found ${state.discoveredCompanions.length} nearby Vahren companion(s).`, "success");
+      } else {
+        showToast("No nearby iPhone Mac Key found on local Wi-Fi.", "info");
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.scanningCompanions = false;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-pair-companion-url]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const url = btn.getAttribute("data-pair-companion-url");
+      if (!url) return;
+      try {
+        state.busy = true;
+        render();
+        const updated = await invoke("pair_remote_presence", { endpointUrl: url });
+        state.status = updated;
+        showToast(`Paired with ${url}.`, "success");
+      } catch (err) {
+        showToast(String(err), "error");
+      } finally {
+        state.busy = false;
+        render();
+      }
+    });
+  });
   document.getElementById("remotePresenceForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const url = (document.getElementById("remotePresenceUrl")?.value || "").trim();

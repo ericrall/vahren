@@ -15,9 +15,12 @@
 //! - Pure `std::net::TcpStream` with strict URL validation and tight timeouts (`forbid(unsafe_code)`, zero RSA).
 
 use std::io::{Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::Path;
-use std::time::Duration;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
 
 use vahren_core::pbee::{
     EphemeralHandle, NodeShare, PresenceProof, TokenShare, pbee_materialize, pbee_split,
@@ -34,6 +37,18 @@ const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(800);
 const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(8);
 const MAX_REMOTE_SHARE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap
+pub const BONJOUR_PBEE_SERVICE_TYPE: &str = "_vahren-pbee._tcp";
+
+/// A nearby iPhone Mac Key or self-hosted `vahren-node` discovered over Bonjour (`_vahren-pbee._tcp`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoveredCompanion {
+    pub name: String,
+    pub host: String,
+    pub port: u16,
+    pub endpoint_url: String,
+    pub service_kind: String,
+    pub reachable: bool,
+}
 
 /// Unified destination for the second half (`S_token`) of a two-half PBEE split.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,4 +387,232 @@ fn http_exchange(
         .ok_or_else(|| format!("Malformed HTTP status line: {status_line}"))?;
     let resp_body = Zeroizing::new(raw[header_end + 4..].to_vec());
     Ok((status_code, resp_body))
+}
+
+/// Discovers nearby iPhone Mac Key companions and Home Boxes advertising `_vahren-pbee._tcp`
+/// on the local network using macOS Bonjour (`dns-sd`).
+pub fn discover_bonjour_companions() -> Vec<DiscoveredCompanion> {
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let browse_output = run_bounded_dnssd(
+            &["-B", BONJOUR_PBEE_SERVICE_TYPE, "local."],
+            Duration::from_millis(1200),
+            None,
+        );
+        let instances = parse_dnssd_browse_instances(&browse_output, BONJOUR_PBEE_SERVICE_TYPE);
+        let mut results = Vec::new();
+        for name in instances.into_iter().take(12) {
+            let lookup_output = run_bounded_dnssd(
+                &["-L", &name, BONJOUR_PBEE_SERVICE_TYPE, "local."],
+                Duration::from_millis(900),
+                Some(" can be reached at "),
+            );
+            let Some((host, port)) = parse_dnssd_lookup_target(&lookup_output) else {
+                continue;
+            };
+            let resolved_host = resolve_preferred_ipv4(&host, port).unwrap_or_else(|| host.clone());
+            let endpoint_url = format!("http://{resolved_host}:{port}");
+            let (reachable, service_kind) = probe_companion_service_kind(&endpoint_url);
+            results.push(DiscoveredCompanion {
+                name,
+                host,
+                port,
+                endpoint_url,
+                service_kind,
+                reachable,
+            });
+        }
+        results
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_bounded_dnssd(args: &[&str], max_wait: Duration, stop_needle: Option<&str>) -> String {
+    let Ok(mut child) = Command::new("/usr/bin/dns-sd")
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return String::new();
+    };
+    let Some(mut stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return String::new();
+    };
+
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    let needle = stop_needle.map(|s| s.to_string());
+    let reader_handle = std::thread::spawn(move || {
+        let mut collected = String::new();
+        let mut buf = [0u8; 2048];
+        while let Ok(n) = stdout.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            collected.push_str(&String::from_utf8_lossy(&buf[..n]));
+            if let Some(ref want) = needle
+                && collected.contains(want.as_str())
+            {
+                break;
+            }
+            if collected.len() > 32 * 1024 {
+                break;
+            }
+        }
+        let _ = tx.send(collected);
+    });
+
+    let deadline = Instant::now() + max_wait;
+    let out = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            let _ = child.kill();
+            let _ = child.wait();
+            break rx.recv_timeout(Duration::from_millis(250)).unwrap_or_default();
+        }
+        match rx.recv_timeout(remaining.min(Duration::from_millis(80))) {
+            Ok(data) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break data;
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break String::new();
+            }
+        }
+    };
+    let _ = reader_handle.join();
+    out
+}
+
+#[cfg(target_os = "macos")]
+fn resolve_preferred_ipv4(host: &str, port: u16) -> Option<String> {
+    let addrs: Vec<SocketAddr> = (host, port).to_socket_addrs().ok()?.collect();
+    for addr in &addrs {
+        if let SocketAddr::V4(v4) = addr {
+            return Some(v4.ip().to_string());
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn probe_companion_service_kind(base_url: &str) -> (bool, String) {
+    match http_exchange(
+        base_url,
+        "GET",
+        "/v1/health",
+        None,
+        &[],
+        PROBE_CONNECT_TIMEOUT,
+        PROBE_IO_TIMEOUT,
+    ) {
+        Ok((200, body)) => {
+            let text = String::from_utf8_lossy(&body);
+            if text.contains("vahren-ios") {
+                (true, "iPhone Mac Key".to_string())
+            } else if text.contains("vahren-relay") || text.contains("vahren-node") {
+                (true, "Home Box (vahren-node)".to_string())
+            } else {
+                (true, "Vahren Companion".to_string())
+            }
+        }
+        _ => (false, "Nearby Presence Device".to_string()),
+    }
+}
+
+/// Parses `dns-sd -B <service_type> local.` output into unique active instance names.
+pub fn parse_dnssd_browse_instances(output: &str, service_type: &str) -> Vec<String> {
+    let needle = format!("{}.", service_type.trim_end_matches('.'));
+    let mut instances: Vec<String> = Vec::new();
+    for line in output.lines() {
+        let trimmed = line.trim();
+        let mut parts = trimmed.split_whitespace();
+        let Some(_ts) = parts.next() else { continue };
+        let Some(action) = parts.next() else { continue };
+        if action != "Add" && action != "Rmv" {
+            continue;
+        }
+        let Some(idx) = line.find(&needle) else {
+            continue;
+        };
+        let raw_name = line[idx + needle.len()..].trim();
+        if raw_name.is_empty() {
+            continue;
+        }
+        let name = unescape_dnssd_name(raw_name);
+        if action == "Add" {
+            if !instances.iter().any(|existing| existing == &name) {
+                instances.push(name);
+            }
+        } else {
+            instances.retain(|existing| existing != &name);
+        }
+    }
+    instances
+}
+
+/// Parses `dns-sd -L <instance> <type> local.` output into `(host, port)`.
+pub fn parse_dnssd_lookup_target(output: &str) -> Option<(String, u16)> {
+    for line in output.lines() {
+        let Some((_, rest)) = line.split_once(" can be reached at ") else {
+            continue;
+        };
+        let Some(host_port) = rest.split_whitespace().next() else {
+            continue;
+        };
+        let Some((raw_host, raw_port)) = host_port.rsplit_once(':') else {
+            continue;
+        };
+        let host = raw_host.trim_end_matches('.').to_string();
+        let Ok(port) = raw_port.parse::<u16>() else {
+            continue;
+        };
+        if !host.is_empty() && port > 0 {
+            return Some((host, port));
+        }
+    }
+    None
+}
+
+fn unescape_dnssd_name(raw: &str) -> String {
+    raw.replace("\\032", " ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_dnssd_browse_instances_and_handles_add_rmv() {
+        let sample = "\
+Browsing for _vahren-pbee._tcp.local.
+Timestamp     A/R    Flags  if Domain               Service Type         Instance Name
+13:52:25.528  Add        3  14 local.               _vahren-pbee._tcp.   Vahren Mac Key
+13:52:25.529  Add        3  14 local.               _vahren-pbee._tcp.   Eric\\032iPhone
+13:52:25.530  Add        3   1 local.               _vahren-pbee._tcp.   Vahren Mac Key
+13:52:25.531  Rmv        2  14 local.               _vahren-pbee._tcp.   Eric\\032iPhone
+";
+        let found = parse_dnssd_browse_instances(sample, BONJOUR_PBEE_SERVICE_TYPE);
+        assert_eq!(found, vec!["Vahren Mac Key".to_string()]);
+    }
+
+    #[test]
+    fn parses_dnssd_lookup_host_and_port() {
+        let sample = "\
+Lookup Vahren Mac Key._vahren-pbee._tcp.local.
+13:52:31.150  Vahren\\032Mac\\032Key._vahren-pbee._tcp.local. can be reached at Erics-iPhone.local.:18771 (interface 14)
+";
+        let target = parse_dnssd_lookup_target(sample);
+        assert_eq!(target, Some(("Erics-iPhone.local".to_string(), 18771)));
+    }
 }
