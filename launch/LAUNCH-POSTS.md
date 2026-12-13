@@ -1,54 +1,54 @@
-# Vahren — Ready-to-Post Launch & Outreach Kit (`v0.2.0`)
+# Vahren: Ready-to-Post Launch & Outreach Kit (`v0.2.0`)
 
 > **Live URLs:** https://vahren.rall.digital · Plain-English Guide: https://vahren.rall.digital/guide/ · Repo: https://github.com/ericrall/vahren · Signed & Apple-Notarized macOS `.dmg`: https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha  
-> **Quiet software:** Wholly self-contained site and app — zero cookies, zero external fonts, zero analytics.
+> **Quiet software:** Wholly self-contained site and app. Zero cookies, zero external fonts, zero analytics.
 
 ---
 
 ## 1. Hacker News (`Show HN`)
 
 **Title:**
-`Show HN: Vahren – Your digital home, with real walls (post-quantum local Rust sanctuary for macOS)`
+`Show HN: Vahren: Your digital home, with real walls (NIST Category 5 Rust sanctuary for macOS)`
 
 **URL:** `https://vahren.rall.digital` *(or `https://github.com/ericrall/vahren`)*
 
 **Top-Level Author Comment (post immediately after submission):**
-> Hi HN — I built **Vahren** (`Apache-2.0`, Apple Silicon signed & notarized `.dmg`), a calm macOS sanctuary designed to hold your writing, vital records, voice memos, and a private on-device AI wholly on your own machine — backed by architectural math chosen to last decades.
+> Hi HN. I built **Vahren** (`Apache-2.0`, Apple Silicon signed & notarized `.dmg`), a native macOS sanctuary designed to hold your writing, vital records, voice memos, and a private on-device AI wholly on your own machine, built on NIST's highest post-quantum tier (Category 5).
 >
 > **What opens up when the walls are real:**
-> - **Candid writing & indoors AI (`127.0.0.1`):** Keep unfinished drafts, major decisions, and personal archives in one room with 1-click local AI (`llama-server` or Ollama) and volatile in-RAM memory linking years of your own writing — staying completely off cloud GPUs (especially relevant after *U.S. v. Heppner* confirmed consumer AI chats carry no automatic courtroom privilege).
+> - **Candid writing & indoors AI (`127.0.0.1`):** Keep unfinished drafts, major decisions, and personal archives in one room with 1-click local AI (`llama-server` or Ollama) and volatile in-RAM memory linking years of your own writing. Staying off remote GPUs matters more than ever after *U.S. v. Heppner* confirmed consumer AI chats carry no automatic courtroom privilege.
 > - **Health, therapy & spoken memos:** Keep therapy takeaways, lab PDFs, and locally transcribed `whisper-cli` voice notes in uniform encrypted storage invisible to Spotlight.
 > - **Sealed letters for your doctor or lawyer (`*.vahren-counsel`):** Draft sensitive timelines privately on your Mac and export a standalone encrypted `.vahren-counsel` file that opens only with the key you hand your retained attorney or clinician.
-> - **Quiet composure, wherever you go:** Optionally split sensitive records across your Mac and a pocket USB key (`S_node = C XOR S_token` — apart, either half is statistically pure random noise leaking mathematically 0 bits; together in your hands, your archive opens whole). Travel Decoy opens a calm ordinary room on the road, and `⌘⇧L` closes the door while clearing active memory and Apple Data Protection Keychain Touch ID wrapping immediately.
+> - **Quiet composure, wherever you go:** Optionally split sensitive records across your Mac and a pocket USB key (`S_node = C XOR S_token`). Apart, either half is pure random noise and mathematically impossible to decode alone, even with infinite compute; together in your hands, your archive opens whole. Travel Decoy opens an ordinary room on the road, and `⌘⇧L` closes the door while clearing active memory and Apple Data Protection Keychain Touch ID wrapping immediately.
 >
 > **Built for the next fifty years (pure Rust, `forbid(unsafe_code)`, no legacy RSA in `Cargo.lock`):**
 > - **`vahren-vault` + `Vahren.app` (Tauri v2, CSP `connect-src 'none'`):** Bounded Argon2id dual-slot headers, 512B/4KiB bucket-padded `XChaCha20-Poly1305` SQLite (`PRAGMA secure_delete = ON`, `wal_checkpoint(TRUNCATE)` on lock), atomic Re-Key & Compact crypto-shredding, and `vahren-cli inspect vault.db --json` forensic proof.
-> - **Hardware-gated Touch ID (`vahren-macos-keychain`):** In-process Objective-C bridge storing a random 32-byte KEK in Apple's Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) — raw passphrase stays off disk; unsigned builds disable Touch ID rather than downgrading.
-> - **Post-quantum core (`vahren-core`):** RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory hybrid KEM, `fips205` (`SLH-DSA`) Merkle inclusion proofs, 2-of-2 XOR physical splitting, and an RFC 9576 Split-Attester Blinded Token PoC.
+> - **Hardware-gated Touch ID (`vahren-macos-keychain`):** In-process Objective-C bridge storing a random 32-byte KEK in Apple's Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`). Raw passphrase stays off disk; unsigned builds disable Touch ID rather than downgrading.
+> - **Post-quantum core (`vahren-core`):** RustCrypto NIST Category 5 `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory hybrid KEM, `fips205` (`SLH-DSA`) Merkle inclusion proofs, 2-of-2 XOR physical splitting, and an RFC 9576 Split-Attester Blinded Token PoC.
 > - **Plain-English Guide:** https://vahren.rall.digital/guide/ (includes an interactive 2-of-2 physical-split simulator).
 >
-> We also completed a full line-by-line internal code review across all 9 Rust crates, Objective-C Keychain bridge, C-FFI handle registry, Tauri IPC, and frontend JS, fixing 16 findings documented openly in `security/INTERNAL-SECURITY-REVIEW.md`. Everything is Apache-2.0 — inspect the masonry and tell me where you can break it.
+> We also completed a full line-by-line internal code review across all 9 Rust crates, Objective-C Keychain bridge, C-FFI handle registry, Tauri IPC, and frontend JS, fixing 16 findings documented openly in `security/INTERNAL-SECURITY-REVIEW.md`. Everything is Apache-2.0. Inspect the masonry and tell me where you can break it.
 
 ---
 
 ## 2. r/privacy & r/LocalLLaMA
 
 **Title:**
-`I built Vahren: your digital home, with real walls — wholly local Rust sanctuary for macOS with 2-of-2 USB physical splitting, Touch ID, and 127.0.0.1 AI (signed & notarized)`
+`I built Vahren: your digital home, with real walls. Wholly local NIST Category 5 Rust sanctuary for macOS with 2-of-2 USB splitting, Touch ID, and 127.0.0.1 AI`
 
 **Body:**
 > Most apps make you choose between rented cloud convenience (where a company holds the spare key to your archive) or brittle DIY setups that feel like maintaining a server rack.
 >
-> I built **Vahren** (`Apache-2.0`, Apple-notarized `.dmg` for Apple Silicon) to feel like stepping into a quiet private study with thick walls:
+> I built **Vahren** (`Apache-2.0`, Apple-notarized `.dmg` for Apple Silicon) to feel like stepping into a private study with thick walls:
 >
 > **What you keep inside:**
 > 1. **Candid writing & indoors AI:** Connect strictly over raw loopback `127.0.0.1` to managed `llama-server` (`18434`/`1234`) or Ollama (`11434`), with volatile in-RAM memory linking years of your own writing. WebView CSP enforces `connect-src 'none'`.
 > 2. **Health, therapy & spoken memos:** Keep encrypted voice recordings with local `whisper-cli` transcription and lab PDFs in uniform padded SQLite storage off Spotlight.
 > 3. **Sealed letters for your doctor or lawyer:** Draft sensitive timelines offline and seal selected records into a standalone `.vahren-counsel` file that opens only with the key you hand them.
-> 4. **Quiet composure on the road:** Keep one half of sensitive records on your Mac and carry the other half on a pocket USB drive (`S_node = C XOR S_token` — apart, either piece is pure random noise; together in your hands, your archive opens whole). Plus a calm **Travel Decoy** room and instant `⌘⇧L` Touch ID lockdown.
+> 4. **Quiet composure on the road:** Keep one half of sensitive records on your Mac and carry the other half on a pocket USB drive (`S_node = C XOR S_token`). Apart, either piece is pure random noise and mathematically impossible to decode alone; together in your hands, your archive opens whole. Includes an ordinary **Travel Decoy** room and instant `⌘⇧L` Touch ID lockdown.
 >
-> **Links (quiet software — zero cookies, zero trackers, open and begin):**
-> - Site (including plain-English *"Who could try to get in — and why the walls hold"*): https://vahren.rall.digital
+> **Links (quiet software: zero cookies, zero trackers, open and begin):**
+> - Site (including plain-English *"Who could try to get in, and why the walls hold"*): https://vahren.rall.digital
 > - Plain-English Guide + live 2-of-2 physical-split simulator: https://vahren.rall.digital/guide/
 > - Source & 16-finding Internal Review: https://github.com/ericrall/vahren (`security/INTERNAL-SECURITY-REVIEW.md`)
 > - Apple-notarized `.dmg` & CLI binaries: https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha
@@ -58,7 +58,7 @@
 ## 3. r/rust, r/cryptography & Lobste.rs (Adversarial Code Review Post)
 
 **Title:**
-`Vahren: Pure-Rust (forbid(unsafe_code), zero-RSA) post-quantum local sanctuary, FIPS 203/205 core, macOS Data Protection Keychain bridge & internal review`
+`Vahren: Pure-Rust (forbid(unsafe_code), zero-RSA) NIST Category 5 local sanctuary, FIPS 203/205 core, macOS Data Protection Keychain bridge & internal review`
 
 **Body:**
 > Sharing **Vahren** (`Apache-2.0`), an open-source local encrypted sanctuary (`vahren-core` + `vahren-app` 8-crate Rust workspace + Swift 6.2 `vahren-ios` SDK) for adversarial review.
@@ -84,11 +84,11 @@
 
 ## 4. X / Bluesky / Mastodon Thread (4 Posts)
 
-- **1/4:** Your digital home, with real walls. I built **Vahren** — a calm, Apple-notarized macOS sanctuary where you keep your writing, vital records, voice memos, and a private on-device AI wholly on your Mac, open in 1 second with Touch ID. https://vahren.rall.digital
+- **1/4:** Your digital home, with real walls. I built **Vahren**, a native Apple-notarized macOS sanctuary where you keep your writing, vital records, voice memos, and a private on-device AI wholly on your Mac, open in 1 second with Touch ID. https://vahren.rall.digital
 - **2/4:** What opens up when the walls are real:
   1. Candid writing + indoors on-device AI (`127.0.0.1`) that remembers years of your history
   2. Health, therapy & locally transcribed voice memos off Spotlight
   3. Sealed `.vahren-counsel` letters for your doctor or lawyer
   4. Quiet composure anywhere: two-key USB physical splitting, Travel Decoy & `⌘⇧L`
-- **3/4:** Built for the next fifty years in memory-safe Rust on NIST post-quantum standards (`ML-KEM-1024`, `SLH-DSA`), plus optional 2-of-2 physical splitting where your Mac and a pocket USB key each hold pure random noise until they meet in your hands. Try the live simulator in our 5-minute plain-English guide: https://vahren.rall.digital/guide/
+- **3/4:** Built for the next fifty years in memory-safe Rust on NIST's highest post-quantum tier (Category 5: `ML-KEM-1024` and `SLH-DSA`). Add optional 2-of-2 physical splitting and a stolen laptop alone is mathematically impossible to decode, even with infinite compute. Try the live simulator: https://vahren.rall.digital/guide/
 - **4/4:** 100% open-source (`Apache-2.0`), wholly on your Mac, open and begin. Read the code and our 16-finding internal engineering review directly on GitHub: https://github.com/ericrall/vahren

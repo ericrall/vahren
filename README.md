@@ -1,34 +1,34 @@
 # Vahren
 
 **Your digital home, with real walls.**  
-Keep your writing, records, voice notes, and a private on-device AI inside one calm macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST post-quantum standards — with optional two-key physical splitting that brings your archive together only when your Mac and pocket key meet in your hands.
+Keep your writing, records, voice notes, and a private on-device AI inside one native macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST's highest post-quantum tier (Category 5), with optional two-key physical splitting that is mathematically impossible to decode from one drive alone.
 
 - **Site & Interactive Preview:** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
 - **Plain-English Privacy Guide (with live 2-of-2 key simulator):** https://vahren.rall.digital/guide/
 - **Download for macOS (Apple Silicon, Apple-notarized `.dmg`):** [Vahren-v0.2.0-alpha-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg) · [Release Notes & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha)
-- **Open-Source Internal Review (16 Remediated Findings):** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md) *(Apache-2.0 — inspect every line and test yourself)*
+- **Open-Source Internal Review (16 Remediated Findings):** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md) *(Apache-2.0: inspect every line and test yourself)*
 
 ---
 
 ## What Opens Up When the Walls Are Real
 
-When the door truly closes behind you, the internal censor steps off duty. Keep the full, unedited weight of a real life in calm order:
+When the door truly closes behind you, the internal censor steps off duty. Keep the full, unedited weight of a real life in clear order:
 
 1. **Candid Writing & Private On-Device AI (`127.0.0.1`):** Keep unfinished drafts, career pivots, creative work, and candid reflections inside one quiet room. Awaken 1-click on-device AI (`llama-server` / Ollama) and volatile in-RAM memory that connects threads across years of your own writing while staying wholly indoors.
-2. **Health, Therapy & Voice Memos:** Speak aloud after therapy, track symptoms and doctor questions, and keep lab PDFs alongside local `whisper-cli` transcripts — tucked inside one uniform encrypted file invisible to macOS Spotlight.
+2. **Health, Therapy & Voice Memos:** Speak aloud after therapy, track symptoms and doctor questions, and keep lab PDFs alongside local `whisper-cli` transcripts inside one uniform encrypted file invisible to macOS Spotlight.
 3. **Sealed Letters for Your Doctor or Lawyer (`*.vahren-counsel`):** Keep negotiations, equity terms, investigative timelines, or medical histories wholly on your Mac. When you choose to share with a retained attorney or clinician, seal selected notes and attachments into a standalone `.vahren-counsel` letter that opens only with the key you hand them.
-4. **Quiet Composure, Wherever You Go:** Split sensitive records between your Mac and a pocket USB key (`S_node = C XOR S_token` — apart, either half holds pure random noise; together in your hands, your archive opens whole). Keep a calm **Travel Decoy** room for ordinary trips, and press `⌘⇧L` to close the door immediately while clearing active memory and Touch ID wrapping.
+4. **Quiet Composure, Wherever You Go:** Split sensitive records between your Mac and a pocket USB key (`S_node = C XOR S_token`). Apart, either half holds pure random noise and is mathematically impossible to decode alone; together in your hands, your archive opens whole. Keep an ordinary **Travel Decoy** room for trips, and press `⌘⇧L` to close the door immediately while clearing active memory and Touch ID wrapping.
 
 ---
 
-## Who Could Try to Get In — and Why the Walls Hold
+## Who Could Try to Get In, and Why the Walls Hold
 
 | Who Could Try | How They Try | Why the Walls Hold |
 | :--- | :--- | :--- |
-| **A Breached Cloud Company, Buyout, or Subpoena** | Pull copies from the app maker's servers using a company master key, breach, or legal order. | **There is only one home, and it lives on your Mac.** Vahren keeps no account database, no cloud copy, and no company spare key. |
+| **A Breached Cloud Company, Buyout, or Subpoena** | Pull copies from the app maker's servers using a company master key, breach, or legal order. | **Impossible to breach from our servers, because our servers never hold a copy.** There is only one home, and it lives on your Mac. Vahren keeps no account database, no cloud copy, and no company spare key. |
 | **Cloud AI Logging & Courtroom Discovery** | Remote GPUs retain prompts that can be reviewed or produced in court (confirmed in *U.S. v. Heppner*, Feb 2026). | **Your AI stays indoors.** Optional AI reflection and voice transcription run on your Mac's silicon (`127.0.0.1`), and the app window blocks outbound connections (`connect-src 'none'`). |
-| **A Stolen Laptop, Drive Clone, or Border Checkpoint** | Copy raw files off disk, search Spotlight indexes, or pressure you to unlock with Touch ID. | **Uniform encrypted stone + two physical halves.** Everything sits in one padded `XChaCha20-Poly1305` file off Spotlight. Unplugging your optional pocket USB key leaves mathematically 0 bits on your Mac alone; `⌘⇧L` deletes Touch ID wrapping on the spot, and Travel Decoy opens a calm ordinary room. |
-| **Future Quantum Machines & AI Codebreaking** | Copy encrypted cloud files today ("Save Now, Read Later") to crack legacy RSA/P-256 locks decades later. | **Built for the next fifty years.** Your archive stays off remote servers in the first place, builds on NIST post-quantum standards (`ML-KEM-1024`, `SLH-DSA`) in memory-safe Rust without legacy RSA, and offers 2-of-2 one-time-pad physical splitting that holds even against unbounded future compute. |
+| **A Stolen Laptop, Drive Clone, or Border Checkpoint** | Copy raw files off disk, search Spotlight indexes, or pressure you to unlock with Touch ID. | **Uniform encrypted stone plus two physical halves.** Everything sits in one padded `XChaCha20-Poly1305` file off Spotlight. Unplugging your optional pocket USB key leaves mathematically 0 bits on your Mac alone (unsolvable even with infinite compute). Press `⌘⇧L` to delete Touch ID wrapping on the spot, or open an ordinary Travel Decoy room. |
+| **Future Quantum Machines & AI Codebreaking** | Copy encrypted cloud files today ("Save Now, Read Later") to crack legacy RSA/P-256 locks decades later. | **Built for the next fifty years.** Your archive stays off remote servers in the first place, builds on NIST's highest post-quantum tier (Category 5: `ML-KEM-1024` and `SLH-DSA`) in memory-safe Rust without legacy RSA, and offers 2-of-2 one-time-pad physical splitting that holds even against unbounded future compute. |
 
 *(Honest boundary: Vahren protects locked archives and keeps your private life off corporate servers; it still relies on keeping your Mac itself free of live spyware, printing your 24-word Backup Key, and remembering that legal privilege only attaches when communicating directly with a retained licensed attorney or clinician.)*
 
@@ -39,11 +39,11 @@ When the door truly closes behind you, the internal censor steps off duty. Keep 
 | Capability | Status Today (`v0.2.0`) | Implementation & Honest Scope |
 | :--- | :--- | :--- |
 | **macOS Desktop Sanctuary (`Vahren.app`)** | **Built, Signed & Notarized** | Tauri v2 (`connect-src 'none'`), Argon2id + `XChaCha20-Poly1305` (512B/4KiB bucket padding), 2-of-2 USB physical splitting, Travel Decoy, 24-word Backup Key, Re-Key & Compact crypto-shredding. |
-| **1-Second Hardware Touch ID** | **Built (Signed macOS Bundle)** | In-process Apple Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping vault roots under a random 32B KEK — raw passphrase stays off disk; disabled on unsigned builds rather than downgrading. |
+| **1-Second Hardware Touch ID** | **Built (Signed macOS Bundle)** | In-process Apple Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping vault roots under a random 32B KEK. Raw passphrase stays off disk; disabled on unsigned builds rather than downgrading. |
 | **Indoors AI & Offline Voice** | **Built (`127.0.0.1` only)** | Managed `llama-server` (`18434`/`1234`) / Ollama (`11434`) + `whisper-cli` model manager with fail-closed `.sha256` sidecars; wholly on-device. |
-| **Post-Quantum Core (`vahren-core`)** | **Built & Benchmarked** | Pure-Rust (`forbid(unsafe_code)`) RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory hybrid KEM, `fips205` (`SLH-DSA`) Merkle logs, 2-of-2 XOR split, RFC 9576 Split-Attester Blinded Token PoC. Zero RSA crates in `Cargo.lock`. |
+| **Post-Quantum Core (`vahren-core`)** | **Built & Benchmarked** | Pure-Rust (`forbid(unsafe_code)`) NIST Category 5 RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory hybrid KEM, `fips205` (`SLH-DSA`) Merkle logs, 2-of-2 XOR split, RFC 9576 Split-Attester Blinded Token PoC. Zero RSA crates in `Cargo.lock`. |
 | **In-RAM Memory & Sealed Letters** | **Built & Tested** | Volatile in-RAM BM25 recall (`memory.rs`, zero disk search index) + standalone encrypted `*.vahren-counsel` letters with authenticated *U.S. v. Heppner* Legal Reality Notice (`vahren-cli counsel-open`). |
-| **Optional 3-of-5 Shared Recovery & `vahren-cli`** | **Built & Tested (Settings → Advanced)** | Separate `GF(256)` Shamir 3-of-5 paper codes (`VHRN-1-…`) and offline zero-GUI CLI verifier for a secondary shared recovery folder without exposing your primary sanctuary. |
+| **Optional 3-of-5 Shared Recovery & `vahren-cli`** | **Built & Tested (Settings → Advanced)** | Separate `GF(256)` Shamir 3-of-5 paper codes (`VHRN-1-...`) and offline zero-GUI CLI verifier for a secondary shared recovery folder without exposing your primary sanctuary. |
 | **Self-Hosted Blind Relay & iOS SDK** | **Runnable Local/LAN + Swift 6.2 SDK** | `vahren-relay` & `vahren-node` (blind SQLite HTTP server + `Dockerfile`/`systemd`) + `vahren-ios/` SwiftUI `RelaySyncClient`. No hosted vendor servers deployed; place behind TLS/WireGuard for remote LAN sync. |
 | **Confidential Burst AI & Steward Governance** | **Protocol + Legal Draft Kit** | `burst_ai.rs` (`SLH-DSA` Merkle attestation + hybrid envelope, no hosted GPU yet) and [governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md](./governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md) (draft for counsel; entities not yet incorporated). |
 
@@ -71,7 +71,7 @@ cd ../vahren-ios && swift test
 
 - **Internal Security & Cryptography Review (16 Remediated Findings):** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md)
 - **Threat Model, Audit Scope & Reproducible Builds:** [SECURITY.md](./SECURITY.md) · [security/AUDIT-SCOPE.md](./security/AUDIT-SCOPE.md) · [security/REPRODUCIBLE-BUILDS.md](./security/REPRODUCIBLE-BUILDS.md)
-- **Plain-English Guide — What "Truly Secure" Means in 2026:** [Interactive Web Guide](https://vahren.rall.digital/guide/) · [docs/WHAT-TRULY-SECURE-MEANS.md](./docs/WHAT-TRULY-SECURE-MEANS.md)
+- **Plain-English Guide (What "Truly Secure" Means in 2026):** [Interactive Web Guide](https://vahren.rall.digital/guide/) · [docs/WHAT-TRULY-SECURE-MEANS.md](./docs/WHAT-TRULY-SECURE-MEANS.md)
 - **Legal Reality Post-*U.S. v. Heppner*:** [02-legal-privilege-and-jurisdictional-shield.md](./02-legal-privilege-and-jurisdictional-shield.md) *(distinguishes local non-possession from statutory privilege)*
 - **Desktop, CLI, Home Node & iOS Guides:** [vahren-app/README.md](./vahren-app/README.md) · [vahren-node/README.md](./vahren-app/crates/vahren-node/README.md) · [vahren-ios/README.md](./vahren-ios/README.md)
 - **Architecture Blueprint & Research Dossiers:** [docs/ARCHITECTURE-BLUEPRINT.md](./docs/ARCHITECTURE-BLUEPRINT.md) · [research/post-quantum-cryptography.md](./research/post-quantum-cryptography.md) · [research/ai-math-cryptography-and-observer-dependent-data.md](./research/ai-math-cryptography-and-observer-dependent-data.md)

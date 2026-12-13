@@ -23,7 +23,7 @@ function detectInitialTheme() {
   if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
     return "paper";
   }
-  return "paper"; // Warm Linen Paper default for calm everyday clarity
+  return "paper"; // Warm Linen Paper default for everyday clarity
 }
 
 const state = {
@@ -120,7 +120,7 @@ const JOURNAL_STARTERS = [
   {
     id: "health",
     title: "Health, Therapy & Voice Notes",
-    sub: "Session notes, symptoms, doctor questions, or lab PDFs kept in calm order.",
+    sub: "Session notes, symptoms, doctor questions, or lab PDFs kept in clear order.",
     entryTitle: "Health & Therapy Notes",
     body: "Key takeaways or patterns I noticed:\n\nQuestions for my next appointment:\n\nRecords or voice memos to keep here:\n",
     tags: "#health #therapy",
@@ -128,7 +128,7 @@ const JOURNAL_STARTERS = [
   {
     id: "counsel",
     title: "Sealed Letters for Counsel or Clinicians",
-    sub: "Negotiation timelines or legal prep — exportable as a sealed .vahren-counsel letter.",
+    sub: "Negotiation timelines or legal prep, exportable as a sealed .vahren-counsel letter.",
     entryTitle: "Confidential Timeline & Notes",
     body: "Key dates and facts:\n\nQuestions to discuss with my attorney / advisor:\n\nDocuments to attach here:\n",
     tags: "#work #confidential",
@@ -274,8 +274,8 @@ function measureStrength(pw) {
   if (pw.length >= 18) score += 20;
   if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) score += 15;
   if (/\d/.test(pw) || /[^A-Za-z0-9]/.test(pw)) score += 20;
-  if (score < 40) return { pct: Math.max(15, score), label: "A bit short — try 3 or 4 everyday words together", color: "var(--rose)" };
-  if (score < 75) return { pct: score, label: "Good — adding one more word makes it even stronger", color: "var(--gold)" };
+  if (score < 40) return { pct: Math.max(15, score), label: "A bit short: try 3 or 4 everyday words together", color: "var(--rose)" };
+  if (score < 75) return { pct: score, label: "Good: adding one more word makes it even stronger", color: "var(--gold)" };
   return { pct: 100, label: "Strong, memorable password", color: "var(--emerald)" };
 }
 
@@ -626,7 +626,7 @@ function renderAuthScreen() {
 
           <h2 class="auth-heading">Welcome to Vahren.</h2>
           <p class="auth-copy">
-            Keep your writing, records, voice notes, and on-device AI wholly on this Mac — keyed to your hand alone, open in a second.
+            Keep your writing, records, voice notes, and on-device AI wholly on this Mac, keyed to your hand alone and open in a second.
           </p>
 
           <form id="createForm">
@@ -768,7 +768,7 @@ function renderOnboardingWizardStep() {
 
     const backupKeyBlock = kit
       ? `<div class="print-backup-sheet">
-           <h3 style="margin:0 0 4px;">Vahren — Your Personal Backup Key</h3>
+           <h3 style="margin:0 0 4px;">Vahren: Your Personal Backup Key</h3>
            <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);">
              Keep this printed page in a safe place. These 24 words unlock your journal if you ever forget your password.
            </p>
@@ -827,7 +827,7 @@ function renderOnboardingWizardStep() {
 
         <h2 class="auth-heading">Step inside.</h2>
         <p class="auth-copy">
-          Pick a calm starting point, or open straight to a blank page. Everything you keep here stays wholly on your Mac.
+          Pick a starting point, or open straight to a blank page. Everything you keep here stays wholly on your Mac.
         </p>
 
         <div class="starter-grid">
@@ -1324,7 +1324,7 @@ function renderJournalSplit() {
                 </div>`
               : `<div style="font-size:12.5px;color:var(--text-muted);">${
                   isFamily
-                    ? "Attach wills, deeds, insurance PDFs, or family photos — they stay locked until your family opens this folder."
+                    ? "Attach wills, deeds, insurance PDFs, or household photos. They stay locked until opened with 3 recovery envelopes."
                     : "Files and voice notes attached here stay privately locked on this computer."
                 }</div>`
           }
@@ -1536,7 +1536,7 @@ function renderFamilyEnvelopesPanel() {
       <div class="eyebrow emerald">EMERGENCY FAMILY ENVELOPES</div>
       <h2 class="panel-title">Pass your Family Folder safely to loved ones.</h2>
       <p class="panel-sub">
-        Create 5 sealed envelopes for trusted people or safe places. <strong>No single envelope can open anything alone.</strong> Whenever any 3 envelopes are brought together, your <strong>Family Folder</strong> unlocks cleanly — while <strong>My Journal</strong> stays sealed forever.
+        Create 5 sealed envelopes for trusted people or safe places. <strong>No single envelope can open anything alone.</strong> Whenever any 3 envelopes are brought together, your <strong>Shared Recovery Folder</strong> unlocks cleanly while your primary vault stays sealed forever.
       </p>
 
       <div class="card">
@@ -1552,7 +1552,7 @@ function renderFamilyEnvelopesPanel() {
       <div class="card">
         <h3>2. Practice opening your Family Folder (2-Minute Check)</h3>
         <p>
-          Try any 3 envelopes (either by picking files from any folder or pasting the printed paper codes) to see exactly what your family will receive — and confirm your personal journal stays completely private.
+          Try any 3 envelopes (either by picking files from any folder or pasting the printed paper codes) to see exactly what unlocks, and confirm your primary vault stays completely private.
         </p>
         <button type="button" class="btn btn-primary" id="btnVerifyRecovery">Test Family Recovery Now…</button>
       </div>
@@ -1568,7 +1568,7 @@ function renderSettingsPanel() {
 
   const inlineKitHtml = state.inlineRecoveryKit
     ? `<div class="print-backup-sheet" style="margin-top:14px;padding:16px;border:1px solid var(--border-strong);border-radius:12px;background:var(--bg-base);">
-         <h4 style="margin:0 0 6px;font-family:var(--font-serif);">Vahren — Personal Backup Key (24 Words)</h4>
+         <h4 style="margin:0 0 6px;font-family:var(--font-serif);">Vahren: Personal Backup Key (24 Words)</h4>
          <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);">Print this sheet, place it in a fireproof safe or lockbox, and keep it private.</p>
          ${renderBackupWordsGridHtml(state.inlineRecoveryKit.words)}
          <div class="no-print" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
@@ -1608,7 +1608,7 @@ function renderSettingsPanel() {
       <div class="eyebrow">SETTINGS</div>
       <h2 class="panel-title">Lock, Backups &amp; Preferences</h2>
       <p class="panel-sub">
-        Everything in Vahren lives privately on this computer — never uploaded, never tracked.
+        Everything in Vahren lives privately on this computer, never uploaded and never tracked.
       </p>
       <div style="margin:-10px 0 18px;">
         <button type="button" class="btn btn-sm" id="btnPrivacyGuideSettings">How Your Privacy Works (Plain English)</button>
@@ -1692,7 +1692,7 @@ function renderSettingsPanel() {
           ${
             ai && ai.available
               ? `Connected privately to <strong>${esc(ai.active_model || "your on-device model")}</strong> strictly on your Mac. Zero words ever leave your computer.`
-              : `<strong>Built-in Guided Reflection Prompts are active</strong> with zero setup. Want deeper, personalized AI reflections or automatic offline voice-to-text? Download a verified open-weight model once below — after that, it runs 100% offline forever.`
+              : `<strong>Built-in Guided Reflection Prompts are active</strong> with zero setup. Want deeper, personalized AI reflections or automatic offline voice-to-text? Download a verified open-weight model once below. After that, it runs 100% offline forever.`
           }
         </p>
         ${
@@ -1772,7 +1772,7 @@ function renderSettingsPanel() {
         ${
           state.syncConfig
             ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
-                 Synced Frames — Journal: ${state.syncConfig.inner_seq} · Family Folder: ${state.syncConfig.family_seq}
+                 Synced Frames · Vault: ${state.syncConfig.inner_seq} · Shared Folder: ${state.syncConfig.family_seq}
                  ${state.syncConfig.last_backup_utc ? ` · Last Backup: ${esc(state.syncConfig.last_backup_utc)}` : ""}
                  ${state.syncConfig.estate_backup_id_hex ? `<br/>Family Backup ID: <code>${esc(state.syncConfig.estate_backup_id_hex.slice(0, 20))}…</code>` : ""}
                </div>`
@@ -1786,15 +1786,15 @@ function renderSettingsPanel() {
       </div>
 
       <details class="adv-details">
-        <summary>Advanced Protection (Optional — USB Key, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
+        <summary>Advanced Protection (Optional: USB Key, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
         <div class="card">
           <h3>USB Physical Key (Presence-Bound Splitting)</h3>
           <p>
-            Optional extra protection: pair any USB drive or external folder so selected journal entries split across your Mac and that physical drive — unreadable whenever the drive is unplugged.
+            Optional extra protection: pair any USB drive or external folder so selected entries split across your Mac and that physical drive, mathematically impossible to decode whenever the drive is unplugged.
           </p>
           <div class="mono-box">
-            Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? "CONNECTED" : "UNPLUGGED — Sealed entries hidden") : "Not paired"}</strong> · Sealed entries: ${s.pbee_record_count}
+            Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? "CONNECTED" : "UNPLUGGED (Sealed entries hidden)") : "Not paired"}</strong> · Sealed entries: ${s.pbee_record_count}
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;">
             <button type="button" class="btn btn-gold btn-sm" id="btnPairToken">Pair USB Drive / Folder…</button>
@@ -2078,14 +2078,14 @@ function renderModal() {
       try {
         await invoke("recover_with_mnemonic", { mnemonic, newPassphrase: newPw });
         closeModal();
-        showToast("Welcome back — your password has been reset cleanly.", "success");
+        showToast("Welcome back. Your password has been reset cleanly.", "success");
         await refreshStatusAndView();
       } catch (err) {
         showToast(String(err), "error");
       }
     });
   } else if (state.modal.type === "envelope_collector") {
-    // 3-Slot Collector Modal — fixes macOS multi-folder Finder picker & supports paper codes!
+    // 3-Slot Collector Modal: fixes macOS multi-folder Finder picker & supports paper codes!
     const readyCount = state.envelopeSlots.filter(Boolean).length;
     const slotsHtml = state.envelopeSlots
       .map((slot, idx) => {
@@ -2125,7 +2125,7 @@ function renderModal() {
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
-            Add any <strong>3 different Family Envelopes</strong> below — choose each file from wherever it is saved, or type the Paper Envelope Code from a printed sheet. No password is needed.
+            Add any <strong>3 different recovery envelopes</strong> below: choose each file from wherever it is saved, or type the Paper Envelope Code from a printed sheet. No password is needed.
           </p>
           ${slotsHtml}
           ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
@@ -2141,7 +2141,7 @@ function renderModal() {
     const setSlotSafely = (idx, slot) => {
       const dup = state.envelopeSlots.some((s, i) => i !== idx && s && s.index === slot.index);
       if (dup) {
-        state.modal.error = `Envelope #${slot.index} is already added — please pick a different envelope.`;
+        state.modal.error = `Envelope #${slot.index} is already added. Please pick a different envelope.`;
         renderModal();
         return;
       }
@@ -2223,7 +2223,7 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox">
           <div class="modal-head">
-            <h2 id="modalTitle">Everything works — your Family Folder is ready.</h2>
+            <h2 id="modalTitle">Everything works: your recovery folder is ready.</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
           <div class="card" style="margin-bottom:14px;border-color:rgba(16,185,129,0.4);background:var(--emerald-soft);">
@@ -2362,7 +2362,7 @@ function renderModal() {
               <input id="counselNote" class="input" type="text" placeholder="e.g., Prepared at your request under our engagement letter" />
             </div>
             <div class="field">
-              <label for="counselPass">One-Time Handoff Passphrase (min 8 chars — share by phone/in person)</label>
+              <label for="counselPass">One-Time Handoff Passphrase (min 8 chars, share by phone or in person)</label>
               <input id="counselPass" class="input" type="password" minlength="8" required />
             </div>
             <div class="modal-actions">
@@ -2405,7 +2405,7 @@ function renderModal() {
             <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
           <p style="margin:0 0 14px;font-size:13.5px;color:var(--text-secondary);">
-            A password alone is a front-door lock where a cloud company still holds a spare key. Here is how Vahren works differently — in four calm rules:
+            A password alone is a front-door lock where a cloud company still holds a spare key. Here is how Vahren works differently, in four clear rules:
           </p>
 
           <div style="display:flex;flex-direction:column;gap:10px;">
@@ -2419,21 +2419,21 @@ function renderModal() {
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">2. Touch ID vs. Password vs. Emergency Lockdown</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                Daily unlock takes 1 second with Touch ID (macOS protects a random hardware-gated unlock key — your raw password is never saved). Traveling? Press <strong>⌘⇧L</strong> for <strong>Emergency Lockdown</strong> to remove the Touch ID key immediately so only your memorized password can open Vahren.
+                Daily unlock takes 1 second with Touch ID (macOS protects a random hardware-gated unlock key, so your raw password is never saved). Traveling? Press <strong>⌘⇧L</strong> for <strong>Emergency Lockdown</strong> to remove the Touch ID key immediately so only your memorized password can open Vahren.
               </p>
             </div>
 
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">3. Two-Drive Physical Splitting &amp; Travel Decoy</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                Pair any USB drive so selected entries split 2-of-2 across your Mac and that drive — unplug it and the half left on your laptop leaks mathematically zero bits. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your private vault exists.
+                Pair any USB drive so selected entries split 2-of-2 across your Mac and that drive. Unplug it and the half left on your laptop is mathematically impossible to decode alone. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your private vault exists.
               </p>
             </div>
 
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">4. Honest Limits (What No Software Can Do)</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                Pick a real 3- or 4-word passphrase and print your 1-page Backup Key (we cannot email a reset link), keep an encrypted backup off your Mac in case of hardware loss, keep macOS updated, and remember software protects local privacy — only a licensed attorney or clinician creates legal privilege.
+                Pick a real 3- or 4-word passphrase and print your 1-page Backup Key (we cannot email a reset link), keep an encrypted backup off your Mac in case of hardware loss, keep macOS updated, and remember software protects local privacy; only a licensed attorney or clinician creates legal privilege.
               </p>
             </div>
           </div>
@@ -2513,7 +2513,7 @@ function bindAuthEvents() {
     const realPw = document.getElementById("realPw").value;
     const confirmPw = document.getElementById("realPwConfirm").value;
     if (realPw !== confirmPw) {
-      state.authError = "Those two passwords didn't match — please try again.";
+      state.authError = "Those two passwords didn't match. Please try again.";
       render();
       return;
     }
@@ -2632,12 +2632,12 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // Calm single Lock button (keeps Touch ID working! Emergency Lockdown lives in Advanced Protection & ⌘⇧L)
+  // Single Lock button (keeps Touch ID working! Emergency Lockdown lives in Advanced Protection & ⌘⇧L)
   document.getElementById("btnLockSidebar")?.addEventListener("click", () =>
-    lockNow("Journal locked.", false)
+    lockNow("Vault locked.", false)
   );
   document.getElementById("btnConstitutionalLockdown")?.addEventListener("click", () =>
-    lockNow("Emergency Lockdown complete — Touch ID removed until you enter your password.", true)
+    lockNow("Emergency Lockdown complete: Touch ID removed until you enter your password.", true)
   );
   document.getElementById("btnToggleProofMode")?.addEventListener("click", async () => {
     state.uiMode = state.uiMode === "calm" ? "proof" : "calm";
@@ -3268,7 +3268,7 @@ function bindWorkspaceEvents() {
       state.busy = false;
       showToast(
         preserved
-          ? "Travel Decoy password updated — existing notes kept."
+          ? "Travel Decoy password updated; existing notes kept."
           : "Travel Decoy password saved.",
         "success"
       );
@@ -3327,7 +3327,7 @@ async function startVoiceRecording() {
   }
   // Auto-create a dated note if recording on a blank page (zero friction!)
   if (!state.selectedId && !state.draftTitle.trim() && !state.draftBody.trim()) {
-    state.draftTitle = `Voice Note — ${fmtShortDay()}`;
+    state.draftTitle = `Voice Note (${fmtShortDay()})`;
     state.dirty = true;
   }
   if (state.dirty || !state.selectedId) {
@@ -3503,7 +3503,7 @@ async function reflectActiveEntry() {
       loadRecordIntoEditor(res.updated_record);
       showToast("Reflection saved privately.", "success");
     } else if (res.transient_guide) {
-      // Calm, warm built-in Guided Reflection — ZERO error toast!
+      // Warm built-in Guided Reflection (zero error toast)
       state.transientGuide = res.transient_guide;
     }
     render();
@@ -3687,7 +3687,7 @@ setInterval(async () => {
         showToast(
           fresh.token_dir_connected
             ? "USB Physical Key connected."
-            : "USB Physical Key unplugged — tied notes hidden.",
+            : "USB Physical Key unplugged: tied notes hidden.",
           fresh.token_dir_connected ? "success" : "info"
         );
       }
@@ -3742,7 +3742,7 @@ document.addEventListener("keydown", (e) => {
   if (mod && e.shiftKey && e.key.toLowerCase() === "l") {
     if (state.status && state.status.unlocked) {
       e.preventDefault();
-      lockNow("Emergency Lockdown complete — Touch ID removed until you enter your password.", true);
+      lockNow("Emergency Lockdown complete: Touch ID removed until you enter your password.", true);
     }
     return;
   }
