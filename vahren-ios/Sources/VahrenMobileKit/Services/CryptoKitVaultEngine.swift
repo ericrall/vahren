@@ -16,6 +16,7 @@ private struct VaultPayload: Codable, Sendable {
 
 private struct EncryptedVaultFile: Codable, Sendable {
     let version: Int
+    var hasPassphrase: Bool? // nil on Build 1 vaults => treated as true for backward compatibility
     var realSlot: EncryptedHeaderSlot
     var decoySlot: EncryptedHeaderSlot
     var realPayload: Data   // ChaChaPoly combined ciphertext
@@ -45,6 +46,11 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         FileManager.default.fileExists(atPath: fileURL.path())
     }
 
+    public func hasPassphrase() async -> Bool {
+        guard let container = try? readContainer() else { return false }
+        return container.hasPassphrase ?? true
+    }
+
     public func activeMode() async -> VaultMode? {
         activeSlotMode
     }
@@ -68,6 +74,7 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
 
         let container = EncryptedVaultFile(
             version: 1,
+            hasPassphrase: true,
             realSlot: realSlot,
             decoySlot: decoyChaffSlot,
             realPayload: realCiphertext,
@@ -80,9 +87,75 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         cachedPayload = emptyPayload
     }
 
+    /// Creates a Face ID-first encrypted vault using a fresh CSPRNG 256-bit root key.
+    /// Slot 0 starts as uniform random chaff (zero offline password attack surface) until the user
+    /// adds a Backup Passphrase via `setInitialPassphrase(_:)`.
+    public func createSanctuaryWithRandomRoot() async throws -> Data {
+        let realRoot = Self.randomBytes(count: 32)
+        let realChaffSlot = EncryptedHeaderSlot(
+            salt: Self.randomBytes(count: 16),
+            iterations: kdfIterations,
+            wrappedRoot: Self.randomBytes(count: 60)
+        )
+        let decoyChaffSlot = EncryptedHeaderSlot(
+            salt: Self.randomBytes(count: 16),
+            iterations: kdfIterations,
+            wrappedRoot: Self.randomBytes(count: 60)
+        )
+
+        let emptyPayload = VaultPayload(entries: [], presenceSlots: [:])
+        let realCiphertext = try Self.encryptPayload(emptyPayload, rootKey: realRoot, mode: .real)
+        let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
+
+        let container = EncryptedVaultFile(
+            version: 1,
+            hasPassphrase: false,
+            realSlot: realChaffSlot,
+            decoySlot: decoyChaffSlot,
+            realPayload: realCiphertext,
+            decoyPayload: decoyChaffPayload
+        )
+        try writeContainer(container)
+
+        activeSlotMode = .real
+        activeRootKey = realRoot
+        cachedPayload = emptyPayload
+        return realRoot
+    }
+
+    public func rollbackFailedCreation() async {
+        activeSlotMode = nil
+        activeRootKey = nil
+        cachedPayload = nil
+        try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    /// Seals Header Slot 0 on a Face ID-first vault without re-encrypting entries or rotating the root key.
+    public func setInitialPassphrase(_ updated: String) async throws {
+        guard activeSlotMode == .real, let root = activeRootKey else {
+            throw VaultEngineError.decoyRestricted
+        }
+        guard updated.trimmingCharacters(in: .whitespacesAndNewlines).count >= 8 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        var container = try readContainer()
+        guard (container.hasPassphrase ?? true) == false else {
+            throw VaultEngineError.passphraseAlreadySet
+        }
+        container.realSlot = try Self.sealSlot(
+            slotIndex: 0,
+            passphrase: updated,
+            iterations: kdfIterations,
+            rootKey: root
+        )
+        container.hasPassphrase = true
+        try writeContainer(container)
+    }
+
     public func unlock(passphrase: String) async throws {
         let container = try readContainer()
-        if let root = Self.tryUnsealSlot(container.realSlot, slotIndex: 0, passphrase: passphrase) {
+        if (container.hasPassphrase ?? true),
+           let root = Self.tryUnsealSlot(container.realSlot, slotIndex: 0, passphrase: passphrase) {
             let payload = try Self.decryptPayload(container.realPayload, rootKey: root, mode: .real)
             activeSlotMode = .real
             activeRootKey = root

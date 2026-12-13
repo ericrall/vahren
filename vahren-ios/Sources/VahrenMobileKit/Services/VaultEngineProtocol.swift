@@ -3,8 +3,12 @@ import Foundation
 /// Protocol for persistent or in-memory encrypted vault engines on iOS.
 public protocol VaultEngineProtocol: Sendable {
     func isInitialized() async -> Bool
+    func hasPassphrase() async -> Bool
     func activeMode() async -> VaultMode?
     func createSanctuary(passphrase: String) async throws
+    func createSanctuaryWithRandomRoot() async throws -> Data
+    func rollbackFailedCreation() async
+    func setInitialPassphrase(_ updated: String) async throws
     func unlock(passphrase: String) async throws
     func unlockWithRootKey(_ rootKey: Data) async throws
     func exportRealRootKey() async throws -> Data

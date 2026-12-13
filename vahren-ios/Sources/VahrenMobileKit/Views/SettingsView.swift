@@ -4,6 +4,8 @@ import SwiftUI
 public struct SettingsView: View {
     @Bindable private var store: SanctuaryStore
     @State private var showChangePassword = false
+    @State private var showAddBackupPassphrase = false
+    @State private var backupPassphraseReason: String?
     @State private var showDecoySetup = false
     @State private var showLockdownConfirm = false
 
@@ -43,8 +45,10 @@ public struct SettingsView: View {
                     Section("Unlock & Hardware Keychain") {
                         if store.isFaceIdEnabled {
                             LabeledContent(authenticator.biometryLabel(), value: "Enabled (.biometryCurrentSet)")
-                            Button("Remove \(authenticator.biometryLabel()) Quick-Unlock", role: .destructive) {
-                                store.disableBiometrics()
+                            if store.hasPassphrase {
+                                Button("Remove \(authenticator.biometryLabel()) Quick-Unlock", role: .destructive) {
+                                    store.disableBiometrics()
+                                }
                             }
                         } else {
                             Button(
@@ -55,23 +59,40 @@ public struct SettingsView: View {
                             }
                         }
 
-                        Button("Change Password", systemImage: "key.fill") {
-                            curPw = ""
-                            newPw = ""
-                            confirmPw = ""
-                            showChangePassword = true
+                        if store.hasPassphrase {
+                            Button("Change Passphrase", systemImage: "key.fill") {
+                                curPw = ""
+                                newPw = ""
+                                confirmPw = ""
+                                showChangePassword = true
+                            }
+                        } else {
+                            Button("Add Backup Passphrase", systemImage: "key.shield.fill") {
+                                backupPassphraseReason = nil
+                                showAddBackupPassphrase = true
+                            }
                         }
                     }
 
                     Section("Travel Defense") {
-                        Button("Configure Travel Decoy Password", systemImage: "suitcase.fill") {
-                            decoyRealPw = ""
-                            decoyNewPw = ""
-                            showDecoySetup = true
+                        Button("Configure Travel Decoy Passphrase", systemImage: "suitcase.fill") {
+                            if store.hasPassphrase {
+                                decoyRealPw = ""
+                                decoyNewPw = ""
+                                showDecoySetup = true
+                            } else {
+                                backupPassphraseReason = "Add a Backup Passphrase first so your real vault stays distinct from your Travel Decoy."
+                                showAddBackupPassphrase = true
+                            }
                         }
 
                         Button("Emergency Lockdown Now", systemImage: "exclamationmark.shield.fill", role: .destructive) {
-                            showLockdownConfirm = true
+                            if store.hasPassphrase {
+                                showLockdownConfirm = true
+                            } else {
+                                backupPassphraseReason = "Add a Backup Passphrase before running Emergency Lockdown so wiping biometrics cannot lock you out."
+                                showAddBackupPassphrase = true
+                            }
                         }
                     }
                 }
@@ -125,16 +146,46 @@ public struct SettingsView: View {
             } message: {
                 Text("This immediately stops the Mac Key bridge, deletes the hardware-gated biometric key from Keychain, and locks Vahren so only your password can open it.")
             }
+            .sheet(isPresented: $showAddBackupPassphrase) {
+                NavigationStack {
+                    ScrollView {
+                        PassphraseSetupView(
+                            store: store,
+                            mode: .addBackupPassphrase(reason: backupPassphraseReason),
+                            onComplete: { showAddBackupPassphrase = false }
+                        )
+                        .padding()
+                    }
+                    .navigationTitle("Backup Passphrase")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showAddBackupPassphrase = false }
+                        }
+                    }
+                }
+            }
             .sheet(isPresented: $showChangePassword) {
                 NavigationStack {
                     Form {
-                        Section("Update Vault Password") {
-                            SecureField("Current password", text: $curPw)
-                            SecureField("New password (6+ characters)", text: $newPw)
-                            SecureField("Repeat new password", text: $confirmPw)
+                        Section("Update Vault Passphrase") {
+                            SecureField("Current passphrase", text: $curPw)
+                                #if os(iOS)
+                                .textContentType(nil)
+                                #endif
+                            SecureField("New passphrase (8+ characters)", text: $newPw)
+                                #if os(iOS)
+                                .textContentType(nil)
+                                #endif
+                            SecureField("Repeat new passphrase", text: $confirmPw)
+                                #if os(iOS)
+                                .textContentType(nil)
+                                #endif
                         }
                     }
-                    .navigationTitle("Change Password")
+                    .navigationTitle("Change Passphrase")
                     #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
                     #endif
@@ -145,7 +196,7 @@ public struct SettingsView: View {
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
                                 guard newPw == confirmPw else {
-                                    store.errorMessage = "The two new passwords did not match."
+                                    store.errorMessage = "The two new passphrases did not match."
                                     return
                                 }
                                 let current = curPw
@@ -155,7 +206,7 @@ public struct SettingsView: View {
                                     if ok { showChangePassword = false }
                                 }
                             }
-                            .disabled(curPw.isEmpty || newPw.count < 6 || confirmPw.isEmpty)
+                            .disabled(curPw.isEmpty || newPw.count < 8 || confirmPw.isEmpty)
                         }
                     }
                 }
@@ -164,13 +215,19 @@ public struct SettingsView: View {
                 NavigationStack {
                     Form {
                         Section {
-                            Text("Entering your Travel Decoy password on the lock screen opens an ordinary travel notebook with no sign your real vault exists.")
+                            Text("Entering your Travel Decoy passphrase on the lock screen opens an ordinary travel notebook with no sign your real vault exists.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
                         Section("Travel Decoy Credentials") {
-                            SecureField("Your main password", text: $decoyRealPw)
-                            SecureField("New Travel Decoy password (6+ characters)", text: $decoyNewPw)
+                            SecureField("Your main passphrase", text: $decoyRealPw)
+                                #if os(iOS)
+                                .textContentType(nil)
+                                #endif
+                            SecureField("New Travel Decoy passphrase (8+ characters)", text: $decoyNewPw)
+                                #if os(iOS)
+                                .textContentType(nil)
+                                #endif
                         }
                     }
                     .navigationTitle("Travel Decoy")
@@ -193,7 +250,7 @@ public struct SettingsView: View {
                                     if ok { showDecoySetup = false }
                                 }
                             }
-                            .disabled(decoyRealPw.isEmpty || decoyNewPw.count < 6)
+                            .disabled(decoyRealPw.isEmpty || decoyNewPw.count < 8)
                         }
                     }
                 }

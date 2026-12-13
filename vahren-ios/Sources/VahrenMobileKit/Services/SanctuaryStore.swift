@@ -7,7 +7,9 @@ import Observation
 @MainActor
 public final class SanctuaryStore {
     public private(set) var isInitialized = false
+    public private(set) var hasPassphrase = false
     public private(set) var isUnlocked = false
+    public private(set) var isAuthenticating = false
     public private(set) var activeMode: VaultMode = .real
     public private(set) var journalEntries: [JournalEntry] = []
     public private(set) var familyEntries: [JournalEntry] = []
@@ -56,15 +58,64 @@ public final class SanctuaryStore {
 
     public func refreshInitialization() async {
         isInitialized = await engine.isInitialized()
+        hasPassphrase = await engine.hasPassphrase()
         isFaceIdEnabled = keychain.isEnabled()
     }
 
-    public func createSanctuary(passphrase: String) async {
+    public func createSanctuary(passphrase: String, enableBiometrics: Bool = false) async {
         errorMessage = nil
         statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
         do {
             try await engine.createSanctuary(passphrase: passphrase)
             isInitialized = true
+            hasPassphrase = true
+            isUnlocked = true
+            activeMode = .real
+            if enableBiometrics {
+                let rootKey = try await engine.exportRealRootKey()
+                do {
+                    try keychain.enableQuickUnlock(rootKey: rootKey)
+                    isFaceIdEnabled = true
+                } catch {
+                    // Vault creation succeeded; surface non-fatal biometric enrollment note cleanly
+                    isFaceIdEnabled = false
+                }
+            }
+            await reloadChambers()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// 1-tap Face ID / Touch ID first launch: verifies biometrics, creates a CSPRNG 256-bit
+    /// encrypted vault with zero password slot on disk, and wraps the root key behind
+    /// `.biometryCurrentSet`. Automatically rolls back if Keychain enrollment fails.
+    public func createSanctuaryWithBiometrics(authenticator: BiometricAuthenticator = BiometricAuthenticator()) async {
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+
+        let verified = await authenticator.authenticate(reason: "Create your private Vahren vault")
+        guard verified else {
+            errorMessage = "\(authenticator.biometryLabel()) verification was cancelled. Try again or create with a passphrase."
+            return
+        }
+
+        do {
+            let rootKey = try await engine.createSanctuaryWithRandomRoot()
+            do {
+                try keychain.enableQuickUnlock(rootKey: rootKey)
+            } catch {
+                await engine.rollbackFailedCreation()
+                errorMessage = "Could not protect your vault key with \(authenticator.biometryLabel()): \(error.localizedDescription)"
+                return
+            }
+            isInitialized = true
+            hasPassphrase = false
+            isFaceIdEnabled = true
             isUnlocked = true
             activeMode = .real
             await reloadChambers()
@@ -73,12 +124,33 @@ public final class SanctuaryStore {
         }
     }
 
+    /// Seals a Backup Passphrase into Header Slot 0 on a Face ID-first vault so the user has
+    /// offline recovery, Travel Decoy, and safe Emergency Lockdown.
+    public func setInitialBackupPassphrase(_ passphrase: String) async -> Bool {
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        do {
+            try await engine.setInitialPassphrase(passphrase)
+            hasPassphrase = true
+            statusMessage = "Backup Passphrase saved. You can now use Travel Decoy and Emergency Lockdown safely."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
     public func unlock(passphrase: String) async {
         errorMessage = nil
         statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
         do {
             try await engine.unlock(passphrase: passphrase)
             activeMode = await engine.activeMode() ?? .real
+            hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
         } catch {
@@ -89,10 +161,13 @@ public final class SanctuaryStore {
     public func unlockWithBiometrics() async {
         errorMessage = nil
         statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
         do {
             let rootKey = try keychain.unwrapRootKey(reason: "Unlock your private Vahren vault")
             try await engine.unlockWithRootKey(rootKey)
             activeMode = .real
+            hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
         } catch {
@@ -114,9 +189,13 @@ public final class SanctuaryStore {
     }
 
     public func disableBiometrics() {
+        guard hasPassphrase else {
+            errorMessage = VaultEngineError.passphraseRequiredForAction.localizedDescription
+            return
+        }
         keychain.purgeAll()
         isFaceIdEnabled = false
-        statusMessage = "Biometric quick-unlock removed. Password required on next unlock."
+        statusMessage = "Biometric quick-unlock removed. Passphrase required on next unlock."
     }
 
     public func lock() async {
@@ -131,8 +210,13 @@ public final class SanctuaryStore {
     }
 
     /// Emergency Lockdown: immediately stops the Mac Presence Bridge, deletes the hardware-gated
-    /// Keychain KEK (`SecItemDelete`), and locks the vault so only your memorized password opens it.
+    /// Keychain KEK (`SecItemDelete`), and locks the vault so only your memorized passphrase opens it.
+    /// Refuses to wipe biometrics if no Backup Passphrase has been set yet (prevents permanent self-lockout).
     public func emergencyLockdown() async {
+        guard hasPassphrase else {
+            errorMessage = VaultEngineError.passphraseRequiredForAction.localizedDescription
+            return
+        }
         keychain.purgeAll()
         isFaceIdEnabled = false
         await lock()

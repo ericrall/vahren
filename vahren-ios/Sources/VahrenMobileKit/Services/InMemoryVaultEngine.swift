@@ -9,15 +9,17 @@ public enum VaultEngineError: LocalizedError, Equatable, Sendable {
     case decoyRestricted
     case corruptVaultData
     case invalidPresenceSlot
+    case passphraseAlreadySet
+    case passphraseRequiredForAction
 
     public var errorDescription: String? {
         switch self {
         case .passphraseTooShort:
-            "Please choose a password with at least 6 characters."
+            "Please choose a passphrase with at least 8 characters."
         case .incorrectPassphrase:
-            "That password did not unlock your vault. Please try again."
+            "That passphrase did not unlock your vault. Please try again."
         case .decoyMatchesReal:
-            "Your Travel Decoy password must be different from your main password."
+            "Your Travel Decoy passphrase must be different from your main passphrase."
         case .vaultLocked:
             "Unlock Vahren to view or save entries."
         case .decoyRestricted:
@@ -26,12 +28,17 @@ public enum VaultEngineError: LocalizedError, Equatable, Sendable {
             "Vault integrity check failed. No data was modified."
         case .invalidPresenceSlot:
             "Presence share failed format validation."
+        case .passphraseAlreadySet:
+            "A backup passphrase is already configured. Use Change Passphrase instead."
+        case .passphraseRequiredForAction:
+            "Add a Backup Passphrase first so you cannot lock yourself out."
         }
     }
 }
 
 /// Actor-isolated in-memory reference engine for SwiftUI Previews and lightweight unit tests.
 public actor InMemoryVaultEngine: VaultEngineProtocol {
+    private var initialized = false
     private var realPassphrase: String?
     private var decoyPassphrase: String?
     private var mode: VaultMode?
@@ -43,6 +50,10 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     public init() {}
 
     public func isInitialized() async -> Bool {
+        initialized
+    }
+
+    public func hasPassphrase() async -> Bool {
         realPassphrase != nil
     }
 
@@ -54,8 +65,35 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
         guard passphrase.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
             throw VaultEngineError.passphraseTooShort
         }
+        initialized = true
         realPassphrase = passphrase
         mode = .real
+    }
+
+    public func createSanctuaryWithRandomRoot() async throws -> Data {
+        initialized = true
+        realPassphrase = nil
+        mode = .real
+        return syntheticRoot
+    }
+
+    public func rollbackFailedCreation() async {
+        initialized = false
+        realPassphrase = nil
+        decoyPassphrase = nil
+        mode = nil
+        realEntries = [:]
+        decoyEntries = [:]
+        presenceSlots = [:]
+    }
+
+    public func setInitialPassphrase(_ updated: String) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        guard realPassphrase == nil else { throw VaultEngineError.passphraseAlreadySet }
+        guard updated.trimmingCharacters(in: .whitespacesAndNewlines).count >= 8 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        realPassphrase = updated
     }
 
     public func unlock(passphrase: String) async throws {
@@ -71,7 +109,7 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     }
 
     public func unlockWithRootKey(_ rootKey: Data) async throws {
-        guard realPassphrase != nil, rootKey == syntheticRoot else {
+        guard initialized, rootKey == syntheticRoot else {
             throw VaultEngineError.incorrectPassphrase
         }
         mode = .real

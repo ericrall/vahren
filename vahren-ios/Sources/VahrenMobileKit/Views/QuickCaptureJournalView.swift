@@ -54,6 +54,8 @@ public struct QuickCaptureJournalView: View {
     @Bindable private var store: SanctuaryStore
     @State private var isComposing = false
     @State private var activeStarter: VaultStarterTemplate?
+    @State private var showBackupPassphraseSheet = false
+    @State private var dismissedSafetyBanner = false
 
     public init(store: SanctuaryStore) {
         self.store = store
@@ -62,6 +64,43 @@ public struct QuickCaptureJournalView: View {
     public var body: some View {
         NavigationStack {
             List {
+                if store.activeMode == .real
+                    && !store.hasPassphrase
+                    && !store.journalEntries.isEmpty
+                    && !dismissedSafetyBanner
+                {
+                    Section {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "key.shield.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(SanctuaryTheme.vaultGold)
+                                Text("Add a Backup Passphrase")
+                                    .font(.headline)
+                                    .foregroundStyle(SanctuaryTheme.inkPrimary)
+                            }
+                            Text("Right now, only Face ID on this iPhone can open your vault. Add a backup passphrase so you never lose your notes if you switch phones or reset Face ID.")
+                                .font(.footnote)
+                                .foregroundStyle(SanctuaryTheme.inkSecondary)
+                            HStack(spacing: 12) {
+                                Button("Set Backup Passphrase") {
+                                    showBackupPassphraseSheet = true
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(SanctuaryTheme.vaultGold)
+                                .controlSize(.small)
+
+                                Button("Later") {
+                                    dismissedSafetyBanner = true
+                                }
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+
                 if store.filteredVaultEntries.isEmpty {
                     if store.searchQuery.isEmpty {
                         Section {
@@ -170,6 +209,27 @@ public struct QuickCaptureJournalView: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Cancel") { activeStarter = nil }
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showBackupPassphraseSheet) {
+                NavigationStack {
+                    ScrollView {
+                        PassphraseSetupView(
+                            store: store,
+                            mode: .addBackupPassphrase(reason: nil),
+                            onComplete: { showBackupPassphraseSheet = false }
+                        )
+                        .padding()
+                    }
+                    .navigationTitle("Backup Passphrase")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showBackupPassphraseSheet = false }
                         }
                     }
                 }

@@ -365,4 +365,108 @@ struct SanctuaryStoreTests {
         let pushedSeq = try await client.pushFrame(baseURL: nodeURL, streamIdHex: streamHex, frame: swiftFrame)
         #expect(pushedSeq == 2)
     }
+
+    @Test("Face ID-first vault creates chaff slot, blocks self-lockout, and seals initial Backup Passphrase cleanly")
+    func biometricFirstVaultCreationAndInitialPassphraseSeal() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-biofirst-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let vaultFile = tempDir.appending(path: "vault.vhrn")
+
+        let engine = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        let rootKey = try await engine.createSanctuaryWithRandomRoot()
+        #expect(rootKey.count == 32)
+        #expect(await engine.isInitialized())
+        #expect(await engine.hasPassphrase() == false)
+
+        _ = try await engine.saveEntry(
+            JournalEntry(chamber: .myJournal, title: "First Face ID Note", body: "Created in 1 second with zero typing.")
+        )
+
+        // Slot 0 holds chaff; arbitrary passphrase unlock must fail
+        await engine.lock()
+        await #expect(throws: VaultEngineError.incorrectPassphrase) {
+            try await engine.unlock(passphrase: "anything-at-all")
+        }
+
+        // Unlock with hardware-unwrapped root key succeeds
+        try await engine.unlockWithRootKey(rootKey)
+        #expect(try await engine.listEntries(in: .myJournal).count == 1)
+
+        // Emergency Lockdown via SanctuaryStore must refuse while hasPassphrase == false
+        let store = SanctuaryStore(engine: engine)
+        await store.refreshInitialization()
+        #expect(store.hasPassphrase == false)
+        await store.emergencyLockdown()
+        #expect(store.errorMessage != nil)
+
+        // Now seal initial Backup Passphrase into Slot 0 without losing any notes
+        let backupPhrase = PassphraseGenerator.generate(wordCount: 6)
+        try await engine.setInitialPassphrase(backupPhrase)
+        #expect(await engine.hasPassphrase() == true)
+
+        // Setting a second initial passphrase must be rejected
+        await #expect(throws: VaultEngineError.passphraseAlreadySet) {
+            try await engine.setInitialPassphrase("another eight plus chars")
+        }
+
+        // Reopen fresh engine from disk and unlock with the new Backup Passphrase
+        let reopened = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        #expect(await reopened.hasPassphrase() == true)
+        try await reopened.unlock(passphrase: backupPhrase)
+        let notes = try await reopened.listEntries(in: .myJournal)
+        #expect(notes.count == 1)
+        #expect(notes[0].title == "First Face ID Note")
+    }
+
+    @Test("Build 1 vault files without hasPassphrase JSON field decode backward-compatibly as true")
+    func backwardCompatibilityWithBuild1VaultFile() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-b1compat-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let vaultFile = tempDir.appending(path: "vault.vhrn")
+
+        let engine = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        try await engine.createSanctuary(passphrase: "legacy-b1-pass")
+        _ = try await engine.saveEntry(
+            JournalEntry(chamber: .myJournal, title: "Build 1 Entry", body: "Must survive upgrade to Build 2.")
+        )
+        await engine.lock()
+
+        // Strip `hasPassphrase` key from raw JSON on disk to simulate a Build 1 container
+        let raw = try Data(contentsOf: vaultFile)
+        var obj = try #require(try JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        obj.removeValue(forKey: "hasPassphrase")
+        let legacyBytes = try JSONSerialization.data(withJSONObject: obj)
+        try legacyBytes.write(to: vaultFile)
+
+        let reopened = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        #expect(await reopened.hasPassphrase() == true)
+        try await reopened.unlock(passphrase: "legacy-b1-pass")
+        let notes = try await reopened.listEntries(in: .myJournal)
+        #expect(notes.count == 1)
+        #expect(notes[0].title == "Build 1 Entry")
+    }
+
+    @Test("PassphraseGenerator produces 6 valid wordlist words with accurate strength ratings")
+    func passphraseGeneratorEntropyAndStrength() {
+        #expect(PassphraseGenerator.wordlist.count == 256)
+        #expect(Set(PassphraseGenerator.wordlist).count == 256)
+
+        let generated = PassphraseGenerator.generate(wordCount: 6)
+        let words = generated.split(separator: " ").map(String.init)
+        #expect(words.count == 6)
+        let dict = Set(PassphraseGenerator.wordlist)
+        for word in words {
+            #expect(dict.contains(word))
+        }
+
+        #expect(PassphraseGenerator.evaluateStrength("") == .empty)
+        #expect(PassphraseGenerator.evaluateStrength("12345") == .tooShort)
+        #expect(PassphraseGenerator.evaluateStrength("simplepass") == .fair)
+        #expect(PassphraseGenerator.evaluateStrength("amber cedar harbor lantern") == .strong)
+        #expect(PassphraseGenerator.evaluateStrength(generated) == .veryStrong)
+    }
 }
