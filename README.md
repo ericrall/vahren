@@ -1,6 +1,6 @@
 # Vahren
 
-**A private house with real walls.**  
+**Your digital home, with real walls.**  
 Keep your writing, records, voice notes, and a private on-device AI inside one calm macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST post-quantum standards — with optional two-key physical splitting that brings your archive together only when your Mac and pocket key meet in your hands.
 
 - **Site & Interactive Preview:** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
@@ -25,7 +25,7 @@ When the door truly closes behind you, the internal censor steps off duty. Keep 
 
 | Who Could Try | How They Try | Why the Walls Hold |
 | :--- | :--- | :--- |
-| **A Breached Cloud Company, Buyout, or Subpoena** | Pull copies from the app maker's servers using a company master key, breach, or legal order. | **There is only one house, and it lives on your Mac.** Vahren keeps no account database, no cloud copy, and no company spare key. |
+| **A Breached Cloud Company, Buyout, or Subpoena** | Pull copies from the app maker's servers using a company master key, breach, or legal order. | **There is only one home, and it lives on your Mac.** Vahren keeps no account database, no cloud copy, and no company spare key. |
 | **Cloud AI Logging & Courtroom Discovery** | Remote GPUs retain prompts that can be reviewed or produced in court (confirmed in *U.S. v. Heppner*, Feb 2026). | **Your AI stays indoors.** Optional AI reflection and voice transcription run on your Mac's silicon (`127.0.0.1`), and the app window blocks outbound connections (`connect-src 'none'`). |
 | **A Stolen Laptop, Drive Clone, or Border Checkpoint** | Copy raw files off disk, search Spotlight indexes, or pressure you to unlock with Touch ID. | **Uniform encrypted stone + two physical halves.** Everything sits in one padded `XChaCha20-Poly1305` file off Spotlight. Unplugging your optional pocket USB key leaves mathematically 0 bits on your Mac alone; `⌘⇧L` deletes Touch ID wrapping on the spot, and Travel Decoy opens a calm ordinary room. |
 | **Future Quantum Machines & AI Codebreaking** | Copy encrypted cloud files today ("Save Now, Read Later") to crack legacy RSA/P-256 locks decades later. | **Built for the next fifty years.** Your archive stays off remote servers in the first place, builds on NIST post-quantum standards (`ML-KEM-1024`, `SLH-DSA`) in memory-safe Rust without legacy RSA, and offers 2-of-2 one-time-pad physical splitting that holds even against unbounded future compute. |

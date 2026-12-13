@@ -620,7 +620,7 @@ function renderAuthScreen() {
             </div>
             <div>
               <h1 class="crest-title">Vahren</h1>
-              <p class="crest-sub">A Private House With Real Walls</p>
+              <p class="crest-sub">Your Digital Home</p>
             </div>
           </div>
 

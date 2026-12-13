@@ -8,7 +8,7 @@
 ## 1. Hacker News (`Show HN`)
 
 **Title:**
-`Show HN: Vahren – A private house with real walls (post-quantum local Rust sanctuary for macOS)`
+`Show HN: Vahren – Your digital home, with real walls (post-quantum local Rust sanctuary for macOS)`
 
 **URL:** `https://vahren.rall.digital` *(or `https://github.com/ericrall/vahren`)*
 
@@ -34,7 +34,7 @@
 ## 2. r/privacy & r/LocalLLaMA
 
 **Title:**
-`I built Vahren: a private house with real walls for macOS — wholly local Rust sanctuary with 2-of-2 USB physical splitting, Touch ID, and 127.0.0.1 AI (signed & notarized)`
+`I built Vahren: your digital home, with real walls — wholly local Rust sanctuary for macOS with 2-of-2 USB physical splitting, Touch ID, and 127.0.0.1 AI (signed & notarized)`
 
 **Body:**
 > Most apps make you choose between rented cloud convenience (where a company holds the spare key to your archive) or brittle DIY setups that feel like maintaining a server rack.
@@ -84,7 +84,7 @@
 
 ## 4. X / Bluesky / Mastodon Thread (4 Posts)
 
-- **1/4:** A private house with real walls. I built **Vahren** — a calm, Apple-notarized macOS sanctuary where you keep your writing, vital records, voice memos, and a private on-device AI wholly on your Mac, open in 1 second with Touch ID. https://vahren.rall.digital
+- **1/4:** Your digital home, with real walls. I built **Vahren** — a calm, Apple-notarized macOS sanctuary where you keep your writing, vital records, voice memos, and a private on-device AI wholly on your Mac, open in 1 second with Touch ID. https://vahren.rall.digital
 - **2/4:** What opens up when the walls are real:
   1. Candid writing + indoors on-device AI (`127.0.0.1`) that remembers years of your history
   2. Health, therapy & locally transcribed voice memos off Spotlight
