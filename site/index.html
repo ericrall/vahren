@@ -105,17 +105,18 @@
     }
     .brand-name { font-family: var(--font-serif); font-size: 20px; font-weight: 600; }
 
-    .nav-links { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-secondary); }
+    .nav-links { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-secondary); }
     .nav-link {
       display: inline-flex;
       align-items: center;
       min-height: 44px;
       padding: 0 10px;
       border-radius: 8px;
+      white-space: nowrap;
       transition: color var(--transition), background var(--transition);
     }
     .nav-link:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }
-    @media (max-width: 900px) { .hide-md { display: none; } }
+    @media (max-width: 960px) { .hide-md { display: none; } }
 
     /* Segmented Everyday | Technical Mode Toggle */
     .mode-switch {
@@ -474,12 +475,11 @@
         <span class="brand-name">Vahren</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link hide-md" href="#use-cases">Inside the House</a>
+        <a class="nav-link hide-md" href="#use-cases">Inside</a>
         <a class="nav-link hide-md" href="#walls">Why the Walls Hold</a>
         <a class="nav-link hide-md" href="#why-vahren">50-Year Craft</a>
         <a class="nav-link hide-md" href="./guide/">Privacy Guide</a>
         <a class="nav-link hide-md" href="#pricing">Pricing</a>
-        <a class="nav-link hide-md" href="#download">Download</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
           <button type="button" class="mode-btn" data-set="calm" aria-pressed="true" onclick="setMode('calm')">Everyday</button>
           <button type="button" class="mode-btn" data-set="proof" aria-pressed="false" onclick="setMode('proof')">Technical</button>
