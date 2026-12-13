@@ -15,10 +15,15 @@
 //! - Pure `std::net::TcpStream` with strict URL validation and tight timeouts (`forbid(unsafe_code)`, zero RSA).
 
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+#[cfg(target_os = "macos")]
+use std::net::SocketAddr;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(target_os = "macos")]
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
