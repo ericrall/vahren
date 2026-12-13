@@ -19,6 +19,10 @@ public final class SanctuaryStore {
     public var relayURL = ""
     public private(set) var relayHealth: RelayHealthPayload?
     public private(set) var isProbingRelay = false
+    public private(set) var isSyncingRelay = false
+    private var syncedInnerSeq: UInt64 = 0
+    private var syncedInnerHeadHash: [UInt8] = UniformSyncEnvelope.genesisChainHash
+    private var pushedEntryFingerprints: [String: Date] = [:]
     public var searchQuery = ""
     public var statusMessage: String?
     public var errorMessage: String?
@@ -257,6 +261,117 @@ public final class SanctuaryStore {
         } catch {
             relayHealth = nil
             errorMessage = error.localizedDescription
+        }
+    }
+
+    /// End-to-end encrypted blind-relay sync with a self-hosted `vahren-node` Home Box using
+    /// byte-for-byte wire-compatible 4 KiB-padded `XChaCha20-Poly1305` `UniformSyncFrame`s.
+    /// Travel Decoy vaults are structurally barred from syncing.
+    public func syncWithHomeBox() async {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = "Unlock your main vault to sync with your Home Box."
+            return
+        }
+        let target = relayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            errorMessage = "Enter your Home Box address first (e.g. http://192.168.1.50:18770)."
+            return
+        }
+        errorMessage = nil
+        statusMessage = nil
+        isSyncingRelay = true
+        defer { isSyncingRelay = false }
+
+        do {
+            let rootKey = try await engine.exportRealRootKey()
+            let (syncKey, streamId) = try UniformSyncEnvelope.deriveInnerHearthStream(primaryRoot: rootKey)
+            let streamHex = UniformSyncEnvelope.hexString(streamId)
+
+            // 1. Pull and verify all new hash-chained frames from Home Box
+            let pulledFrames = try await relayClient.pullFrames(
+                baseURL: target,
+                streamIdHex: streamHex,
+                afterSeq: syncedInnerSeq
+            )
+            var expectedSeq = syncedInnerSeq + 1
+            var expectedPrev = syncedInnerHeadHash
+            var pulledCount = 0
+
+            for frame in pulledFrames {
+                let delta = try UniformSyncEnvelope.open(
+                    frame: frame,
+                    syncKey: syncKey,
+                    expectedStreamId: streamId,
+                    expectedSeq: expectedSeq,
+                    expectedPrevHash: expectedPrev
+                )
+                expectedSeq += 1
+                expectedPrev = frame.frameHash
+                pulledCount += 1
+
+                switch delta.op {
+                case let .upsertEntry(title, body, tags, updatedAt):
+                    let date = Date(timeIntervalSince1970: TimeInterval(updatedAt))
+                    let merged = JournalEntry(
+                        id: delta.recordId,
+                        chamber: .myJournal,
+                        title: title,
+                        body: body,
+                        tags: tags,
+                        createdAt: date,
+                        updatedAt: date
+                    )
+                    _ = try await engine.saveEntry(merged)
+                    pushedEntryFingerprints[delta.recordId] = date
+                case .softDelete:
+                    try await engine.deleteEntry(id: delta.recordId, in: .myJournal)
+                    pushedEntryFingerprints.removeValue(forKey: delta.recordId)
+                }
+            }
+            syncedInnerSeq = expectedSeq - 1
+            syncedInnerHeadHash = expectedPrev
+
+            // 2. Push unsynced local notes as chained 4 KiB encrypted frames
+            let localEntries = try await engine.listEntries(in: .myJournal)
+            var pushedCount = 0
+            for entry in localEntries {
+                if pushedEntryFingerprints[entry.id] == entry.updatedAt {
+                    continue
+                }
+                let nextSeq = syncedInnerSeq + 1
+                let delta = SyncDeltaPayload(
+                    deviceId: "vahren-ios",
+                    recordId: entry.id,
+                    lamportTs: nextSeq,
+                    baseRevHash: nil,
+                    op: .upsertEntry(
+                        title: entry.title,
+                        body: entry.body,
+                        tags: entry.tags,
+                        updatedAt: UInt64(max(0, Int64(entry.updatedAt.timeIntervalSince1970)))
+                    )
+                )
+                let frame = try UniformSyncEnvelope.seal(
+                    delta: delta,
+                    syncKey: syncKey,
+                    streamId: streamId,
+                    seq: nextSeq,
+                    prevFrameHash: syncedInnerHeadHash
+                )
+                _ = try await relayClient.pushFrame(baseURL: target, streamIdHex: streamHex, frame: frame)
+                syncedInnerSeq = nextSeq
+                syncedInnerHeadHash = frame.frameHash
+                pushedEntryFingerprints[entry.id] = entry.updatedAt
+                pushedCount += 1
+            }
+
+            syncStatus.lastSyncedAt = Date()
+            syncStatus.pendingEncryptedFrames = 0
+            relayHealth = try? await relayClient.checkHealth(baseURL: target)
+            await reloadChambers()
+            statusMessage = "Encrypted sync complete (pulled \(pulledCount), pushed \(pushedCount))."
+        } catch {
+            errorMessage = "Home Box sync failed: \(error.localizedDescription)"
         }
     }
 

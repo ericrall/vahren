@@ -125,7 +125,18 @@ public struct MacPresenceView: View {
                         Button(store.isProbingRelay ? "Checking Home Box..." : "Test Home Box Connection") {
                             Task { await store.probeConfiguredRelay() }
                         }
-                        .disabled(store.isProbingRelay || store.relayURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(store.isProbingRelay || store.isSyncingRelay || store.relayURL.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                        Button(store.isSyncingRelay ? "Syncing Encrypted Frames..." : "Sync Encrypted Notes Now") {
+                            Task { await store.syncWithHomeBox() }
+                        }
+                        .disabled(store.isSyncingRelay || store.isProbingRelay || store.relayURL.trimmingCharacters(in: .whitespaces).isEmpty)
+
+                        if let status = store.statusMessage {
+                            Text(status)
+                                .font(.footnote)
+                                .foregroundStyle(SanctuaryTheme.familySage)
+                        }
 
                         if let health = store.relayHealth {
                             LabeledContent("Connected Node", value: "\(health.service) v\(health.version)")

@@ -219,4 +219,150 @@ struct SanctuaryStoreTests {
         try await client.deletePbeeSlot(baseURL: baseURL, slotHex: slotHex)
         #expect(try await client.checkHealth(baseURL: baseURL).pbeeSlotsCount == 0)
     }
+
+    @Test("Pure-Swift BLAKE3 and XChaCha20-Poly1305 match official RFC/BLAKE3 test vectors and Rust UniformSyncFrame")
+    func blake3XChaChaAndUniformSyncEnvelope() throws {
+        // Official BLAKE3 test vectors
+        #expect(
+            UniformSyncEnvelope.hexString(Blake3.hash(Data()))
+                == "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        )
+        #expect(
+            UniformSyncEnvelope.hexString(Blake3.hash(Data("abc".utf8)))
+                == "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+        )
+        // Multi-chunk (> 1024B) BLAKE3 vector verified bit-for-bit against Rust blake3 crate
+        let multiChunk = Data((0..<2048).map { UInt8($0 % 251) })
+        #expect(
+            UniformSyncEnvelope.hexString(Blake3.hash(multiChunk))
+                == "e776b6028c7cd22a4d0ba182a8bf62205d2ef576467e838ed6f2529b85fba24a"
+        )
+
+        // Official RFC draft-irtf-cfrg-xchacha Section 2.2.1 HChaCha20 test vector
+        let rfcKey = Data(0x00...0x1F)
+        let rfcNonce16 = Data([
+            0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x4A,
+            0x00, 0x00, 0x00, 0x00, 0x31, 0x41, 0x59, 0x27,
+        ])
+        let subkey = try XChaCha20Poly1305Cipher.hchacha20(key: rfcKey, nonce16: rfcNonce16)
+        #expect(
+            UniformSyncEnvelope.hexString(subkey)
+                == "82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc"
+        )
+
+        // Keyed BLAKE3 stream derivation verified bit-for-bit against Rust vahren-sync
+        let root = Data(repeating: 0x5A, count: 32)
+        let (syncKey, streamId) = try UniformSyncEnvelope.deriveInnerHearthStream(primaryRoot: root)
+        #expect(
+            UniformSyncEnvelope.hexString(syncKey)
+                == "8da4fcf0f81199486a05b1a0f73a85b6612bd4b36843579e7a0a0d390e28b35b"
+        )
+        #expect(
+            UniformSyncEnvelope.hexString(streamId)
+                == "492938d596ffdd5a4080e9924c857459bf2adc28333ef8d78d66ac4608a91701"
+        )
+        let delta = SyncDeltaPayload(
+            deviceId: "vahren-ios",
+            recordId: "rec-sync-001",
+            lamportTs: 1,
+            baseRevHash: nil,
+            op: .upsertEntry(
+                title: "Cross-Platform Sync Note",
+                body: "Encrypted 4 KiB XChaCha20-Poly1305 frame shared between iPhone and Mac.",
+                tags: ["sync", "private"],
+                updatedAt: 1_796_900_123
+            )
+        )
+        let frame1 = try UniformSyncEnvelope.seal(
+            delta: delta,
+            syncKey: syncKey,
+            streamId: streamId,
+            seq: 1,
+            prevFrameHash: UniformSyncEnvelope.genesisChainHash
+        )
+        #expect(frame1.ciphertext.count == UniformSyncEnvelope.bucketSize + 16)
+
+        let opened = try UniformSyncEnvelope.open(
+            frame: frame1,
+            syncKey: syncKey,
+            expectedStreamId: streamId,
+            expectedSeq: 1,
+            expectedPrevHash: UniformSyncEnvelope.genesisChainHash
+        )
+        #expect(opened == delta)
+
+        // Tampering with a single ciphertext bit must be caught
+        var tampered = frame1.ciphertext
+        tampered[0] ^= 0x01
+        let badFrame = OpaqueSyncFramePayload(
+            streamId: frame1.streamId,
+            seq: frame1.seq,
+            prevFrameHash: frame1.prevFrameHash,
+            nonce: frame1.nonce,
+            ciphertext: tampered,
+            frameHash: frame1.frameHash
+        )
+        #expect(throws: Error.self) {
+            _ = try UniformSyncEnvelope.open(
+                frame: badFrame,
+                syncKey: syncKey,
+                expectedStreamId: streamId,
+                expectedSeq: 1,
+                expectedPrevHash: UniformSyncEnvelope.genesisChainHash
+            )
+        }
+    }
+
+    @Test("Live cross-language Home Box (vahren-node) encrypted sync interop when VAHREN_INTEROP_NODE_URL is set")
+    func liveHomeBoxCrossLanguageInterop() async throws {
+        guard let nodeURL = ProcessInfo.processInfo.environment["VAHREN_INTEROP_NODE_URL"], !nodeURL.isEmpty else {
+            return
+        }
+        let root = Data(repeating: 0x5A, count: 32)
+        let (syncKey, streamId) = try UniformSyncEnvelope.deriveInnerHearthStream(primaryRoot: root)
+        let streamHex = UniformSyncEnvelope.hexString(streamId)
+        let client = RelaySyncClient()
+
+        // 1. Pull Rust-sealed seq=1 frame off live vahren-node and verify + decrypt in Swift
+        let frames = try await client.pullFrames(baseURL: nodeURL, streamIdHex: streamHex, afterSeq: 0)
+        #expect(frames.count == 1)
+        let rustDelta = try UniformSyncEnvelope.open(
+            frame: frames[0],
+            syncKey: syncKey,
+            expectedStreamId: streamId,
+            expectedSeq: 1,
+            expectedPrevHash: UniformSyncEnvelope.genesisChainHash
+        )
+        #expect(rustDelta.deviceId == "macbook-pro")
+        if case let .upsertEntry(title, body, tags, _) = rustDelta.op {
+            #expect(title == "From Rust macOS")
+            #expect(body.contains("XChaCha20-Poly1305"))
+            #expect(tags == ["interop", "pq"])
+        } else {
+            Issue.record("Expected upsertEntry from Rust macOS")
+        }
+
+        // 2. Seal seq=2 in Swift chained onto Rust's frameHash and POST back to live vahren-node
+        let swiftDelta = SyncDeltaPayload(
+            deviceId: "vahren-ios",
+            recordId: "interop-002",
+            lamportTs: 2,
+            baseRevHash: nil,
+            op: .upsertEntry(
+                title: "From Swift iPhone",
+                body: "Sealed in pure Swift + CryptoKit, verified by Rust vahren-sync!",
+                tags: ["ios", "verified"],
+                updatedAt: 1_796_900_999
+            )
+        )
+        let swiftFrame = try UniformSyncEnvelope.seal(
+            delta: swiftDelta,
+            syncKey: syncKey,
+            streamId: streamId,
+            seq: 2,
+            prevFrameHash: frames[0].frameHash
+        )
+        let pushedSeq = try await client.pushFrame(baseURL: nodeURL, streamIdHex: streamHex, frame: swiftFrame)
+        #expect(pushedSeq == 2)
+    }
 }
