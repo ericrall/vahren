@@ -460,6 +460,74 @@
     }
     .wall-step.holds .wall-label { color: #6ee7b7; }
 
+    .breakin-panel {
+      margin-top: 22px;
+      padding: 26px;
+      border-radius: 18px;
+      background: linear-gradient(180deg, rgba(24, 27, 33, 0.96), rgba(16, 18, 23, 0.98));
+      border: 1px solid rgba(217, 171, 84, 0.34);
+      box-shadow: var(--surface-rim);
+    }
+    .breakin-panel h3 {
+      margin: 10px 0 8px;
+      font-family: var(--font-serif);
+      font-size: clamp(1.35rem, 2.6vw, 1.75rem);
+      font-weight: 600;
+      line-height: 1.22;
+      color: var(--text-primary);
+    }
+    .breakin-intro {
+      margin: 0 0 18px;
+      color: var(--text-secondary);
+      font-size: 15px;
+      max-width: 720px;
+    }
+    .breakin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 760px) { .breakin-grid { grid-template-columns: 1fr; } }
+    .breakin-item {
+      padding: 16px 18px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+    }
+    .breakin-num {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold);
+      margin-bottom: 6px;
+    }
+    .breakin-item strong {
+      display: block;
+      font-size: 15.5px;
+      color: var(--text-primary);
+      margin-bottom: 6px;
+      line-height: 1.35;
+    }
+    .breakin-item p {
+      margin: 0;
+      font-size: 14px;
+      line-height: 1.56;
+      color: var(--text-secondary);
+    }
+    .breakin-shortcut {
+      margin-top: 16px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: rgba(217, 171, 84, 0.08);
+      border: 1px solid rgba(217, 171, 84, 0.25);
+      font-size: 14px;
+      line-height: 1.58;
+      color: var(--text-primary);
+    }
+    .breakin-shortcut strong { color: var(--gold); }
+
     svg.ic { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   </style>
 </head>
@@ -657,6 +725,39 @@
               </div>
             </div>
           </article>
+        </div>
+
+        <div class="breakin-panel" id="break-in">
+          <span class="tag gold">The Break-In Checklist</span>
+          <h3>What it would actually take to read one of your notes</h3>
+          <p class="breakin-intro">
+            Skip the marketing adjectives. If someone wants inside your Vahren, here is the exact chain they have to pull off:
+          </p>
+          <div class="breakin-grid">
+            <div class="breakin-item">
+              <span class="breakin-num">Step 01 · Physical Reach</span>
+              <strong>Get to your actual Mac (no server to hack)</strong>
+              <p>Hacking Vahren, buying the company, or sending us a subpoena yields zero files and zero keys. An attacker has to physically reach your computer or infect it directly.</p>
+            </div>
+            <div class="breakin-item">
+              <span class="breakin-num">Step 02 · Crack the Vault</span>
+              <strong>Defeat Argon2id + 256-bit XChaCha20 (or Apple Touch ID hardware)</strong>
+              <p>Even with your raw <code>vault.db</code> file copied onto a cracking rig, every note, voice memo, and PDF sits in uniform encrypted blocks invisible to Spotlight. Touch ID uses Apple's <code>.biometryCurrentSet</code> key (wiped immediately on <code>⌘⇧L</code>), and guessing a 4-word passphrase through memory-hard Argon2id (<code>64 MiB</code> per try) defeats brute-force rigs.</p>
+            </div>
+            <div class="breakin-item">
+              <span class="breakin-num">Step 03 · Both Physical Halves</span>
+              <strong>Steal your pocket USB key too (if two-key split is on)</strong>
+              <p>For split entries, stealing your Mac alone gets them nowhere. The laptop half is a one-time pad: mathematically impossible to decode without the matching pocket USB drive, even with infinite compute or a future quantum computer.</p>
+            </div>
+            <div class="breakin-item">
+              <span class="breakin-num">Step 04 · Spot the Real Room</span>
+              <strong>Tell your real vault apart from a Travel Decoy</strong>
+              <p>Dual-slot headers look uniform on disk. If you configured a Travel Decoy passphrase, someone coercing access at a checkpoint opens an ordinary notebook with no signpost pointing to your real archive.</p>
+            </div>
+          </div>
+          <div class="breakin-shortcut">
+            <strong>The one real shortcut, and how you close it:</strong> live spyware already running inside macOS while your vault sits unlocked, or someone watching your screen over your shoulder. Keep macOS updated, leave auto-lock on, and store your printed 24-word Backup Key in a safe place.
+          </div>
         </div>
 
         <div style="margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">

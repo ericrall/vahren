@@ -32,6 +32,15 @@ When the door truly closes behind you, the internal censor steps off duty. Keep 
 
 *(Honest boundary: Vahren protects locked archives and keeps your private life off corporate servers; it still relies on keeping your Mac itself free of live spyware, printing your 24-word Backup Key, and remembering that legal privilege only attaches when communicating directly with a retained licensed attorney or clinician.)*
 
+### What It Would Actually Take to Break In
+If someone wants to read one private note inside your Vahren, here is the exact chain they have to pull off:
+
+1. **Reach your actual Mac (no server to hack):** Hacking Vahren, buying the company, or sending us a subpoena yields zero files and zero keys.
+2. **Defeat Argon2id + 256-bit `XChaCha20-Poly1305` (or Touch ID hardware):** Even with a raw copy of `vault.db`, every note, voice memo, and PDF sits in uniform padded blocks invisible to Spotlight. Touch ID uses Apple's `.biometryCurrentSet` hardware-gated key (wiped immediately on `⌘⇧L`), and guessing a 4-word passphrase through memory-hard Argon2id (`64 MiB` per try) defeats brute-force rigs.
+3. **Steal your pocket USB key too (when two-key split is enabled):** For split entries, stealing your Mac alone gets them nowhere. The laptop half is a one-time pad: mathematically impossible to decode without the matching pocket USB drive, even with infinite compute or a future quantum computer.
+4. **Spot the real vault vs. a Travel Decoy:** Dual-slot headers look uniform on disk, so a Travel Decoy passphrase opens an ordinary notebook at a checkpoint.
+5. **The one real shortcut (and how you close it):** Live spyware already running inside macOS while your vault sits unlocked, or someone looking over your shoulder. Keep macOS updated, leave auto-lock on, and keep your printed 24-word Backup Key in a safe place.
+
 ---
 
 ## Built for the Next Fifty Years (What's Shipped Today vs. Roadmap)
