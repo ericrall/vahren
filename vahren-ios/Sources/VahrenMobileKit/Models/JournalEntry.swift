@@ -1,7 +1,7 @@
 import Foundation
 
-/// Decrypted journal or family entry held strictly in volatile memory while unlocked.
-public struct JournalEntry: Identifiable, Equatable, Hashable, Sendable {
+/// Decrypted entry held strictly in volatile memory while unlocked.
+public struct JournalEntry: Identifiable, Codable, Equatable, Hashable, Sendable {
     public let id: String
     public let chamber: VaultChamber
     public var title: String

@@ -5,12 +5,16 @@ import LocalAuthentication
 public struct BiometricAuthenticator: Sendable {
     public init() {}
 
+    public func isBiometryAvailable() -> Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    }
+
     public func biometryLabel() -> String {
         let context = LAContext()
         var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
-            return "Passcode"
-        }
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
         switch context.biometryType {
         case .faceID:
             return "Face ID"
@@ -19,7 +23,7 @@ public struct BiometricAuthenticator: Sendable {
         case .opticID:
             return "Optic ID"
         default:
-            return "Biometrics"
+            return "Face ID"
         }
     }
 

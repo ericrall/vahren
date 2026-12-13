@@ -1,0 +1,367 @@
+import CommonCrypto
+import CryptoKit
+import Foundation
+import Security
+
+private struct EncryptedHeaderSlot: Codable, Sendable {
+    let salt: Data          // 16 bytes
+    let iterations: UInt32  // PBKDF2-HMAC-SHA256 iterations
+    let wrappedRoot: Data   // ChaChaPoly combined (12B nonce + 32B root + 16B tag = 60 bytes)
+}
+
+private struct VaultPayload: Codable, Sendable {
+    var entries: [JournalEntry]
+    var presenceSlots: [String: Data]
+}
+
+private struct EncryptedVaultFile: Codable, Sendable {
+    let version: Int
+    var realSlot: EncryptedHeaderSlot
+    var decoySlot: EncryptedHeaderSlot
+    var realPayload: Data   // ChaChaPoly combined ciphertext
+    var decoyPayload: Data  // ChaChaPoly combined ciphertext or uniform random chaff
+}
+
+/// Persistent on-device encrypted vault backed by Apple CryptoKit (`ChaChaPoly`) and
+/// PBKDF2-HMAC-SHA256 (310,000 iterations in production). Zero plaintext is ever written to disk.
+public actor CryptoKitVaultEngine: VaultEngineProtocol {
+    private let fileURL: URL
+    private let kdfIterations: UInt32
+    private var activeSlotMode: VaultMode?
+    private var activeRootKey: Data?
+    private var cachedPayload: VaultPayload?
+
+    public init(fileURL: URL? = nil, kdfIterations: UInt32 = 310_000) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let dir = KeychainKEKStore.defaultDirectory()
+            self.fileURL = dir.appending(path: "vahren-ios-vault.vhrn")
+        }
+        self.kdfIterations = kdfIterations
+    }
+
+    public func isInitialized() async -> Bool {
+        FileManager.default.fileExists(atPath: fileURL.path())
+    }
+
+    public func activeMode() async -> VaultMode? {
+        activeSlotMode
+    }
+
+    public func createSanctuary(passphrase: String) async throws {
+        guard passphrase.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        let realRoot = Self.randomBytes(count: 32)
+        let realSlot = try Self.sealSlot(slotIndex: 0, passphrase: passphrase, iterations: kdfIterations, rootKey: realRoot)
+        // Slot 1 starts as indistinguishable uniform random chaff until Travel Decoy is configured
+        let decoyChaffSlot = EncryptedHeaderSlot(
+            salt: Self.randomBytes(count: 16),
+            iterations: kdfIterations,
+            wrappedRoot: Self.randomBytes(count: 60)
+        )
+
+        let emptyPayload = VaultPayload(entries: [], presenceSlots: [:])
+        let realCiphertext = try Self.encryptPayload(emptyPayload, rootKey: realRoot, mode: .real)
+        let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
+
+        let container = EncryptedVaultFile(
+            version: 1,
+            realSlot: realSlot,
+            decoySlot: decoyChaffSlot,
+            realPayload: realCiphertext,
+            decoyPayload: decoyChaffPayload
+        )
+        try writeContainer(container)
+
+        activeSlotMode = .real
+        activeRootKey = realRoot
+        cachedPayload = emptyPayload
+    }
+
+    public func unlock(passphrase: String) async throws {
+        let container = try readContainer()
+        if let root = Self.tryUnsealSlot(container.realSlot, slotIndex: 0, passphrase: passphrase) {
+            let payload = try Self.decryptPayload(container.realPayload, rootKey: root, mode: .real)
+            activeSlotMode = .real
+            activeRootKey = root
+            cachedPayload = payload
+            return
+        }
+        if let root = Self.tryUnsealSlot(container.decoySlot, slotIndex: 1, passphrase: passphrase) {
+            let payload = try Self.decryptPayload(container.decoyPayload, rootKey: root, mode: .decoy)
+            activeSlotMode = .decoy
+            activeRootKey = root
+            cachedPayload = payload
+            return
+        }
+        throw VaultEngineError.incorrectPassphrase
+    }
+
+    public func unlockWithRootKey(_ rootKey: Data) async throws {
+        guard rootKey.count == 32 else { throw VaultEngineError.incorrectPassphrase }
+        let container = try readContainer()
+        do {
+            let payload = try Self.decryptPayload(container.realPayload, rootKey: rootKey, mode: .real)
+            activeSlotMode = .real
+            activeRootKey = rootKey
+            cachedPayload = payload
+        } catch {
+            throw VaultEngineError.incorrectPassphrase
+        }
+    }
+
+    public func exportRealRootKey() async throws -> Data {
+        guard activeSlotMode == .real, let root = activeRootKey else {
+            throw VaultEngineError.decoyRestricted
+        }
+        return root
+    }
+
+    public func changePassphrase(current: String, updated: String) async throws {
+        guard activeSlotMode == .real, let root = activeRootKey else {
+            throw VaultEngineError.decoyRestricted
+        }
+        guard updated.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        var container = try readContainer()
+        guard let verifiedRoot = Self.tryUnsealSlot(container.realSlot, slotIndex: 0, passphrase: current),
+              verifiedRoot == root else {
+            throw VaultEngineError.incorrectPassphrase
+        }
+        if Self.tryUnsealSlot(container.decoySlot, slotIndex: 1, passphrase: updated) != nil {
+            throw VaultEngineError.decoyMatchesReal
+        }
+        container.realSlot = try Self.sealSlot(slotIndex: 0, passphrase: updated, iterations: kdfIterations, rootKey: root)
+        try writeContainer(container)
+    }
+
+    public func configureTravelDecoy(realPassphrase: String, decoyPassphrase: String) async throws {
+        guard activeSlotMode == .real, let root = activeRootKey else {
+            throw VaultEngineError.decoyRestricted
+        }
+        guard decoyPassphrase.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        guard decoyPassphrase != realPassphrase else {
+            throw VaultEngineError.decoyMatchesReal
+        }
+        var container = try readContainer()
+        guard let verifiedRoot = Self.tryUnsealSlot(container.realSlot, slotIndex: 0, passphrase: realPassphrase),
+              verifiedRoot == root else {
+            throw VaultEngineError.incorrectPassphrase
+        }
+
+        let decoyRoot = Self.randomBytes(count: 32)
+        let starterEntries = [
+            JournalEntry(
+                chamber: .myJournal,
+                title: "Weekend Packing List",
+                body: "Passport, boarding pass, USB-C cable, noise-canceling headphones, running shoes, light rain jacket.",
+                tags: ["travel"]
+            ),
+            JournalEntry(
+                chamber: .myJournal,
+                title: "Coffee & Reading Notes",
+                body: "Light roast pour-over ratio: 18g coffee to 300g water at 93C. Pick up novel before flight.",
+                tags: ["notes"]
+            ),
+        ]
+        let decoyPayload = VaultPayload(entries: starterEntries, presenceSlots: [:])
+        container.decoySlot = try Self.sealSlot(slotIndex: 1, passphrase: decoyPassphrase, iterations: kdfIterations, rootKey: decoyRoot)
+        container.decoyPayload = try Self.encryptPayload(decoyPayload, rootKey: decoyRoot, mode: .decoy)
+        try writeContainer(container)
+    }
+
+    public func lock() async {
+        activeSlotMode = nil
+        activeRootKey = nil
+        cachedPayload = nil
+    }
+
+    public func listEntries(in chamber: VaultChamber) async throws -> [JournalEntry] {
+        guard let payload = cachedPayload else { throw VaultEngineError.vaultLocked }
+        return payload.entries
+            .filter { $0.chamber == chamber }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    public func saveEntry(_ entry: JournalEntry) async throws -> JournalEntry {
+        guard var payload = cachedPayload else { throw VaultEngineError.vaultLocked }
+        var updated = entry
+        updated.updatedAt = Date()
+        if let idx = payload.entries.firstIndex(where: { $0.id == updated.id }) {
+            payload.entries[idx] = updated
+        } else {
+            payload.entries.append(updated)
+        }
+        try persistActivePayload(payload)
+        return updated
+    }
+
+    public func deleteEntry(id: String, in chamber: VaultChamber) async throws {
+        guard var payload = cachedPayload else { throw VaultEngineError.vaultLocked }
+        payload.entries.removeAll { $0.id == id && $0.chamber == chamber }
+        try persistActivePayload(payload)
+    }
+
+    public func putPresenceSlot(slotHex: String, tokenBlob: Data) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.vaultLocked
+        }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        try ProximityPresenceKey.validateTokenBlob(tokenBlob)
+        payload.presenceSlots[slotHex.lowercased()] = tokenBlob
+        try persistActivePayload(payload)
+    }
+
+    public func getPresenceSlot(slotHex: String) async throws -> Data? {
+        guard activeSlotMode == .real, let payload = cachedPayload else {
+            throw VaultEngineError.vaultLocked
+        }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        return payload.presenceSlots[slotHex.lowercased()]
+    }
+
+    public func deletePresenceSlot(slotHex: String) async throws -> Bool {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.vaultLocked
+        }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        let existed = payload.presenceSlots.removeValue(forKey: slotHex.lowercased()) != nil
+        if existed {
+            try persistActivePayload(payload)
+        }
+        return existed
+    }
+
+    public func presenceSlotCount() async -> Int {
+        guard activeSlotMode == .real, let payload = cachedPayload else { return 0 }
+        return payload.presenceSlots.count
+    }
+
+    // MARK: - Persistence & Cryptography
+
+    private func persistActivePayload(_ payload: VaultPayload) throws {
+        guard let mode = activeSlotMode, let root = activeRootKey else {
+            throw VaultEngineError.vaultLocked
+        }
+        var container = try readContainer()
+        let ciphertext = try Self.encryptPayload(payload, rootKey: root, mode: mode)
+        switch mode {
+        case .real:
+            container.realPayload = ciphertext
+        case .decoy:
+            container.decoyPayload = ciphertext
+        }
+        try writeContainer(container)
+        cachedPayload = payload
+    }
+
+    private func readContainer() throws -> EncryptedVaultFile {
+        let data = try Data(contentsOf: fileURL)
+        do {
+            return try JSONDecoder().decode(EncryptedVaultFile.self, from: data)
+        } catch {
+            throw VaultEngineError.corruptVaultData
+        }
+    }
+
+    private func writeContainer(_ container: EncryptedVaultFile) throws {
+        let dir = fileURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let encoded = try JSONEncoder().encode(container)
+        try encoded.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    private static func randomBytes(count: Int) -> Data {
+        var bytes = Data(count: count)
+        let status = bytes.withUnsafeMutableBytes { ptr in
+            SecRandomCopyBytes(kSecRandomDefault, count, ptr.baseAddress!)
+        }
+        precondition(status == errSecSuccess, "CSPRNG failure")
+        return bytes
+    }
+
+    private static func deriveSlotKEK(passphrase: String, salt: Data, iterations: UInt32) -> SymmetricKey {
+        let passData = Data(passphrase.utf8)
+        var derived = Data(count: 32)
+        let result = derived.withUnsafeMutableBytes { derivedPtr in
+            salt.withUnsafeBytes { saltPtr in
+                passData.withUnsafeBytes { passPtr in
+                    CCKeyDerivationPBKDF(
+                        CCPBKDFAlgorithm(kCCPBKDF2),
+                        passPtr.bindMemory(to: Int8.self).baseAddress,
+                        passData.count,
+                        saltPtr.bindMemory(to: UInt8.self).baseAddress,
+                        salt.count,
+                        CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256),
+                        iterations,
+                        derivedPtr.bindMemory(to: UInt8.self).baseAddress,
+                        32
+                    )
+                }
+            }
+        }
+        precondition(result == kCCSuccess, "PBKDF2 derivation failed")
+        return SymmetricKey(data: derived)
+    }
+
+    private static func sealSlot(
+        slotIndex: Int,
+        passphrase: String,
+        iterations: UInt32,
+        rootKey: Data
+    ) throws -> EncryptedHeaderSlot {
+        let salt = randomBytes(count: 16)
+        let kek = deriveSlotKEK(passphrase: passphrase, salt: salt, iterations: iterations)
+        let aad = Data("VAHREN-IOS-SLOT-v1|\(slotIndex)".utf8)
+        let sealed = try ChaChaPoly.seal(rootKey, using: kek, authenticating: aad)
+        return EncryptedHeaderSlot(salt: salt, iterations: iterations, wrappedRoot: sealed.combined)
+    }
+
+    private static func tryUnsealSlot(
+        _ slot: EncryptedHeaderSlot,
+        slotIndex: Int,
+        passphrase: String
+    ) -> Data? {
+        guard slot.salt.count == 16, slot.iterations >= 1_000, slot.iterations <= 2_000_000 else {
+            return nil
+        }
+        let kek = deriveSlotKEK(passphrase: passphrase, salt: slot.salt, iterations: slot.iterations)
+        let aad = Data("VAHREN-IOS-SLOT-v1|\(slotIndex)".utf8)
+        guard let box = try? ChaChaPoly.SealedBox(combined: slot.wrappedRoot),
+              let root = try? ChaChaPoly.open(box, using: kek, authenticating: aad),
+              root.count == 32 else {
+            return nil
+        }
+        return root
+    }
+
+    private static func payloadKey(rootKey: Data, mode: VaultMode) -> SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: rootKey),
+            salt: Data("VAHREN-IOS-HKDF-SALT-v1".utf8),
+            info: Data("VAHREN-IOS-PAYLOAD|\(mode.rawValue)".utf8),
+            outputByteCount: 32
+        )
+    }
+
+    private static func encryptPayload(_ payload: VaultPayload, rootKey: Data, mode: VaultMode) throws -> Data {
+        let plain = try JSONEncoder().encode(payload)
+        let key = payloadKey(rootKey: rootKey, mode: mode)
+        let aad = Data("VAHREN-IOS-VAULT-v1|\(mode.rawValue)".utf8)
+        let sealed = try ChaChaPoly.seal(plain, using: key, authenticating: aad)
+        return sealed.combined
+    }
+
+    private static func decryptPayload(_ ciphertext: Data, rootKey: Data, mode: VaultMode) throws -> VaultPayload {
+        let key = payloadKey(rootKey: rootKey, mode: mode)
+        let aad = Data("VAHREN-IOS-VAULT-v1|\(mode.rawValue)".utf8)
+        let box = try ChaChaPoly.SealedBox(combined: ciphertext)
+        let plain = try ChaChaPoly.open(box, using: key, authenticating: aad)
+        return try JSONDecoder().decode(VaultPayload.self, from: plain)
+    }
+}

@@ -1,67 +1,179 @@
 import Foundation
 
-/// Errors surfaced cleanly in plain English across the mobile vault boundary.
+/// Plain-English vault errors surfaced cleanly in the UI.
 public enum VaultEngineError: LocalizedError, Equatable, Sendable {
     case passphraseTooShort
     case incorrectPassphrase
+    case decoyMatchesReal
     case vaultLocked
+    case decoyRestricted
+    case corruptVaultData
+    case invalidPresenceSlot
 
     public var errorDescription: String? {
         switch self {
         case .passphraseTooShort:
             "Please choose a password with at least 6 characters."
         case .incorrectPassphrase:
-            "That password didn't unlock your vault — please try again."
+            "That password did not unlock your vault. Please try again."
+        case .decoyMatchesReal:
+            "Your Travel Decoy password must be different from your main password."
         case .vaultLocked:
-            "Unlock Vahren to view or save notes."
+            "Unlock Vahren to view or save entries."
+        case .decoyRestricted:
+            "This setting is unavailable while Travel Decoy is active."
+        case .corruptVaultData:
+            "Vault integrity check failed. No data was modified."
+        case .invalidPresenceSlot:
+            "Presence share failed format validation."
         }
     }
 }
 
-/// Actor-isolated reference engine for SwiftUI Previews and automated SwiftPM tests.
-/// Production iOS builds link `libvahren_ffi.a` implementing the identical `VaultEngineProtocol`.
+/// Actor-isolated in-memory reference engine for SwiftUI Previews and lightweight unit tests.
 public actor InMemoryVaultEngine: VaultEngineProtocol {
-    private var storedPassphrase: String?
-    private var unlocked = false
-    private var entriesById: [String: JournalEntry] = [:]
+    private var realPassphrase: String?
+    private var decoyPassphrase: String?
+    private var mode: VaultMode?
+    private var realEntries: [String: JournalEntry] = [:]
+    private var decoyEntries: [String: JournalEntry] = [:]
+    private var presenceSlots: [String: Data] = [:]
+    private let syntheticRoot = Data(repeating: 0x5A, count: 32)
 
     public init() {}
 
     public func isInitialized() async -> Bool {
-        storedPassphrase != nil
+        realPassphrase != nil
+    }
+
+    public func activeMode() async -> VaultMode? {
+        mode
     }
 
     public func createSanctuary(passphrase: String) async throws {
         guard passphrase.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
             throw VaultEngineError.passphraseTooShort
         }
-        storedPassphrase = passphrase
-        unlocked = true
+        realPassphrase = passphrase
+        mode = .real
     }
 
     public func unlock(passphrase: String) async throws {
-        guard let stored = storedPassphrase, stored == passphrase else {
+        if let real = realPassphrase, real == passphrase {
+            mode = .real
+            return
+        }
+        if let decoy = decoyPassphrase, decoy == passphrase {
+            mode = .decoy
+            return
+        }
+        throw VaultEngineError.incorrectPassphrase
+    }
+
+    public func unlockWithRootKey(_ rootKey: Data) async throws {
+        guard realPassphrase != nil, rootKey == syntheticRoot else {
             throw VaultEngineError.incorrectPassphrase
         }
-        unlocked = true
+        mode = .real
+    }
+
+    public func exportRealRootKey() async throws -> Data {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        return syntheticRoot
+    }
+
+    public func changePassphrase(current: String, updated: String) async throws {
+        guard mode == .real, realPassphrase == current else {
+            throw VaultEngineError.incorrectPassphrase
+        }
+        guard updated.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        if let decoy = decoyPassphrase, decoy == updated {
+            throw VaultEngineError.decoyMatchesReal
+        }
+        realPassphrase = updated
+    }
+
+    public func configureTravelDecoy(realPassphrase: String, decoyPassphrase: String) async throws {
+        guard mode == .real, self.realPassphrase == realPassphrase else {
+            throw VaultEngineError.incorrectPassphrase
+        }
+        guard decoyPassphrase.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 else {
+            throw VaultEngineError.passphraseTooShort
+        }
+        guard decoyPassphrase != realPassphrase else {
+            throw VaultEngineError.decoyMatchesReal
+        }
+        self.decoyPassphrase = decoyPassphrase
+        if decoyEntries.isEmpty {
+            let starter = JournalEntry(
+                chamber: .myJournal,
+                title: "Weekend Packing List",
+                body: "Chargers, headphones, jacket, running shoes, and boarding pass.",
+                tags: ["travel"]
+            )
+            decoyEntries[starter.id] = starter
+        }
     }
 
     public func lock() async {
-        unlocked = false
+        mode = nil
     }
 
     public func listEntries(in chamber: VaultChamber) async throws -> [JournalEntry] {
-        guard unlocked else { throw VaultEngineError.vaultLocked }
-        return entriesById.values
+        guard let mode else { throw VaultEngineError.vaultLocked }
+        let source = mode == .real ? realEntries : decoyEntries
+        return source.values
             .filter { $0.chamber == chamber }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
 
     public func saveEntry(_ entry: JournalEntry) async throws -> JournalEntry {
-        guard unlocked else { throw VaultEngineError.vaultLocked }
+        guard let mode else { throw VaultEngineError.vaultLocked }
         var updated = entry
         updated.updatedAt = Date()
-        entriesById[updated.id] = updated
+        if mode == .real {
+            realEntries[updated.id] = updated
+        } else {
+            decoyEntries[updated.id] = updated
+        }
         return updated
+    }
+
+    public func deleteEntry(id: String, in chamber: VaultChamber) async throws {
+        guard let mode else { throw VaultEngineError.vaultLocked }
+        if mode == .real {
+            if realEntries[id]?.chamber == chamber {
+                realEntries.removeValue(forKey: id)
+            }
+        } else {
+            if decoyEntries[id]?.chamber == chamber {
+                decoyEntries.removeValue(forKey: id)
+            }
+        }
+    }
+
+    public func putPresenceSlot(slotHex: String, tokenBlob: Data) async throws {
+        guard mode == .real else { throw VaultEngineError.vaultLocked }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        try ProximityPresenceKey.validateTokenBlob(tokenBlob)
+        presenceSlots[slotHex.lowercased()] = tokenBlob
+    }
+
+    public func getPresenceSlot(slotHex: String) async throws -> Data? {
+        guard mode == .real else { throw VaultEngineError.vaultLocked }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        return presenceSlots[slotHex.lowercased()]
+    }
+
+    public func deletePresenceSlot(slotHex: String) async throws -> Bool {
+        guard mode == .real else { throw VaultEngineError.vaultLocked }
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        return presenceSlots.removeValue(forKey: slotHex.lowercased()) != nil
+    }
+
+    public func presenceSlotCount() async -> Int {
+        mode == .real ? presenceSlots.count : 0
     }
 }

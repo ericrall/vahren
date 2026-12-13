@@ -24,9 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Assemble static bundle (zero trackers, zero build)
         run: |
-          mkdir -p _site/prototype _site/guide
+          mkdir -p _site/prototype _site/guide _site/privacy
           cp site/index.html _site/index.html
           cp site/guide/index.html _site/guide/index.html
+          cp site/privacy/index.html _site/privacy/index.html
           cp site/CNAME _site/CNAME
           cp prototype/vahren-prototype.html _site/prototype/vahren-prototype.html
       - uses: actions/configure-pages@v5

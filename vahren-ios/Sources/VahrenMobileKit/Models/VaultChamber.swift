@@ -1,7 +1,7 @@
 import Foundation
 
-/// Everyday spaces backed by isolated cryptographic roots (`InnerHearthRoot` vs `EstateRoot`).
-public enum VaultChamber: String, CaseIterable, Identifiable, Sendable {
+/// Isolated encrypted spaces inside a Vahren vault.
+public enum VaultChamber: String, CaseIterable, Codable, Identifiable, Sendable {
     case myJournal = "inner-hearth"
     case familyFolder = "family-estate"
 
@@ -10,18 +10,18 @@ public enum VaultChamber: String, CaseIterable, Identifiable, Sendable {
     public var displayName: String {
         switch self {
         case .myJournal:
-            "My Journal"
+            "My Vault"
         case .familyFolder:
-            "Family Folder"
+            "Shared Folder"
         }
     }
 
     public var subtitle: String {
         switch self {
         case .myJournal:
-            "For your eyes only — excluded from family handoff forever"
+            "Private writing, records, and personal notes kept wholly on device"
         case .familyFolder:
-            "Shared cleanly with loved ones via Family Envelopes"
+            "Optional separate space kept isolated from your primary vault"
         }
     }
 
@@ -30,7 +30,7 @@ public enum VaultChamber: String, CaseIterable, Identifiable, Sendable {
         case .myJournal:
             "book.closed.fill"
         case .familyFolder:
-            "folder.badge.person.crop"
+            "folder.fill"
         }
     }
 }

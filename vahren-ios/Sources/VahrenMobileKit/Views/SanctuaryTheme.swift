@@ -1,10 +1,20 @@
 import SwiftUI
 
-/// Warm Linen Paper & Vault Gold design tokens matching Vahren desktop's calm aesthetic.
+/// Adaptive design tokens matching Vahren's warm linen + obsidian + brushed gold palette
+/// across both Light and Dark system appearances.
 public enum SanctuaryTheme {
-    public static let paperBackground = Color(red: 0.965, green: 0.949, blue: 0.922)
-    public static let vaultGold = Color(red: 0.706, green: 0.471, blue: 0.094)
+    public static let vaultGold = Color(red: 0.784, green: 0.569, blue: 0.165)
     public static let familySage = Color(red: 0.082, green: 0.502, blue: 0.239)
-    public static let inkPrimary = Color(red: 0.122, green: 0.110, blue: 0.094)
-    public static let inkSecondary = Color(red: 0.329, green: 0.302, blue: 0.271)
+
+    #if canImport(UIKit)
+    public static let paperBackground = Color(uiColor: .systemGroupedBackground)
+    public static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
+    public static let inkPrimary = Color(uiColor: .label)
+    public static let inkSecondary = Color(uiColor: .secondaryLabel)
+    #else
+    public static let paperBackground = Color(red: 0.965, green: 0.949, blue: 0.922)
+    public static let cardBackground = Color.white
+    public static let inkPrimary = Color.primary
+    public static let inkSecondary = Color.secondary
+    #endif
 }

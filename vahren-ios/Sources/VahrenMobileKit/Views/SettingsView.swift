@@ -1,0 +1,203 @@
+import SwiftUI
+
+/// Settings, hardware-gated Face ID Keychain toggle, Travel Decoy, Emergency Lockdown, and privacy info.
+public struct SettingsView: View {
+    @Bindable private var store: SanctuaryStore
+    @State private var showChangePassword = false
+    @State private var showDecoySetup = false
+    @State private var showLockdownConfirm = false
+
+    @State private var curPw = ""
+    @State private var newPw = ""
+    @State private var confirmPw = ""
+
+    @State private var decoyRealPw = ""
+    @State private var decoyNewPw = ""
+
+    private let authenticator = BiometricAuthenticator()
+
+    public init(store: SanctuaryStore) {
+        self.store = store
+    }
+
+    public var body: some View {
+        NavigationStack {
+            List {
+                if let status = store.statusMessage {
+                    Section {
+                        Label(status, systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(SanctuaryTheme.familySage)
+                            .font(.subheadline)
+                    }
+                }
+
+                if let error = store.errorMessage {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .font(.subheadline)
+                    }
+                }
+
+                if store.activeMode == .real {
+                    Section("Unlock & Hardware Keychain") {
+                        if store.isFaceIdEnabled {
+                            LabeledContent(authenticator.biometryLabel(), value: "Enabled (.biometryCurrentSet)")
+                            Button("Remove \(authenticator.biometryLabel()) Quick-Unlock", role: .destructive) {
+                                store.disableBiometrics()
+                            }
+                        } else {
+                            Button(
+                                "Enable \(authenticator.biometryLabel()) Quick-Unlock",
+                                systemImage: authenticator.biometryLabel() == "Touch ID" ? "touchid" : "faceid"
+                            ) {
+                                Task { await store.enableBiometrics() }
+                            }
+                        }
+
+                        Button("Change Password", systemImage: "key.fill") {
+                            curPw = ""
+                            newPw = ""
+                            confirmPw = ""
+                            showChangePassword = true
+                        }
+                    }
+
+                    Section("Travel Defense") {
+                        Button("Configure Travel Decoy Password", systemImage: "suitcase.fill") {
+                            decoyRealPw = ""
+                            decoyNewPw = ""
+                            showDecoySetup = true
+                        }
+
+                        Button("Emergency Lockdown Now", systemImage: "exclamationmark.shield.fill", role: .destructive) {
+                            showLockdownConfirm = true
+                        }
+                    }
+                }
+
+                Section("Export & Ownership") {
+                    ShareLink(
+                        item: store.markdownExportText(),
+                        subject: Text("Vahren Markdown Export")
+                    ) {
+                        Label("Export Notes as Markdown", systemImage: "square.and.arrow.up")
+                    }
+                }
+
+                Section("How Vahren Protects You") {
+                    Label("Wholly on your iPhone with 256-bit ChaCha20-Poly1305 encryption", systemImage: "lock.shield.fill")
+                    Label("No cloud account, no telemetry, no third-party trackers", systemImage: "hand.raised.fill")
+                    Label("Locks automatically when you leave the app", systemImage: "timer")
+                    if let guideURL = URL(string: "https://vahren.rall.digital/guide/") {
+                        Link(destination: guideURL) {
+                            Label("Read the Plain-English Privacy Guide", systemImage: "book.pages")
+                        }
+                    }
+                    if let privacyURL = URL(string: "https://vahren.rall.digital/privacy/") {
+                        Link(destination: privacyURL) {
+                            Label("Privacy Policy", systemImage: "doc.text")
+                        }
+                    }
+                    if let repoURL = URL(string: "https://github.com/ericrall/vahren") {
+                        Link(destination: repoURL) {
+                            Label("Open-Source Code (Apache-2.0)", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+                    }
+                }
+
+                Section {
+                    Button("Lock Vahren Now", systemImage: "lock.fill", role: .destructive) {
+                        Task { await store.lock() }
+                    }
+                }
+            }
+            .navigationTitle("Settings")
+            .confirmationDialog(
+                "Run Emergency Lockdown?",
+                isPresented: $showLockdownConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Wipe Biometric Key & Lock", role: .destructive) {
+                    Task { await store.emergencyLockdown() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This immediately stops the Mac Key bridge, deletes the hardware-gated biometric key from Keychain, and locks Vahren so only your password can open it.")
+            }
+            .sheet(isPresented: $showChangePassword) {
+                NavigationStack {
+                    Form {
+                        Section("Update Vault Password") {
+                            SecureField("Current password", text: $curPw)
+                            SecureField("New password (6+ characters)", text: $newPw)
+                            SecureField("Repeat new password", text: $confirmPw)
+                        }
+                    }
+                    .navigationTitle("Change Password")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showChangePassword = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") {
+                                guard newPw == confirmPw else {
+                                    store.errorMessage = "The two new passwords did not match."
+                                    return
+                                }
+                                let current = curPw
+                                let updated = newPw
+                                Task {
+                                    let ok = await store.changePassphrase(current: current, updated: updated)
+                                    if ok { showChangePassword = false }
+                                }
+                            }
+                            .disabled(curPw.isEmpty || newPw.count < 6 || confirmPw.isEmpty)
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showDecoySetup) {
+                NavigationStack {
+                    Form {
+                        Section {
+                            Text("Entering your Travel Decoy password on the lock screen opens an ordinary travel notebook with no sign your real vault exists.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Section("Travel Decoy Credentials") {
+                            SecureField("Your main password", text: $decoyRealPw)
+                            SecureField("New Travel Decoy password (6+ characters)", text: $decoyNewPw)
+                        }
+                    }
+                    .navigationTitle("Travel Decoy")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showDecoySetup = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Save") {
+                                let main = decoyRealPw
+                                let decoy = decoyNewPw
+                                Task {
+                                    let ok = await store.configureTravelDecoy(
+                                        realPassphrase: main,
+                                        decoyPassphrase: decoy
+                                    )
+                                    if ok { showDecoySetup = false }
+                                }
+                            }
+                            .disabled(decoyRealPw.isEmpty || decoyNewPw.count < 6)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

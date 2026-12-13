@@ -1,11 +1,59 @@
 import SwiftUI
 
-/// Nightly quick-capture journal view optimized for effortless one-handed mobile writing.
+private struct VaultStarterTemplate: Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+    let icon: String
+    let draftTitle: String
+    let draftBody: String
+    let tags: [String]
+}
+
+private let starterTemplates: [VaultStarterTemplate] = [
+    VaultStarterTemplate(
+        id: "decision",
+        title: "Major Decision & Candid Writing",
+        subtitle: "Career pivots, creative drafts, or personal crossroads kept wholly on device.",
+        icon: "pencil.line",
+        draftTitle: "Working Through a Decision",
+        draftBody: "The choice in front of me:\n\nWhat I really want (unedited):\n\nOne clear next step:\n",
+        tags: ["decision", "clarity"]
+    ),
+    VaultStarterTemplate(
+        id: "health",
+        title: "Health & Therapy Notes",
+        subtitle: "Session takeaways, symptoms, and questions for your next appointment.",
+        icon: "heart.text.clipboard",
+        draftTitle: "Health & Therapy Notes",
+        draftBody: "Key patterns I noticed:\n\nQuestions for my next visit:\n",
+        tags: ["health", "therapy"]
+    ),
+    VaultStarterTemplate(
+        id: "counsel",
+        title: "Sensitive Work or Legal Prep",
+        subtitle: "Negotiation timelines, board notes, or questions for retained counsel.",
+        icon: "doc.text.magnifyingglass",
+        draftTitle: "Confidential Timeline",
+        draftBody: "Key dates and facts:\n\nQuestions for my attorney or advisor:\n",
+        tags: ["work", "confidential"]
+    ),
+    VaultStarterTemplate(
+        id: "records",
+        title: "Vital Personal Records",
+        subtitle: "Account details, reference numbers, and personal notes off the cloud.",
+        icon: "lock.doc",
+        draftTitle: "Vital Personal Records",
+        draftBody: "Key details kept privately on device:\n\n- \n",
+        tags: ["records"]
+    ),
+]
+
+/// Primary encrypted vault list supporting search, starter prompts, full editing, and deletion.
 public struct QuickCaptureJournalView: View {
     @Bindable private var store: SanctuaryStore
     @State private var isComposing = false
-    @State private var draftTitle = ""
-    @State private var draftBody = ""
+    @State private var activeStarter: VaultStarterTemplate?
 
     public init(store: SanctuaryStore) {
         self.store = store
@@ -14,31 +62,80 @@ public struct QuickCaptureJournalView: View {
     public var body: some View {
         NavigationStack {
             List {
-                if store.journalEntries.isEmpty {
-                    ContentUnavailableView(
-                        "A Quiet Page",
-                        systemImage: "book.closed",
-                        description: Text("Everything you write here stays locked for your eyes only — never shared, never trained on.")
-                    )
-                } else {
-                    ForEach(store.journalEntries) { entry in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.title)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                            Text(entry.body)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
-                            Text(entry.updatedAt.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                if store.filteredVaultEntries.isEmpty {
+                    if store.searchQuery.isEmpty {
+                        Section {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Your private vault is ready.")
+                                    .font(.headline)
+                                    .foregroundStyle(SanctuaryTheme.inkPrimary)
+                                Text("Every entry is encrypted with 256-bit ChaCha20-Poly1305 directly on this iPhone. Pick a starting point or tap the compose button above.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(SanctuaryTheme.inkSecondary)
+                            }
+                            .padding(.vertical, 6)
                         }
-                        .padding(.vertical, 4)
+
+                        Section("Starting Points") {
+                            ForEach(starterTemplates) { tpl in
+                                Button {
+                                    activeStarter = tpl
+                                } label: {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        Image(systemName: tpl.icon)
+                                            .font(.title3)
+                                            .foregroundStyle(SanctuaryTheme.vaultGold)
+                                            .frame(width: 28)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(tpl.title)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(SanctuaryTheme.inkPrimary)
+                                            Text(tpl.subtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(SanctuaryTheme.inkSecondary)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                            }
+                        }
+                    } else {
+                        ContentUnavailableView.search(text: store.searchQuery)
                     }
+                } else {
+                    ForEach(store.filteredVaultEntries) { entry in
+                        NavigationLink {
+                            EntryEditorView(store: store, chamber: .myJournal, existingEntry: entry)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(entry.title)
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                if !entry.body.isEmpty {
+                                    Text(entry.body)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                }
+                                HStack(spacing: 8) {
+                                    Text(entry.updatedAt.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                    if !entry.tags.isEmpty {
+                                        Text(entry.tags.prefix(3).map { "#\($0)" }.joined(separator: " "))
+                                            .font(.caption)
+                                            .foregroundStyle(SanctuaryTheme.vaultGold)
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                    .onDelete(perform: deleteEntries)
                 }
             }
-            .navigationTitle("My Journal")
+            .searchable(text: $store.searchQuery, prompt: "Search encrypted notes")
+            .navigationTitle("My Vault")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button("New Note", systemImage: "square.and.pencil") {
@@ -53,40 +150,38 @@ public struct QuickCaptureJournalView: View {
             }
             .sheet(isPresented: $isComposing) {
                 NavigationStack {
-                    Form {
-                        TextField("Give this note a title…", text: $draftTitle)
-                        TextEditor(text: $draftBody)
-                            .frame(minHeight: 220)
-                    }
-                    .navigationTitle("New Private Note")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button("Cancel") {
-                                isComposing = false
+                    EntryEditorView(store: store, chamber: .myJournal)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel") { isComposing = false }
                             }
                         }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Save Privately") {
-                                let title = draftTitle
-                                let body = draftBody
-                                draftTitle = ""
-                                draftBody = ""
-                                isComposing = false
-                                Task {
-                                    await store.saveQuickEntry(
-                                        in: .myJournal,
-                                        title: title,
-                                        body: body
-                                    )
-                                }
-                            }
-                            .disabled(
-                                draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                                draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            )
+                }
+            }
+            .sheet(item: $activeStarter) { tpl in
+                NavigationStack {
+                    EntryEditorView(
+                        store: store,
+                        chamber: .myJournal,
+                        initialTitle: tpl.draftTitle,
+                        initialBody: tpl.draftBody,
+                        initialTags: tpl.tags
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { activeStarter = nil }
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private func deleteEntries(at offsets: IndexSet) {
+        let targets = offsets.map { store.filteredVaultEntries[$0] }
+        Task {
+            for entry in targets {
+                await store.deleteEntry(entry)
             }
         }
     }

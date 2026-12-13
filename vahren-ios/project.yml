@@ -1,0 +1,61 @@
+name: Vahren
+options:
+  bundleIdPrefix: digital.rall
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "27.0"
+  createIntermediateGroups: true
+packages:
+  VahrenMobileKit:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.2"
+    DEVELOPMENT_TEAM: DMB6NPW4DS
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    GENERATE_INFOPLIST_FILE: NO
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+targets:
+  Vahren:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: App
+        excludes:
+          - Info.plist
+          - Vahren.entitlements
+    dependencies:
+      - package: VahrenMobileKit
+        product: VahrenMobileKit
+    info:
+      path: App/Info.plist
+    entitlements:
+      path: App/Vahren.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: digital.rall.vahren
+        PRODUCT_NAME: Vahren
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Vahren.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+        Release:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Vahren iOS AppStore"
+schemes:
+  Vahren:
+    build:
+      targets:
+        Vahren: all
+    run:
+      config: Debug
+    archive:
+      config: Release
