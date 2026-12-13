@@ -176,7 +176,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = digital.rall.vahren;
 				PRODUCT_NAME = Vahren;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};
@@ -261,7 +261,7 @@
 				PRODUCT_NAME = Vahren;
 				PROVISIONING_PROFILE_SPECIFIER = "Vahren iOS AppStore";
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};

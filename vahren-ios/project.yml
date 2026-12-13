@@ -31,14 +31,11 @@ targets:
     dependencies:
       - package: VahrenMobileKit
         product: VahrenMobileKit
-    info:
-      path: App/Info.plist
-    entitlements:
-      path: App/Vahren.entitlements
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: digital.rall.vahren
         PRODUCT_NAME: Vahren
+        TARGETED_DEVICE_FAMILY: "1"
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Vahren.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
