@@ -1,47 +1,50 @@
 # Vahren
 
-**Your thoughts, mathematically out of reach.**  
-A post-quantum, zero-cloud encrypted vault for macOS — with paper-notebook simplicity, optional 2-of-2 USB physical splitting, hardware-gated Touch ID, Travel Decoy, and 100% on-device AI.
+**A private house with real walls.**  
+Keep your writing, records, voice notes, and a private on-device AI inside one calm macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST post-quantum standards — with optional two-key physical splitting that brings your archive together only when your Mac and pocket key meet in your hands.
 
-- **Site & Zero-Tracker Demo:** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
-- **Plain-English Guide — What "Truly Secure" Means in 2026:** https://vahren.rall.digital/guide/
-- **Download for macOS (Apple Silicon, Developer ID signed & Apple-notarized `.dmg`):** [Vahren-v0.2.0-alpha-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg) · [Release Assets & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha)
-- **Open-Source Security Review:** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md) *(Apache-2.0 — inspect every line, test, and fix yourself)*
-
----
-
-## Real Everyday Use Cases
-
-Most tools force a bad trade-off: cloud convenience (where a breach, buyout, policy shift, or subpoena exposes your life) or fragile DIY encryption nobody actually uses at 11 p.m. Vahren is built for the thoughts and records you cannot put in the cloud:
-
-1. **Unfiltered Thinking & Private On-Device AI (`127.0.0.1`):** Think through major career, relationship, or personal decisions with a local model running strictly on your own Mac (`llama-server` or Ollama). Zero prompts leave your machine, avoiding *U.S. v. Heppner* (2026) cloud-AI exposure.
-2. **Health, Therapy & Medical Notes:** Keep session prep, lab PDFs, diagnoses, and offline voice notes (`whisper-cli`) completely off Spotlight, cloud sync folders, and corporate AI servers.
-3. **Sensitive Career, Founder & Legal Prep:** Draft negotiations, board memos, IP timelines, or legal prep offline — and export an encrypted standalone `*.vahren-counsel` packet when handing material to a licensed attorney or clinician.
-4. **High-Stakes Travel & Border Crossings:** Split ultra-sensitive records across your Mac + a paired USB drive (`S_node = C XOR S_token` — unplugging either half leaves mathematically **0 bits** of information), keep a zero-tell **Travel Decoy** workspace on a second passphrase, and revoke Touch ID wrapping immediately with `⌘⇧L`.
+- **Site & Interactive Preview:** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
+- **Plain-English Privacy Guide (with live 2-of-2 key simulator):** https://vahren.rall.digital/guide/
+- **Download for macOS (Apple Silicon, Apple-notarized `.dmg`):** [Vahren-v0.2.0-alpha-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg) · [Release Notes & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.2.0-alpha)
+- **Open-Source Internal Review (16 Remediated Findings):** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md) *(Apache-2.0 — inspect every line and test yourself)*
 
 ---
 
-## How the Cryptography Works (No Cloud Copy, No Legacy RSA)
+## What Opens Up When the Walls Are Real
 
-- **Zero Cloud Possession by Default:** Your vault is one local encrypted SQLite file (`vault.db`) on your Mac. WebView CSP enforces `connect-src 'none'`; zero analytics, zero telemetry, zero vendor account.
-- **Argon2id + `XChaCha20-Poly1305` Storage:** Dual-slot headers (Real + zero-tell Travel Decoy or uniform random chaff), 512B/4KiB bucket-padded records, encrypted PDF/photo/voice attachments, and single-click Re-Key & Compact crypto-shredding.
-- **2-of-2 Physical Splitting (Zero-Bit Leak When Separated):** Pair any USB drive or external folder. Sealed records XOR-split their ciphertext across your Mac (`S_node`) and USB (`S_token`). Either drive alone is statistically indistinguishable from random noise (`I(M; S_node) = 0`), even against future quantum computers. *(Honest boundary: protects stolen or separated drives, not live OS malware while both drives are unlocked simultaneously.)*
-- **Hardware-Gated Touch ID (`kSecUseDataProtectionKeychain`):** Signed macOS builds wrap vault roots under a random 32-byte KEK protected by `.biometryCurrentSet` in Apple's Data Protection Keychain — your raw passphrase is never stored, and `⌘⇧L` Emergency Lockdown deletes the wrap immediately.
-- **Post-Quantum Core (`vahren-core`):** Pure-Rust (`forbid(unsafe_code)`) NIST `FIPS 203` (`ML-KEM-1024`) + `x25519-dalek` contributory triple-hybrid KEM, `FIPS 205` (`SLH-DSA`) root & Merkle inclusion proofs, and zero legacy RSA crates anywhere in `Cargo.lock`.
+When the door truly closes behind you, the internal censor steps off duty. Keep the full, unedited weight of a real life in calm order:
+
+1. **Candid Writing & Private On-Device AI (`127.0.0.1`):** Keep unfinished drafts, career pivots, creative work, and candid reflections inside one quiet room. Awaken 1-click on-device AI (`llama-server` / Ollama) and volatile in-RAM memory that connects threads across years of your own writing while staying wholly indoors.
+2. **Health, Therapy & Voice Memos:** Speak aloud after therapy, track symptoms and doctor questions, and keep lab PDFs alongside local `whisper-cli` transcripts — tucked inside one uniform encrypted file invisible to macOS Spotlight.
+3. **Sealed Letters for Your Doctor or Lawyer (`*.vahren-counsel`):** Keep negotiations, equity terms, investigative timelines, or medical histories wholly on your Mac. When you choose to share with a retained attorney or clinician, seal selected notes and attachments into a standalone `.vahren-counsel` letter that opens only with the key you hand them.
+4. **Quiet Composure, Wherever You Go:** Split sensitive records between your Mac and a pocket USB key (`S_node = C XOR S_token` — apart, either half holds pure random noise; together in your hands, your archive opens whole). Keep a calm **Travel Decoy** room for ordinary trips, and press `⌘⇧L` to close the door immediately while clearing active memory and Touch ID wrapping.
 
 ---
 
-## What's Built Today vs. Optional / Future Modules
+## Who Could Try to Get In — and Why the Walls Hold
+
+| Who Could Try | How They Try | Why the Walls Hold |
+| :--- | :--- | :--- |
+| **A Breached Cloud Company, Buyout, or Subpoena** | Pull copies from the app maker's servers using a company master key, breach, or legal order. | **There is only one house, and it lives on your Mac.** Vahren keeps no account database, no cloud copy, and no company spare key. |
+| **Cloud AI Logging & Courtroom Discovery** | Remote GPUs retain prompts that can be reviewed or produced in court (confirmed in *U.S. v. Heppner*, Feb 2026). | **Your AI stays indoors.** Optional AI reflection and voice transcription run on your Mac's silicon (`127.0.0.1`), and the app window blocks outbound connections (`connect-src 'none'`). |
+| **A Stolen Laptop, Drive Clone, or Border Checkpoint** | Copy raw files off disk, search Spotlight indexes, or pressure you to unlock with Touch ID. | **Uniform encrypted stone + two physical halves.** Everything sits in one padded `XChaCha20-Poly1305` file off Spotlight. Unplugging your optional pocket USB key leaves mathematically 0 bits on your Mac alone; `⌘⇧L` deletes Touch ID wrapping on the spot, and Travel Decoy opens a calm ordinary room. |
+| **Future Quantum Machines & AI Codebreaking** | Copy encrypted cloud files today ("Save Now, Read Later") to crack legacy RSA/P-256 locks decades later. | **Built for the next fifty years.** Your archive stays off remote servers in the first place, builds on NIST post-quantum standards (`ML-KEM-1024`, `SLH-DSA`) in memory-safe Rust without legacy RSA, and offers 2-of-2 one-time-pad physical splitting that holds even against unbounded future compute. |
+
+*(Honest boundary: Vahren protects locked archives and keeps your private life off corporate servers; it still relies on keeping your Mac itself free of live spyware, printing your 24-word Backup Key, and remembering that legal privilege only attaches when communicating directly with a retained licensed attorney or clinician.)*
+
+---
+
+## Built for the Next Fifty Years (What's Shipped Today vs. Roadmap)
 
 | Capability | Status Today (`v0.2.0`) | Implementation & Honest Scope |
 | :--- | :--- | :--- |
-| **macOS Desktop Vault (`Vahren.app`)** | **Built, Signed & Notarized** | Tauri v2 (`connect-src 'none'`), Argon2id + `XChaCha20-Poly1305`, 2-of-2 USB splitting, Travel Decoy, 24-word Backup Key, Re-Key & Compact crypto-shredding. |
-| **Touch ID Quick-Unlock** | **Built (Signed macOS Bundle)** | In-process macOS Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping vault roots with a random 32B KEK; disabled on unsigned builds rather than downgrading. |
-| **On-Device AI & Offline Voice** | **Built (`127.0.0.1` only)** | Managed `llama-server` (`18434`/`1234`) / Ollama (`11434`) + `whisper-cli` model manager with fail-closed `.sha256` sidecars; zero outbound network calls. |
-| **Post-Quantum Primitives (`vahren-core`)** | **Built & Benchmarked** | RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` hybrid KEM, `fips205` (`SLH-DSA`) Merkle logs, 2-of-2 XOR split, RFC 9576 Split-Attester Blinded Token PoC. Zero RSA crates. |
-| **Volatile Memory & Counsel Handoff** | **Built & Tested** | In-RAM BM25 recall (`memory.rs`, zero disk search index) + standalone encrypted `*.vahren-counsel` packets with authenticated *U.S. v. Heppner* Legal Reality Notice (`vahren-cli counsel-open`). |
-| **Optional 3-of-5 Shared Recovery & `vahren-cli`** | **Built & Tested (Settings → Advanced)** | Separate `GF(256)` Shamir 3-of-5 paper codes (`VHRN-1-…`) and offline zero-GUI CLI verifier for a secondary shared recovery folder without exposing your primary private vault. |
-| **Self-Hosted Blind Relay & iOS SDK** | **Runnable Local/LAN + Swift 6.2 SDK** | `vahren-relay` & `vahren-node` (blind SQLite HTTP server + `Dockerfile`/`systemd`) + `vahren-ios/` SwiftUI `RelaySyncClient`. No hosted vendor servers deployed; use behind TLS/WireGuard for remote LAN sync. |
+| **macOS Desktop Sanctuary (`Vahren.app`)** | **Built, Signed & Notarized** | Tauri v2 (`connect-src 'none'`), Argon2id + `XChaCha20-Poly1305` (512B/4KiB bucket padding), 2-of-2 USB physical splitting, Travel Decoy, 24-word Backup Key, Re-Key & Compact crypto-shredding. |
+| **1-Second Hardware Touch ID** | **Built (Signed macOS Bundle)** | In-process Apple Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping vault roots under a random 32B KEK — raw passphrase stays off disk; disabled on unsigned builds rather than downgrading. |
+| **Indoors AI & Offline Voice** | **Built (`127.0.0.1` only)** | Managed `llama-server` (`18434`/`1234`) / Ollama (`11434`) + `whisper-cli` model manager with fail-closed `.sha256` sidecars; wholly on-device. |
+| **Post-Quantum Core (`vahren-core`)** | **Built & Benchmarked** | Pure-Rust (`forbid(unsafe_code)`) RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` contributory hybrid KEM, `fips205` (`SLH-DSA`) Merkle logs, 2-of-2 XOR split, RFC 9576 Split-Attester Blinded Token PoC. Zero RSA crates in `Cargo.lock`. |
+| **In-RAM Memory & Sealed Letters** | **Built & Tested** | Volatile in-RAM BM25 recall (`memory.rs`, zero disk search index) + standalone encrypted `*.vahren-counsel` letters with authenticated *U.S. v. Heppner* Legal Reality Notice (`vahren-cli counsel-open`). |
+| **Optional 3-of-5 Shared Recovery & `vahren-cli`** | **Built & Tested (Settings → Advanced)** | Separate `GF(256)` Shamir 3-of-5 paper codes (`VHRN-1-…`) and offline zero-GUI CLI verifier for a secondary shared recovery folder without exposing your primary sanctuary. |
+| **Self-Hosted Blind Relay & iOS SDK** | **Runnable Local/LAN + Swift 6.2 SDK** | `vahren-relay` & `vahren-node` (blind SQLite HTTP server + `Dockerfile`/`systemd`) + `vahren-ios/` SwiftUI `RelaySyncClient`. No hosted vendor servers deployed; place behind TLS/WireGuard for remote LAN sync. |
 | **Confidential Burst AI & Steward Governance** | **Protocol + Legal Draft Kit** | `burst_ai.rs` (`SLH-DSA` Merkle attestation + hybrid envelope, no hosted GPU yet) and [governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md](./governance/STEWARD-OWNERSHIP-COUNSEL-KIT.md) (draft for counsel; entities not yet incorporated). |
 
 ---

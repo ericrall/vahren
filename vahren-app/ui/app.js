@@ -111,35 +111,35 @@ const DECOY_TABS = [
 const JOURNAL_STARTERS = [
   {
     id: "decision",
-    title: "Think Through a Big Decision",
-    sub: "Career crossroads, relationship doubts, or tough choices — zero cloud logs.",
+    title: "Candid Writing & Major Decisions",
+    sub: "Career pivots, creative drafts, or personal crossroads kept wholly on your Mac.",
     entryTitle: "Thinking Through a Decision",
-    body: "The choice sitting on my mind:\n\nWhat I really want (unfiltered):\n\nWhat I'm worried about:\n\nOne honest next step:\n",
+    body: "The choice in front of me:\n\nWhat I really want (unedited):\n\nWhat I'm weighing honestly:\n\nOne clear next step:\n",
     tags: "#decision #clarity",
   },
   {
     id: "health",
-    title: "Health & Therapy Notes",
-    sub: "Therapy takeaways, symptoms, doctor questions, or lab PDFs kept off the cloud.",
+    title: "Health, Therapy & Voice Notes",
+    sub: "Session notes, symptoms, doctor questions, or lab PDFs kept in calm order.",
     entryTitle: "Health & Therapy Notes",
-    body: "Key takeaways or patterns I noticed:\n\nQuestions for my next appointment:\n\nNotes / attachments to keep private:\n",
+    body: "Key takeaways or patterns I noticed:\n\nQuestions for my next appointment:\n\nRecords or voice memos to keep here:\n",
     tags: "#health #therapy",
   },
   {
     id: "counsel",
-    title: "Sensitive Work or Legal Prep",
-    sub: "Negotiation notes, timelines, or attorney questions (exportable as encrypted .vahren-counsel).",
+    title: "Sealed Letters for Counsel or Clinicians",
+    sub: "Negotiation timelines or legal prep — exportable as a sealed .vahren-counsel letter.",
     entryTitle: "Confidential Timeline & Notes",
-    body: "Key dates and facts:\n\nQuestions to discuss with my attorney / advisor:\n\nDocuments to attach privately:\n",
+    body: "Key dates and facts:\n\nQuestions to discuss with my attorney / advisor:\n\nDocuments to attach here:\n",
     tags: "#work #confidential",
   },
   {
     id: "docs",
-    title: "Private Documents & Voice Vault",
-    sub: "Attach passport scans, contracts, tax PDFs, or offline voice memos.",
-    entryTitle: "Private Documents & Scans",
-    body: "Documents stored in this encrypted note (click '+ Attach PDF or Photo' below):\n\n- \n",
-    tags: "#docs #vault",
+    title: "Vital Documents & Voice Archive",
+    sub: "Keep contracts, passport scans, tax PDFs, and locally transcribed voice memos.",
+    entryTitle: "Vital Documents & Scans",
+    body: "Documents kept in this entry (click '+ Attach PDF or Photo' below):\n\n- \n",
+    tags: "#docs #archive",
   },
 ];
 
@@ -620,13 +620,13 @@ function renderAuthScreen() {
             </div>
             <div>
               <h1 class="crest-title">Vahren</h1>
-              <p class="crest-sub">Post-Quantum Local Vault</p>
+              <p class="crest-sub">A Private House With Real Walls</p>
             </div>
           </div>
 
           <h2 class="auth-heading">Welcome to Vahren.</h2>
           <p class="auth-copy">
-            Everything you write, attach, or reflect on stays locked strictly on this Mac. Zero cloud servers, zero accounts, zero spare keys.
+            Keep your writing, records, voice notes, and on-device AI wholly on this Mac — keyed to your hand alone, open in a second.
           </p>
 
           <form id="createForm">
@@ -665,7 +665,7 @@ function renderAuthScreen() {
             <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
           <div class="auth-footnote">
-            Open-Source (Apache-2.0) · 100% Offline Local Encryption · Zero Trackers
+            Open-Source Rust (Apache-2.0) · Wholly on Your Mac · Quiet Software
           </div>
         </div>
       </div>
@@ -825,9 +825,9 @@ function renderOnboardingWizardStep() {
           <div class="wizard-step-pill active"></div>
         </div>
 
-        <h2 class="auth-heading">What's on your mind today?</h2>
+        <h2 class="auth-heading">Step inside.</h2>
         <p class="auth-copy">
-          Pick a gentle starting point, or open straight to a blank page. Everything you write stays strictly on your computer.
+          Pick a calm starting point, or open straight to a blank page. Everything you keep here stays wholly on your Mac.
         </p>
 
         <div class="starter-grid">

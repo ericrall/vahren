@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vahren — Post-Quantum Local Encryption. Paper-Notebook Simplicity.</title>
-  <meta name="description" content="Post-quantum, 100% offline local encryption wrapped in an effortless private vault for macOS. Zero cloud servers, hardware-gated Touch ID, 2-of-2 USB physical splitting, and on-device AI." />
+  <title>Vahren — A Private House With Real Walls.</title>
+  <meta name="description" content="Keep your writing, records, voice notes, and a private on-device AI inside one calm macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST post-quantum standards." />
   <link rel="canonical" href="https://vahren.rall.digital/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
-  <meta property="og:title" content="Vahren — Your Thoughts, Mathematically Out of Reach" />
-  <meta property="og:description" content="Post-quantum cryptography (FIPS 203/205), optional two-drive zero-bit physical splitting, hardware-gated Touch ID, and 100% on-device AI. Zero cloud copy, zero trackers." />
+  <meta property="og:title" content="Vahren — A Private House With Real Walls." />
+  <meta property="og:description" content="Keep your writing, records, voice notes, and a private on-device AI wholly on your Mac. Built in memory-safe Rust on NIST post-quantum standards, with optional two-key physical splitting." />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Vahren — Your Thoughts, Mathematically Out of Reach" />
-  <meta name="twitter:description" content="Zero cloud servers. Post-quantum Rust encryption. Two-drive physical splitting. 100% on-device AI. Open-source &amp; Apple-notarized." />
+  <meta name="twitter:title" content="Vahren — A Private House With Real Walls." />
+  <meta name="twitter:description" content="A calm macOS sanctuary with real walls. Built in memory-safe Rust on NIST post-quantum standards, hardware Touch ID, and optional two-key physical splitting." />
   <style>
     :root {
       --bg-base: #0a0b0d;
@@ -429,6 +429,36 @@
     }
     .footer-link:hover { color: var(--text-primary); }
 
+    .wall-pair {
+      display: grid;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .wall-step {
+      padding: 11px 13px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.56;
+      color: var(--text-secondary);
+    }
+    .wall-step.holds {
+      background: rgba(16, 185, 129, 0.065);
+      border-color: rgba(16, 185, 129, 0.24);
+      color: var(--text-primary);
+    }
+    .wall-label {
+      display: block;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+      color: var(--text-muted);
+    }
+    .wall-step.holds .wall-label { color: #6ee7b7; }
+
     svg.ic { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   </style>
 </head>
@@ -444,9 +474,10 @@
         <span class="brand-name">Vahren</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link hide-md" href="./guide/">What Truly Secure Means</a>
-        <a class="nav-link hide-md" href="#use-cases">Use Cases</a>
-        <a class="nav-link hide-md" href="#why-vahren">Encryption</a>
+        <a class="nav-link hide-md" href="#use-cases">Inside the House</a>
+        <a class="nav-link hide-md" href="#walls">Why the Walls Hold</a>
+        <a class="nav-link hide-md" href="#why-vahren">50-Year Craft</a>
+        <a class="nav-link hide-md" href="./guide/">Privacy Guide</a>
         <a class="nav-link hide-md" href="#pricing">Pricing</a>
         <a class="nav-link hide-md" href="#download">Download</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
@@ -458,10 +489,10 @@
     </div>
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
-        <a class="jump-chip" href="./guide/">What Truly Secure Means</a>
-        <a class="jump-chip" href="#use-cases">Use Cases</a>
-        <a class="jump-chip" href="#why-vahren">Encryption</a>
-        <a class="jump-chip" href="#pricing">Pricing</a>
+        <a class="jump-chip" href="#use-cases">Inside the House</a>
+        <a class="jump-chip" href="#walls">Why the Walls Hold</a>
+        <a class="jump-chip" href="#why-vahren">50-Year Craft</a>
+        <a class="jump-chip" href="./guide/">Privacy Guide</a>
         <a class="jump-chip" href="#download">Download</a>
       </div>
     </nav>
@@ -470,173 +501,209 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Post-Quantum Local Vault · Zero Cloud · Built in Memory-Safe Rust</span>
-        <span class="proof-only">v0.2.0 · Open-Source Rust · NIST FIPS 203 / 205 · Zero RSA · Signed macOS .dmg + iOS SDK</span>
+        <span class="calm-only">A Private House for macOS · Post-Quantum Rust · Open-Source</span>
+        <span class="proof-only">v0.2.0 · Open-Source Rust · NIST FIPS 203 / 205 · Signed macOS .dmg + iOS SDK</span>
       </div>
       <h1>
-        <span class="calm-only">Your thoughts,<br/>mathematically out of reach.</span>
-        <span class="proof-block">Post-quantum local sanctuary.<br/>Zero cloud copy. Zero RSA.</span>
+        <span class="calm-only">A private house<br/>with real walls.</span>
+        <span class="proof-block">A private house built in Rust.<br/>NIST FIPS 203 &amp; 205. Wholly local.</span>
       </h1>
       <p class="calm-only">
-        <strong>No cloud servers. No accounts. No company holding a spare key.</strong> Vahren locks your private writing, files, voice notes, and on-device AI strictly on your Mac — backed by NIST post-quantum cryptography, hardware-gated 1-second Touch ID, and optional two-drive physical splitting where an isolated laptop leaks mathematically zero bits.
+        Keep your writing, records, voice notes, and a private on-device AI inside one calm macOS sanctuary that opens in a second to your Touch ID. Built in memory-safe Rust on NIST post-quantum standards — with optional two-key physical splitting that brings your archive together only when your Mac and pocket key meet in your hands.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite vault (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), optional 2-of-2 <code>OsRng</code> XOR USB splitting, and NIST post-quantum reference primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, zero legacy RSA) in a signed, Apple-notarized macOS app.
+        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), optional 2-of-2 <code>OsRng</code> XOR USB splitting, and NIST post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) in a signed, Apple-notarized macOS app.
       </p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (.dmg)
+          Download Vahren for Mac
         </a>
         <a class="btn" href="./prototype/vahren-prototype.html">
           <svg class="ic" viewBox="0 0 24 24"><polygon points="5 3 19 12 5 21 5 3"/></svg>
           Try Interactive Preview in Browser
         </a>
       </div>
-      <p style="margin:10px auto 0;max-width:640px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        Signed &amp; Apple-notarized (<code>RALL DIGITAL LLC</code>) · 100% open-source Apache-2.0 Rust · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>
+      <p style="margin:10px auto 0;max-width:660px;font-size:12.5px;color:var(--text-muted);text-align:center;">
+        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · Wholly on your Mac · Open and begin · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
       </p>
       <div class="trust-strip">
-        <span>Apple-notarized Mac .dmg</span>
+        <span>Apple-notarized Mac app</span>
         <span>·</span>
-        <span>100% offline</span>
+        <span>Wholly on your Mac</span>
         <span>·</span>
-        <span>No account or sign-up</span>
+        <span>NIST post-quantum math</span>
         <span>·</span>
-        <span>Zero cookies or trackers</span>
+        <span>Open-source Rust (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
         <span>·</span>
-        <span>Open-source (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
+        <span>1-second Touch ID</span>
       </div>
 
       <div class="status-note proof-block">
         <strong>Verifiable Engineering Status (v0.2.0 · Apache-2.0 Open Source):</strong>
-        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) build with zero legacy RSA crates, zero Clippy warnings, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
+        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) build with zero legacy RSA crates, zero Clippy warnings, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
 
-    <section id="new-world">
-      <div class="container">
-        <div class="sec-eyebrow">Plain-English Privacy Literacy · 2026</div>
-        <h2 class="sec-title">Why a password isn't enough anymore.</h2>
-        <p class="sec-sub">
-          Most thoughtful people use Face ID, strong passwords, and "Temporary Chat" — and assume their private life is safe. Three everyday shifts changed what "truly secure" actually means:
-        </p>
-
-        <div class="grid-3">
-          <article class="card">
-            <span class="tag gold">Shift 1 · The Spare Key</span>
-            <h3>Your cloud app still holds the spare key</h3>
-            <p>
-              A password locks the front door against strangers — but with most cloud notes apps, the company can still open your drawer during a breach, buyout, policy shift, or subpoena.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="tag blue">Shift 2 · Cloud AI &amp; 2026 Courts</span>
-            <h3>Cloud AI chats carry zero legal privilege</h3>
-            <p>
-              In Feb 2026 (<em>U.S. v. Heppner</em>), a federal court confirmed consumer cloud AI chats aren't privileged like a lawyer or therapist. Only words that never leave your device stay out of third-party hands.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="tag emerald">Shift 3 · Save Now, Decrypt Later</span>
-            <h3>Yesterday's encryption won't survive tomorrow's machines</h3>
-            <p>
-              Encrypted copies stolen from cloud servers today can be stored for future quantum computers and AI-assisted cryptanalysis. Chrome begins retiring older P-256 roots in 2027 — zero cloud copy plus post-quantum math solves the threat at the root.
-            </p>
-          </article>
-        </div>
-
-        <div style="margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
-          <a class="btn btn-gold" href="./guide/">Read the 5-minute plain-English guide (with interactive checkup) &rarr;</a>
-          <span style="font-size:13.5px;color:var(--text-muted);">Jargon-free · Fair to Apple Notes, Signal, Obsidian &amp; ChatGPT · Print-friendly</span>
-        </div>
-      </div>
-    </section>
-
     <section id="use-cases">
       <div class="container">
-        <div class="sec-eyebrow">Real-Life Sanctuary · Everyday Moments</div>
-        <h2 class="sec-title">Built for the thoughts you can't put in the cloud.</h2>
+        <div class="sec-eyebrow">Inside the House · Everyday Living</div>
+        <h2 class="sec-title">What opens up when the walls are real.</h2>
         <p class="sec-sub">
-          You don't have to be a spy to want one corner of your digital life that genuinely belongs only to you. Here is how people use Vahren every day:
+          When the door truly closes behind you, the internal censor finally steps off duty. Keep the full, unedited weight of a real life in calm order:
         </p>
 
         <div class="grid-2">
           <article class="card">
-            <span class="tag gold">01 · Unfiltered Thinking &amp; On-Device AI</span>
-            <h3>Work through high-stakes decisions with zero cloud trail</h3>
+            <span class="tag gold">01 · Candid Writing &amp; Private On-Device AI</span>
+            <h3>Write in your real voice — with an AI that remembers years of your history</h3>
             <p>
-              Talk through burnout, a career pivot, relationship doubts, or a founder crossroads — and run private reflections with 1-click on-device AI (<code>127.0.0.1</code> only) plus volatile in-RAM memory that links past notes across years without ever touching a remote server.
+              Keep unfinished drafts, career pivots, creative work, and candid reflections inside one quiet room. Awaken 1-click on-device AI (<code>127.0.0.1</code>) and volatile in-RAM memory that connects threads across years of your own writing while staying wholly indoors.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag emerald">02 · Health, Therapy &amp; Medical Notes</span>
-            <h3>Keep personal health records off Spotlight and cloud accounts</h3>
+            <span class="tag emerald">02 · Health, Therapy &amp; Voice Memos</span>
+            <h3>Voice notes &amp; vital health records kept in calm order</h3>
             <p>
-              Record offline voice reflections after therapy, track symptoms and doctor questions, and attach lab PDFs inside one uniform-padded local vault. Nothing is indexed by macOS Spotlight, scanned by cloud providers, or exposed in browser history.
+              Speak aloud after therapy, track symptoms and doctor questions, and keep lab PDFs alongside local <code>whisper-cli</code> transcripts — all tucked inside one uniform encrypted sanctuary invisible to macOS Spotlight and outside any cloud drive.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag blue">03 · Sensitive Career, Executive &amp; Legal Prep</span>
-            <h3>Draft sensitive timelines — share directly with counsel only</h3>
+            <span class="tag blue">03 · Sealed Letters for Your Doctor or Lawyer</span>
+            <h3>Draft sensitive plans — share a sealed letter only when you choose</h3>
             <p>
-              Write equity/exit plans, negotiation leverage, investigative notes, or questions for your lawyer completely offline. When you're ready, export a standalone encrypted <code>.vahren-counsel</code> packet that only your retained attorney or clinician can open offline.
+              Keep negotiations, equity terms, investigative timelines, or medical histories wholly on your Mac. When you choose to share with a retained attorney or clinician, seal selected notes and attachments into a standalone <code>.vahren-counsel</code> letter that opens only with the key you hand them.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag gold">04 · High-Stakes Travel &amp; Border Crossings</span>
-            <h3>Zero-bit USB splitting, Travel Decoy &amp; instant ⌘⇧L lockdown</h3>
+            <span class="tag gold">04 · Quiet Composure, Wherever You Go</span>
+            <h3>Two physical halves, Travel Decoy &amp; instant ⌘⇧L lockdown</h3>
             <p>
-              Unplug your paired 2-of-2 USB drive before boarding so sensitive entries leave mathematically zero readable bits on your MacBook. Use a second <strong>Travel Decoy</strong> password to open a realistic everyday notebook, and press <code>⌘⇧L</code> to delete the Touch ID key on the spot.
+              Split sensitive records between your Mac and a pocket USB key — apart, each half holds only pure random noise; together in your hands, your archive opens whole. Travel Decoy opens a calm, ordinary room on the road, and <code>⌘⇧L</code> closes the door immediately while clearing active memory and Touch ID wrapping.
             </p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="walls">
+      <div class="container">
+        <div class="sec-eyebrow">Plain-English Proof · How Real Walls Work</div>
+        <h2 class="sec-title">Who could try to get in — and why the walls hold.</h2>
+        <p class="sec-sub">
+          You don't need a math degree to know whether a house is solid. Here are the four real-world ways private archives get opened — and the simple physical reason each one stops at Vahren's door:
+        </p>
+
+        <div class="grid-2">
+          <article class="card">
+            <span class="tag gold">01 · A Breached Cloud Company, Buyout, or Subpoena</span>
+            <h3>When someone goes to the app maker instead of you</h3>
+            <div class="wall-pair">
+              <div class="wall-step">
+                <span class="wall-label">How they try</span>
+                Attackers breach a vendor's database, a new owner changes the terms, or a legal subpoena orders the company to hand over copies using its master sync key.
+              </div>
+              <div class="wall-step holds">
+                <span class="wall-label">Why the walls hold</span>
+                <strong>There is only one house, and it lives on your Mac.</strong> Vahren keeps no account database, no cloud copy, and no company spare key — there is nothing sitting on a remote server to breach, sell, or hand over.
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="tag blue">02 · Cloud AI Logging &amp; Courtroom Discovery</span>
+            <h3>When an AI chat turns out to be a corporate record</h3>
+            <div class="wall-pair">
+              <div class="wall-step">
+                <span class="wall-label">How they try</span>
+                Prompts sent to cloud AI websites travel to third-party GPUs where they can be logged, reviewed, or subpoenaed — confirmed in <em>U.S. v. Heppner</em> (Feb 2026) to carry no automatic privilege.
+              </div>
+              <div class="wall-step holds">
+                <span class="wall-label">Why the walls hold</span>
+                <strong>Your AI stays inside the room.</strong> Optional AI reflection and voice transcription run directly on your Mac's own silicon (<code>127.0.0.1</code>), and the app window itself blocks outbound network connections (<code>connect-src 'none'</code>).
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="tag emerald">03 · A Stolen Laptop, Drive Clone, or Border Checkpoint</span>
+            <h3>When someone physically holds your computer</h3>
+            <div class="wall-pair">
+              <div class="wall-step">
+                <span class="wall-label">How they try</span>
+                Someone copies raw files off a stolen Mac, searches Spotlight indexes, or pressures you to unlock with a fingerprint at a travel inspection.
+              </div>
+              <div class="wall-step holds">
+                <span class="wall-label">Why the walls hold</span>
+                <strong>Uniform encrypted stone + two physical halves.</strong> Every note, voice memo, and PDF sits inside one padded <code>XChaCha20-Poly1305</code> file invisible to Spotlight. Unplug your optional pocket USB key and the Mac alone holds mathematically 0 bits of those entries; press <code>⌘⇧L</code> to remove Touch ID wrapping immediately, or open Travel Decoy.
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="tag gold">04 · Future Quantum Machines &amp; AI Codebreaking</span>
+            <h3>When encrypted files are copied today to crack decades later</h3>
+            <div class="wall-pair">
+              <div class="wall-step">
+                <span class="wall-label">How they try</span>
+                Adversaries archive stolen ciphertexts today ("Save Now, Read Later") and wait for future quantum computers or AI math breakthroughs to break older public-key locks like RSA or P-256.
+              </div>
+              <div class="wall-step holds">
+                <span class="wall-label">Why the walls hold</span>
+                <strong>Built for the next fifty years.</strong> Your archive stays off remote servers in the first place, builds on NIST post-quantum standards (<code>ML-KEM-1024</code>, <code>SLH-DSA</code>) in memory-safe Rust with no legacy RSA, and offers 2-of-2 one-time-pad physical splitting that holds even against unbounded future compute.
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div style="margin-top:22px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;">
+          <a class="btn btn-gold" href="./guide/">Read the 5-minute Plain-English Guide (with live 2-of-2 key simulator) &rarr;</a>
+          <span style="font-size:13.5px;color:var(--text-muted);">Jargon-free · Fair to Apple Notes, Signal, Obsidian &amp; ChatGPT · Print-friendly</span>
         </div>
       </div>
     </section>
 
     <section id="why-vahren">
       <div class="container">
-        <div class="sec-eyebrow">Breakthrough Architecture · Zero Cloud Copy</div>
-        <h2 class="sec-title">Next-generation cryptography — without the setup tax.</h2>
+        <div class="sec-eyebrow">Generational Craft · Load-Bearing Math</div>
+        <h2 class="sec-title">Built for the next fifty years.</h2>
         <p class="sec-sub">
-          Until now, you had to choose between effortless cloud apps that hold the spare key to your life, or brittle DIY tools that feel like a server rack. Vahren puts serious post-quantum and physical-split encryption behind a 1-second paper-calm interface.
+          Passwords guard a moment. Vahren rests on NIST post-quantum standards (<code>ML-KEM-1024</code> and <code>SLH-DSA</code>), memory-safe Rust, and Apple hardware Touch ID — architectural math chosen to keep today's private life intact decades from now.
         </p>
 
         <div class="grid-2">
           <article class="card" style="border-color:rgba(217,171,84,0.34);">
-            <span class="tag gold">Post-Quantum · Zero RSA</span>
-            <h3>Engineered Beyond Classical Encryption</h3>
+            <span class="tag gold">NIST Post-Quantum · Memory-Safe Rust</span>
+            <h3>Masonry Built to Hold Across Decades</h3>
             <p>
-              Written in memory-safe Rust (<code>#![forbid(unsafe_code)]</code>) using NIST-standardized post-quantum primitives — <code>ML-KEM-1024</code> + <code>X25519</code> hybrid key encapsulation and hash-only <code>SLH-DSA</code> root signatures — with zero legacy RSA anywhere in the dependency tree.
+              Written in memory-safe Rust (<code>#![forbid(unsafe_code)]</code>) using NIST-standardized post-quantum primitives — <code>ML-KEM-1024</code> + <code>X25519</code> hybrid key encapsulation and hash-based <code>SLH-DSA</code> root signatures — without legacy RSA anywhere in the dependency tree.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag emerald">Information-Theoretic Split</span>
-            <h3>Two-Location Physical Splitting (Zero-Bit Leak)</h3>
+            <span class="tag emerald">Two Physical Halves</span>
+            <h3>Pure Noise Apart — Whole in Your Hands</h3>
             <p>
-              Optional 2-of-2 one-time-pad splitting divides sensitive entries across your Mac and any paired USB drive (<code>OsRng</code> XOR). Unplug the drive and the half left on your laptop leaks mathematically <strong>zero bits</strong> on its own — unreadable even against unbounded compute.
+              Optional 2-of-2 one-time-pad splitting divides sensitive entries across your Mac and a pocket USB key (<code>OsRng</code> XOR). Apart, either half is statistically identical to pure random noise — leaking mathematically <strong>0 bits</strong> even against unbounded future compute.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag blue">Hardware-Gated &amp; Deniable</span>
-            <h3>1-Second Touch ID, Travel Decoy &amp; Instant Lockdown</h3>
+            <span class="tag blue">Keyed to Your Hand Alone</span>
+            <h3>1-Second Touch ID &amp; Quiet Composure</h3>
             <p>
-              Opens in 1 second via macOS Data Protection Keychain (<code>.biometryCurrentSet</code> wrapping a random key — your raw password is never stored). Configure a plausible-deniability <strong>Travel Decoy</strong> vault, or press <code>⌘⇧L</code> to remove the Touch ID key instantly.
+              Opens in 1 second via Apple's Data Protection Keychain (<code>.biometryCurrentSet</code> wrapping a random 32-byte key — your raw passphrase stays off disk). Keep a calm <strong>Travel Decoy</strong> room for the road, or press <code>⌘⇧L</code> to remove Touch ID wrapping and clear active memory immediately.
             </p>
           </article>
 
           <article class="card">
-            <span class="tag gold">100% On-Device AI &amp; Memory</span>
-            <h3>Private AI &amp; Voice Notes That Never Touch a Server</h3>
+            <span class="tag gold">Indoors by Design</span>
+            <h3>On-Device AI, Voice Transcripts &amp; In-RAM Memory</h3>
             <p>
-              Write in Warm Paper or Dark Mode, record offline voice notes with local <code>whisper-cli</code> transcription, surface connected past reflections strictly in volatile RAM (zero disk index), and run 1-click local AI (<code>127.0.0.1</code> only) — without sending a single word to the cloud.
+              Write in Warm Paper or Dark Mode, keep spoken memos with local <code>whisper-cli</code> transcription, surface connected past entries strictly in volatile RAM, and awaken 1-click on-device AI (<code>127.0.0.1</code>) grounded in years of your own archive — entirely on your Mac's silicon.
             </p>
           </article>
         </div>
@@ -645,34 +712,34 @@
           <table class="bench-table">
             <thead>
               <tr>
-                <th>What Truly Matters</th>
-                <th>Big Tech / Cloud AI Apps</th>
-                <th>DIY Self-Hosting</th>
+                <th>What Real Ownership Feels Like</th>
+                <th>Rented Cloud &amp; AI Apps</th>
+                <th>DIY Server Setups</th>
                 <th>Vahren (Today)</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td data-label="What Matters"><strong>Effortless 1-Second Experience</strong></td>
+                <td data-label="What Matters"><strong>Calm 1-Second Daily Opening</strong></td>
                 <td data-label="Cloud Apps">Yes</td>
-                <td data-label="DIY">No (servers, YAML, keys)</td>
+                <td data-label="DIY">Manual (servers, YAML, keys)</td>
                 <td data-label="Vahren" class="num">Yes (Touch ID + Paper UI)</td>
               </tr>
               <tr>
-                <td data-label="What Matters"><strong>Zero Cloud Copy (Local Non-Possession)</strong></td>
-                <td data-label="Cloud Apps">No (subpoenaed / scanned)</td>
+                <td data-label="What Matters"><strong>Single-Key Ownership Wholly on Your Mac</strong></td>
+                <td data-label="Cloud Apps">Company holds spare key</td>
                 <td data-label="DIY">Yes</td>
-                <td data-label="Vahren" class="num">Yes (100% Offline SQLite)</td>
+                <td data-label="Vahren" class="num">Yes (Local Encrypted SQLite)</td>
               </tr>
               <tr>
-                <td data-label="What Matters"><strong>Post-Quantum &amp; Two-Drive Zero-Bit Split</strong></td>
-                <td data-label="Cloud Apps">No (single server key)</td>
+                <td data-label="What Matters"><strong>Post-Quantum Math &amp; Two-Key Physical Split</strong></td>
+                <td data-label="Cloud Apps">Single server key</td>
                 <td data-label="DIY">Rare / manual scripts</td>
                 <td data-label="Vahren" class="num">Yes (FIPS 203/205 + 2-of-2 USB)</td>
               </tr>
               <tr>
-                <td data-label="What Matters"><strong>100% On-Device AI, Travel Decoy &amp; Open Source</strong></td>
-                <td data-label="Cloud Apps">No (cloud GPUs / lock-in)</td>
+                <td data-label="What Matters"><strong>Indoors AI, Sealed Letters &amp; Open Source</strong></td>
+                <td data-label="Cloud Apps">Cloud GPUs / lock-in</td>
                 <td data-label="DIY">Fragmented setup</td>
                 <td data-label="Vahren" class="num">Yes (127.0.0.1 AI + Apache-2.0)</td>
               </tr>
@@ -684,36 +751,36 @@
 
     <section id="how">
       <div class="container">
-        <div class="sec-eyebrow">Calm On The Surface · Verifiable Underneath</div>
-        <h2 class="sec-title">Three layers of protection. One quiet sanctuary.</h2>
+        <div class="sec-eyebrow">Calm On The Surface · Solid Underneath</div>
+        <h2 class="sec-title">Three layers of masonry. One quiet house.</h2>
         <p class="sec-sub">
-          Everything you need for private thinking, sensitive documents, and local AI reflection — without accounts, cloud databases, or technical friction.
+          Everything you need for private writing, vital records, voice memos, and on-device AI — wholly on your Mac, ready the moment you open the door.
         </p>
 
         <div class="grid-3">
           <article class="card">
-            <span class="tag gold">Layer 1 · Encrypted Local Core</span>
-            <h3>Uniform, Zero-Leak Local Vault</h3>
+            <span class="tag gold">Layer 1 · Uniform Encrypted Stone</span>
+            <h3>One Quiet Local Archive</h3>
             <p>
-              Notes, PDFs, photos, and offline voice memos live in one encrypted local SQLite vault (<code>Argon2id</code> + <code>XChaCha20-Poly1305</code>) padded into uniform 512-byte and 4-KiB buckets so even note lengths stay masked on disk.
+              Writing, PDFs, photos, and spoken memos live in one encrypted SQLite sanctuary (<code>Argon2id</code> + <code>XChaCha20-Poly1305</code>) padded into uniform 512-byte and 4-KiB buckets so even entry sizes stay smooth on disk.
             </p>
             <div class="proof-block proof-detail">512B/4KiB bucketed <code>XChaCha20-Poly1305</code>, opaque <code>BLAKE3</code> tags, volatile in-RAM BM25 memory (zero disk search index), and loopback <code>127.0.0.1</code> local AI streaming.</div>
           </article>
 
           <article class="card">
-            <span class="tag emerald">Layer 2 · Physical &amp; Travel Defense</span>
-            <h3>USB Split, Travel Decoy &amp; ⌘⇧L Lockdown</h3>
+            <span class="tag emerald">Layer 2 · Physical Presence</span>
+            <h3>Two Halves, Travel Decoy &amp; ⌘⇧L</h3>
             <p>
-              Pair any USB drive so selected entries vanish mathematically whenever the drive is unplugged. Set a separate Travel Decoy password that opens a normal everyday notebook, or trigger Emergency Lockdown (<code>⌘⇧L</code>) to delete the Touch ID key on the spot.
+              Pair any pocket USB drive so chosen records exist whole only when both halves meet in your hands. Keep a calm <strong>Travel Decoy</strong> room for ordinary trips, or press <code>⌘⇧L</code> to close the door and remove Touch ID wrapping on the spot.
             </p>
             <div class="proof-block proof-detail">Uniform 3-slot Argon2id/XChaCha20 headers (Real, Travel Decoy, 24-word Recovery), 2-of-2 <code>OsRng</code> XOR splitting + <code>ZeroizeOnDrop</code>, and Data Protection Keychain <code>.biometryCurrentSet</code> random-KEK wrap (<code>SecItemDelete</code> on <code>⌘⇧L</code>).</div>
           </article>
 
           <article class="card">
-            <span class="tag blue">Layer 3 · Open Source &amp; Clean Exit</span>
-            <h3>Inspectable Code &amp; Crypto-Shredding</h3>
+            <span class="tag blue">Layer 3 · Open Code &amp; Sealed Letters</span>
+            <h3>Inspectable Craft &amp; Clean Exit</h3>
             <p>
-              Every line is Apache-2.0 open source with a standalone CLI (<code>vahren-cli</code>), 1-page printable Backup Key, Re-Key &amp; Compact crypto-shredding, encrypted Attorney/Clinician packets (<code>.vahren-counsel</code>), and 1-click Markdown export anytime.
+              Every line is Apache-2.0 open source with a standalone CLI (<code>vahren-cli</code>), 1-page printable Backup Key, Re-Key &amp; Compact crypto-shredding, sealed letters for your doctor or lawyer (<code>.vahren-counsel</code>), and 1-click Markdown export anytime.
             </p>
             <div class="proof-block proof-detail">Root rotation re-encrypts surviving entries under fresh 256-bit keys and invalidates old keys; self-hosted <code>vahren-node</code> Home Box &amp; <code>VACUUM INTO</code> encrypted snapshots keep you independent forever.</div>
           </article>
@@ -739,7 +806,7 @@
               <li>Uniform 512B/4KiB <code>XChaCha20-Poly1305</code> vault + hardware-gated Touch ID</li>
               <li>Optional 2-of-2 USB Presence Splitting &amp; plausible-deniability Travel Decoy</li>
               <li>Built-in Guided Reflection, volatile in-RAM Life Memory &amp; 1-click on-device AI</li>
-              <li>Encrypted Counsel/Clinician handoff packets (<code>.vahren-counsel</code>) &amp; self-hosted <code>vahren-node</code> Home Box</li>
+              <li>Sealed letters for your doctor or lawyer (<code>.vahren-counsel</code>) &amp; self-hosted <code>vahren-node</code> Home Box</li>
               <li>1-page printable Backup Key, 1-click Markdown export &amp; Re-Key crypto-shredding</li>
             </ul>
           </div>
@@ -761,10 +828,10 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.2.0 · Signed &amp; Apple-Notarized · Apache-2.0</div>
-        <h2 class="sec-title">Download Vahren for Mac today.</h2>
+        <div class="sec-eyebrow">v0.2.0 · Apple-Notarized · Apache-2.0</div>
+        <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
-          Free, open-source, zero account required. Signed with Apple Developer ID and notarized by Apple — drag into Applications and start in 10 seconds.
+          Free, open-source, wholly on your Mac. Signed with Apple Developer ID and notarized by Apple — drag into Applications, open, and begin.
         </p>
 
         <div class="grid-2">
@@ -772,7 +839,7 @@
             <span class="tag gold">Apple-Notarized Mac Installer (.dmg)</span>
             <h3>Vahren for macOS (Apple Silicon)</h3>
             <p style="margin-bottom:14px;">
-              Download the signed, Apple-notarized drag-to-Applications <strong>.dmg installer</strong> (<code>RALL DIGITAL LLC</code>), drag Vahren into Applications, and open immediately — zero Gatekeeper prompts, zero Terminal commands. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is open in the repo.
+              Download the signed, Apple-notarized drag-to-Applications <strong>.dmg installer</strong> (<code>RALL DIGITAL LLC</code>), drag Vahren into Applications, and open immediately. Our iOS SwiftUI Companion SDK (<code>vahren-ios/</code>) is open in the repo.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.2.0-alpha/Vahren-v0.2.0-alpha-macos-arm64.dmg">
@@ -787,10 +854,10 @@
             <span class="tag blue">Open Code, Linux CLI &amp; Verification</span>
             <h3>Inspect Every Line &amp; Standalone CLI</h3>
             <p style="margin-bottom:14px;">
-              Don't take anyone's word for it — read our full Rust codebase, run the test suite locally, read our open Internal Security Review, or grab standalone Linux/macOS <code>vahren-cli</code> &amp; <code>vahren-node</code> binaries with SHA-256 checksums.
+              Read the full Rust codebase yourself, run the test suite in 60 seconds, inspect our open Internal Review, or grab standalone Linux/macOS <code>vahren-cli</code> &amp; <code>vahren-node</code> binaries with SHA-256 checksums.
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
               <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener">Reproducible Builds</a>
               <a class="btn" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">Source on GitHub</a>
             </div>
@@ -802,9 +869,9 @@
     <section id="security">
       <div class="container">
         <div class="sec-eyebrow">Honest Boundaries · Open Verification</div>
-        <h2 class="sec-title">Clear guarantees — and honest limits.</h2>
+        <h2 class="sec-title">What real walls still rely on you for.</h2>
         <p class="sec-sub">
-          Real security is verifiable cryptography paired with simple human habits — never black-box marketing promises.
+          Honest craftsmanship means naming the boundary clearly: verifiable math paired with four simple personal habits.
         </p>
 
         <div class="grid-2">
@@ -881,12 +948,12 @@
   </main>
 
   <footer class="container">
-    <div><strong>Vahren</strong> — Open-Source Post-Quantum Local Sanctuary · Apache-2.0.</div>
+    <div><strong>Vahren</strong> — A Private House With Real Walls · Open-Source Apache-2.0.</div>
     <div class="footer-links">
       <a class="footer-link" href="./guide/">Plain-English Privacy Guide</a>
       <a class="footer-link" href="https://vahren.rall.digital/">vahren.rall.digital</a>
       <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
-      <span style="padding:0 6px;">Zero cookies · Zero trackers · Apache-2.0</span>
+      <span style="padding:0 6px;">Quiet software · Apache-2.0</span>
     </div>
   </footer>
 
