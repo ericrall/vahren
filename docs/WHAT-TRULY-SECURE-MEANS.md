@@ -53,13 +53,11 @@ Use modern post-quantum-ready encryption whenever data *must* cross the internet
 
 ---
 
-## 4. Beyond Single-Device Locks: Two-Drive Physical Splitting & Travel Defense
+## 4. Beyond Single-Device Locks: Zero-Dongle Two-Half Splitting & Travel Defense
 
-Keeping your private archive off the cloud eliminates corporate breaches and third-party subpoenas. Yet a standard encrypted folder on one laptop still leaves one physical weak point: **what happens if your laptop is stolen, forensically cloned, or inspected at a border crossing?**
+Keeping your private archive off the cloud eliminates corporate breaches and third-party subpoenas, and 256-bit local encryption (`XChaCha20-Poly1305` + memory-hard `Argon2id`) already protects a locked laptop against brute force and quantum computers with zero accessories required. Yet if your laptop is stolen, forensically cloned, or inspected at a border crossing under coercion, modern local defense adds two zero-dongle layers beyond a single password:
 
-Modern local defense adds two practical layers beyond a single password:
-
-1. **2-of-2 Physical Splitting (Mathematically Impossible to Decode Alone):** Instead of storing a locked note in one place, the vault generates a random pad on a paired USB drive (`S_token`) and saves the XOR-combined half on your laptop (`S_node = Ciphertext XOR S_token`). Unplug the USB drive before you travel, and the bytes remaining on your laptop contain **mathematically 0 bits** of information about your note. That is not just "hard to crack"; it is literally indistinguishable from uniform random noise and mathematically unsolvable from one drive alone, even with infinite compute. *(Honest limit: this protects separated or stolen drives; it cannot stop live spyware running while both drives are unlocked together.)*
+1. **Zero-Dongle 2-of-2 Splitting (Mathematically Impossible to Decode Alone):** Instead of storing a locked note in one place (or carrying a clunky thumb drive), the vault keeps a random one-time pad (`S_token`) on your own `vahren-node` Home Box over private LAN/Tailscale, in your iPhone's Secure Enclave (`vahren-ios` proximity SDK), or on an optional USB drive, while saving the XOR-combined half on your laptop (`S_node = Ciphertext XOR S_token`). Toggle off your tunnel before boarding a flight, and the bytes remaining on your laptop contain **mathematically 0 bits** of information about your note: literally indistinguishable from uniform random noise and mathematically unsolvable from one device alone, even with infinite compute. *(Honest limit: this protects separated or stolen devices; it cannot stop live spyware running while both halves are connected and unlocked together.)*
 2. **Travel Decoy & Instant Touch ID Lockdown (`⌘⇧L`):** You can keep a completely ordinary decoy workspace on a separate passphrase, and press one shortcut (`⌘⇧L`) before passing through a checkpoint to immediately delete the Touch ID key wrap from macOS's Data Protection Keychain.
 
 ---
@@ -77,7 +75,7 @@ Different tools shine at different jobs. You don't have to abandon apps you love
 | **Notion** | Great for team wikis & project trackers | Notion holds the key | Yes (not E2EE) | Yes (cloud AI providers) | No |
 | **Obsidian (Local)** | Fast, local-first Markdown files you own forever | You own local files *(plus optional E2EE Sync)* | No (when kept local or E2EE) | Depends on plugins (core has no AI) | No (plain files in Finder when laptop is unlocked) |
 | **Signal** | Gold standard for private chat (non-profit, post-quantum PQXDH/SPQR) | Only your devices | No message content | No cloud AI built in | Disappearing messages (not built for private archives) |
-| **Vahren (v0.2)** | Your digital home, built on NIST Category 5 post-quantum Rust | Only you (on your Mac) | No third-party copy (wholly on your Mac) | Never (100% on-device `127.0.0.1` optional AI) | Yes (2-of-2 USB physical split + Travel Decoy + `⌘⇧L` Lockdown) |
+| **Vahren (v0.2)** | Your digital home, built on NIST Category 5 post-quantum Rust | Only you (on your Mac) | No third-party copy (wholly on your Mac) | Never (100% on-device `127.0.0.1` optional AI) | Yes (zero-dongle Home Box / iPhone split + Travel Decoy + `⌘⇧L`) |
 
 ---
 

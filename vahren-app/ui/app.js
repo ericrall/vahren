@@ -940,13 +940,22 @@ function renderRealWorkspace() {
   const s = state.status;
   const isProof = state.uiMode === "proof";
   let auraClass = "local";
+  const isRemotePresence = s.presence_kind === "remote";
   let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Private & Offline";
   if (s.paired_token_dir && s.token_dir_connected) {
     auraClass = "pbee";
-    auraLabel = isProof ? "Home Box Connected · Tier-0 PBEE" : "USB Key Connected";
+    auraLabel = isProof
+      ? "Home Box Connected · Tier-0 PBEE"
+      : isRemotePresence
+        ? "Home Box Connected"
+        : "USB Key Connected";
   } else if (s.paired_token_dir && !s.token_dir_connected) {
     auraClass = "detached";
-    auraLabel = isProof ? "Token Disconnected · Tier-0 Sealed" : "USB Key Unplugged";
+    auraLabel = isProof
+      ? "Presence Offline · Tier-0 Sealed"
+      : isRemotePresence
+        ? "Home Box Offline"
+        : "USB Key Unplugged";
   }
 
   const navHtml = REAL_TABS.map((t) => {
@@ -1081,7 +1090,7 @@ function buildEntryListInnerHtml() {
     .map((r) => {
       const active = r.id === state.selectedId ? "active" : "";
       const pbeeBadge = r.pbee_sealed
-        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : "USB Key"}</span>`
+        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : isRemotePresence ? "Two-Half Split" : "USB Key"}</span>`
         : "";
       const tagsHtml = (r.tags || [])
         .slice(0, 2)
@@ -1107,9 +1116,9 @@ function buildEntryListInnerHtml() {
           .map(
             (stub) => `
           <div class="detached-card">
-            <strong>${isProof ? "Tier-0 Sealed · Token Disconnected" : "Locked on USB Key"}</strong>
+            <strong>${isProof ? "Tier-0 Sealed · Second Half Offline" : isRemotePresence ? "Requires Home Box / Companion" : "Locked on USB Key"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
-              Plug in your paired USB drive to view this entry.
+              ${isRemotePresence ? "Reconnect your Home Box or private tunnel to view this entry." : "Plug in your paired USB drive to view this entry."}
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </div>
@@ -1235,7 +1244,7 @@ function renderJournalSplit() {
     !isDecoy && !inTrash && isHearth && state.status.token_dir_connected
       ? `<label class="pbee-toggle">
           <input type="checkbox" id="chkPbee" ${state.draftUsePbee ? "checked" : ""} />
-          <span>${isProof ? "Seal with Tier-0 PBEE XOR Split" : "Require USB Key"}</span>
+          <span>${isProof ? "Seal with Tier-0 PBEE XOR Split" : isRemotePresence ? "Two-Half Split (Home Box)" : "Require USB Key"}</span>
         </label>`
       : "";
 
@@ -1786,19 +1795,33 @@ function renderSettingsPanel() {
       </div>
 
       <details class="adv-details">
-        <summary>Advanced Protection (Optional: USB Key, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
+        <summary>Advanced Protection (Optional: Zero-Dongle Presence, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
         <div class="card">
-          <h3>USB Physical Key (Presence-Bound Splitting)</h3>
+          <h3>Two-Half Presence Splitting (Zero Dongle Required)</h3>
           <p>
-            Optional extra protection: pair any USB drive or external folder so selected entries split across your Mac and that physical drive, mathematically impossible to decode whenever the drive is unplugged.
+            Optional extra layer on top of your quantum-resistant Mac vault: keep the second half of chosen notes on your own <code>vahren-node</code> Home Box (over LAN or Tailscale) or local companion, with zero dongle to carry. Toggle off your tunnel or leave home and split notes hold mathematically 0 bits on this Mac alone. Prefer air-gapped hardware? You can still pair a USB folder below.
           </p>
           <div class="mono-box">
-            Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? "CONNECTED" : "UNPLUGGED (Sealed entries hidden)") : "Not paired"}</strong> · Sealed entries: ${s.pbee_record_count}
+            Status: <strong>${
+              s.paired_token_dir
+                ? s.presence_kind === "remote"
+                  ? s.token_dir_connected
+                    ? `CONNECTED (Home Box / Companion · ${esc(s.paired_token_dir)})`
+                    : `DISCONNECTED (${esc(s.paired_token_dir)} · Sealed entries hidden)`
+                  : s.token_dir_connected
+                    ? `CONNECTED (USB Folder · ${esc(s.paired_token_dir)})`
+                    : `UNPLUGGED (USB Folder · Sealed entries hidden)`
+                : "Not paired (Standard Mac encryption active)"
+            }</strong> · Sealed entries: ${s.pbee_record_count}
           </div>
+          <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
+            <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Home Box or Tailscale IP)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : state.syncConfig && state.syncConfig.relay_url ? state.syncConfig.relay_url : "")}" style="flex:1;min-width:240px;" required />
+            <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Pair Home Box / Companion</button>
+          </form>
           <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnPairToken">Pair USB Drive / Folder…</button>
-            ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachToken">Unpair Folder…</button>` : ""}
+            <button type="button" class="btn btn-sm" id="btnPairToken">Or Pair USB Drive / Folder…</button>
+            ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachToken">Unpair Presence…</button>` : ""}
           </div>
         </div>
 
@@ -2297,11 +2320,11 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:520px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Unpair USB Physical Key?</h2>
+            <h2 id="modalTitle">Unpair Two-Half Presence?</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);">
-            You currently have <strong>${state.modal.count}</strong> note(s) tied to this USB drive.
+            You currently have <strong>${state.modal.count}</strong> note(s) split across this second-half target.
           </p>
           <div class="modal-actions">
             ${
@@ -2318,7 +2341,7 @@ function renderModal() {
       closeModal();
       try {
         state.status = await invoke("detach_token_dir", { convertToStandardFirst: true });
-        showToast("Notes moved back to standard storage and USB drive unpaired.", "success");
+        showToast("Notes moved back to standard Mac storage and second-half presence unpaired.", "success");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -2328,7 +2351,7 @@ function renderModal() {
       closeModal();
       try {
         state.status = await invoke("detach_token_dir", { convertToStandardFirst: false });
-        showToast("USB folder unpaired.", "info");
+        showToast("Presence pairing removed.", "info");
         render();
       } catch (err) {
         showToast(String(err), "error");
@@ -2424,9 +2447,9 @@ function renderModal() {
             </div>
 
             <div class="card" style="margin:0;padding:14px 16px;">
-              <strong style="display:block;margin-bottom:4px;">3. Two-Drive Physical Splitting &amp; Travel Decoy</strong>
+              <strong style="display:block;margin-bottom:4px;">3. Zero-Dongle Two-Half Splitting &amp; Travel Decoy</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
-                Pair any USB drive so selected entries split 2-of-2 across your Mac and that drive. Unplug it and the half left on your laptop is mathematically impossible to decode alone. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your private vault exists.
+                Your Mac alone already uses quantum-resistant 256-bit encryption. For an extra mathematical wall, split chosen entries across your Mac and your own Home Box (over private LAN/Tailscale), local companion, or optional USB drive. When disconnected, the Mac alone holds 0 bits of those entries. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your real vault exists.
               </p>
             </div>
 
@@ -2890,13 +2913,30 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // USB Physical Key
+  // Zero-Dongle Home Box / Companion Presence + Optional USB Folder
+  document.getElementById("remotePresenceForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = (document.getElementById("remotePresenceUrl")?.value || "").trim();
+    if (!url) return;
+    try {
+      state.busy = true;
+      render();
+      const updated = await invoke("pair_remote_presence", { endpointUrl: url });
+      state.status = updated;
+      showToast("Zero-dongle Home Box / Companion presence paired.", "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
   document.getElementById("btnPairToken")?.addEventListener("click", async () => {
     try {
       const updated = await invoke("choose_and_pair_token_dir");
       if (updated) {
         state.status = updated;
-        showToast("USB Physical Key paired.", "success");
+        showToast("USB folder paired for two-half splitting.", "success");
         render();
       }
     } catch (err) {
@@ -2911,7 +2951,7 @@ function bindWorkspaceEvents() {
     }
     try {
       state.status = await invoke("detach_token_dir", { convertToStandardFirst: false });
-      showToast("USB folder unpaired.", "info");
+      showToast("Presence pairing removed.", "info");
       render();
     } catch (err) {
       showToast(String(err), "error");
@@ -3425,7 +3465,7 @@ async function saveActiveEntry() {
     await loadActiveChamber();
     state.status = await invoke("vault_status");
     showToast(
-      saved.pbee_sealed ? "Saved with USB Key protection." : "Saved privately.",
+      saved.pbee_sealed ? "Saved with two-half presence protection." : "Saved privately.",
       "success"
     );
     render();
@@ -3686,8 +3726,12 @@ setInterval(async () => {
         render();
         showToast(
           fresh.token_dir_connected
-            ? "USB Physical Key connected."
-            : "USB Physical Key unplugged: tied notes hidden.",
+            ? fresh.presence_kind === "remote"
+              ? "Home Box / Companion presence connected."
+              : "USB folder connected."
+            : fresh.presence_kind === "remote"
+              ? "Home Box / Companion offline: split notes hidden."
+              : "USB folder unplugged: split notes hidden.",
           fresh.token_dir_connected ? "success" : "info"
         );
       }

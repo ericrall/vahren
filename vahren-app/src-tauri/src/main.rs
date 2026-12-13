@@ -695,6 +695,18 @@ async fn choose_and_pair_token_dir(
 }
 
 #[tauri::command]
+fn pair_remote_presence(
+    state: State<'_, AppState>,
+    endpoint_url: String,
+) -> Result<VaultStatus, String> {
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.pair_remote_presence(&endpoint_url)
+}
+
+#[tauri::command]
 fn detach_token_dir(
     state: State<'_, AppState>,
     convert_to_standard_first: bool,
@@ -1719,6 +1731,7 @@ fn main() {
             set_idle_lock_minutes,
             set_preferred_ai_model,
             choose_and_pair_token_dir,
+            pair_remote_presence,
             detach_token_dir,
             list_chamber,
             search_all_chambers,

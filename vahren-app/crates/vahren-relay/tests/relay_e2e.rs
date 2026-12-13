@@ -218,3 +218,91 @@ fn live_tcp_relay_multi_device_sync_zero_plaintext_backup_recovery_and_hsm_gate(
 
     server.stop();
 }
+
+#[test]
+fn zero_dongle_home_box_two_half_presence_end_to_end() {
+    let dir = tempdir().unwrap();
+    let relay_db = dir.path().join("homebox.db");
+    let vault_db = dir.path().join("mac-vault.db");
+
+    // 1. Start live Home Box (vahren-node / vahren-relay)
+    let mut server = start_relay_server("127.0.0.1:0", &relay_db, "vahren-node-homebox").unwrap();
+    let bind_addr = server.addr.to_string();
+    let url = server.base_url();
+
+    // 2. Pair Mac vault with zero-dongle remote presence endpoint (no USB folder)
+    let mut vault = SanctuaryVault::open_with_kdf(&vault_db, KdfParams::fast_for_tests()).unwrap();
+    vault.create_sanctuary("zero-dongle-real-pass", None).unwrap();
+    let st = vault.pair_remote_presence(&url).unwrap();
+    assert_eq!(st.presence_kind.as_deref(), Some("remote"));
+    assert!(st.token_dir_connected);
+
+    // 3. Seal sensitive entry across Mac SQLite (S_node) + Home Box (S_token)
+    let secret_body = "ZERO_DONGLE_CONFIDENTIAL_BOARD_MEMO_9941";
+    let rec = vault
+        .save_entry(
+            CHAMBER_INNER_HEARTH,
+            None,
+            "Board Memo".into(),
+            secret_body.into(),
+            true,
+        )
+        .unwrap();
+    assert!(rec.pbee_sealed);
+    assert_eq!(vault.status().unwrap().pbee_record_count, 1);
+    assert_eq!(check_relay_health(&url).unwrap().pbee_slots_count, 1);
+
+    // Verify neither Mac SQLite nor Home Box SQLite contains plaintext
+    let mac_bytes = std::fs::read(&vault_db).unwrap();
+    let box_bytes = std::fs::read(&relay_db).unwrap();
+    assert!(!mac_bytes.windows(secret_body.len()).any(|w| w == secret_body.as_bytes()));
+    assert!(!box_bytes.windows(secret_body.len()).any(|w| w == secret_body.as_bytes()));
+
+    let proof = vault
+        .inspect_disk_proof(CHAMBER_INNER_HEARTH, &rec.id)
+        .unwrap();
+    assert!(proof.pbee_sealed);
+    assert!(proof.token_file_present);
+    assert!(
+        proof
+            .token_file_path
+            .as_deref()
+            .unwrap_or("")
+            .contains("/v1/pbee/")
+    );
+
+    // Reads cleanly while Home Box is reachable
+    let online_list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+    assert_eq!(online_list.records.len(), 1);
+    assert_eq!(online_list.records[0].body, secret_body);
+    assert!(online_list.detached_pbee_records.is_empty());
+
+    // 4. Disconnect Home Box (e.g., tunnel off while traveling) -> Mac alone yields 0 readable entries
+    server.stop();
+    let offline_st = vault.status().unwrap();
+    assert!(!offline_st.token_dir_connected);
+    let offline_list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+    assert!(offline_list.records.is_empty());
+    assert_eq!(offline_list.detached_pbee_records.len(), 1);
+    assert_eq!(offline_list.detached_pbee_records[0].id, rec.id);
+
+    // 5. Reconnect Home Box on same address & SQLite -> entry immediately materializes whole in RAM
+    let mut server2 = start_relay_server(&bind_addr, &relay_db, "vahren-node-homebox").unwrap();
+    let reconnected_list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+    assert_eq!(reconnected_list.records.len(), 1);
+    assert_eq!(reconnected_list.records[0].body, secret_body);
+    assert!(reconnected_list.detached_pbee_records.is_empty());
+
+    // 6. Safely convert back to standard single-Mac Tier-1 AEAD & delete remote slot
+    let after_detach = vault.detach_token_dir(true).unwrap();
+    assert!(after_detach.paired_token_dir.is_none());
+    assert!(after_detach.presence_kind.is_none());
+    assert_eq!(after_detach.pbee_record_count, 0);
+    assert_eq!(check_relay_health(&url).unwrap().pbee_slots_count, 0);
+
+    server2.stop();
+    let standard_list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+    assert_eq!(standard_list.records.len(), 1);
+    assert_eq!(standard_list.records[0].body, secret_body);
+    assert!(!standard_list.records[0].pbee_sealed);
+}

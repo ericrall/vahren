@@ -19,7 +19,7 @@
 > - **Candid writing & indoors AI (`127.0.0.1`):** Keep unfinished drafts, major decisions, and personal archives inside one private Mac workspace with 1-click local AI (`llama-server` or Ollama) and volatile in-RAM memory linking years of your own writing. Staying off remote GPUs matters more than ever after *U.S. v. Heppner* confirmed consumer AI chats carry no automatic courtroom privilege.
 > - **Health, therapy & spoken memos:** Keep therapy takeaways, lab PDFs, and locally transcribed `whisper-cli` voice notes in uniform encrypted storage invisible to Spotlight.
 > - **Sealed letters for your doctor or lawyer (`*.vahren-counsel`):** Draft sensitive timelines privately on your Mac and export a standalone encrypted `.vahren-counsel` file that opens only with the key you hand your retained attorney or clinician.
-> - **Quiet composure, wherever you go:** Optionally split sensitive records across your Mac and a pocket USB key (`S_node = C XOR S_token`). Apart, either half is pure random noise and mathematically impossible to decode alone, even with infinite compute; together in your hands, your archive opens whole. Travel Decoy opens an ordinary room on the road, and `⌘⇧L` closes the door while clearing active memory and Apple Data Protection Keychain Touch ID wrapping immediately.
+> - **Quiet composure, wherever you go:** Your Mac alone already runs quantum-resistant 256-bit encryption with zero dongles. For an extra mathematical wall with nothing in your pocket, keep the second half of chosen records on your own `vahren-node` Home Box over private LAN/Tailscale (or via our open `vahren-ios` iPhone proximity SDK, or an optional USB drive). Disconnected, your laptop half (`S_node = C XOR S_token`) is pure random noise and mathematically impossible to decode alone, even with infinite compute. Travel Decoy opens an ordinary notebook on the road, and `⌘⇧L` wipes active memory and Apple Data Protection Keychain Touch ID wrapping immediately.
 >
 > **Built for the next fifty years (pure Rust, `forbid(unsafe_code)`, no legacy RSA in `Cargo.lock`):**
 > - **`vahren-vault` + `Vahren.app` (Tauri v2, CSP `connect-src 'none'`):** Bounded Argon2id dual-slot headers, 512B/4KiB bucket-padded `XChaCha20-Poly1305` SQLite (`PRAGMA secure_delete = ON`, `wal_checkpoint(TRUNCATE)` on lock), atomic Re-Key & Compact crypto-shredding, and `vahren-cli inspect vault.db --json` forensic proof.
@@ -34,7 +34,7 @@
 ## 2. r/privacy & r/LocalLLaMA
 
 **Title:**
-`I built Vahren: your digital home, with real walls. Wholly local NIST Category 5 Rust sanctuary for macOS with 2-of-2 USB splitting, Touch ID, and 127.0.0.1 AI`
+`I built Vahren: your digital home, with real walls. Wholly local NIST Category 5 Rust sanctuary for macOS with zero-dongle Home Box splitting, Touch ID, and 127.0.0.1 AI`
 
 **Body:**
 > Most apps make you choose between rented cloud convenience (where a company holds the spare key to your archive) or brittle DIY setups that feel like maintaining a server rack.
@@ -45,7 +45,7 @@
 > 1. **Candid writing & indoors AI:** Connect strictly over raw loopback `127.0.0.1` to managed `llama-server` (`18434`/`1234`) or Ollama (`11434`), with volatile in-RAM memory linking years of your own writing. WebView CSP enforces `connect-src 'none'`.
 > 2. **Health, therapy & spoken memos:** Keep encrypted voice recordings with local `whisper-cli` transcription and lab PDFs in uniform padded SQLite storage off Spotlight.
 > 3. **Sealed letters for your doctor or lawyer:** Draft sensitive timelines offline and seal selected records into a standalone `.vahren-counsel` file that opens only with the key you hand them.
-> 4. **Quiet composure on the road:** Keep one half of sensitive records on your Mac and carry the other half on a pocket USB drive (`S_node = C XOR S_token`). Apart, either piece is pure random noise and mathematically impossible to decode alone; together in your hands, your archive opens whole. Includes an ordinary **Travel Decoy** room and instant `⌘⇧L` Touch ID lockdown.
+> 4. **Quiet composure on the road (zero dongles required):** Your Mac alone already uses quantum-resistant 256-bit encryption. For an extra mathematical wall, keep the second half of chosen records on your own `vahren-node` Home Box over private LAN/Tailscale (or via our open `vahren-ios` iPhone SDK, or an optional USB folder). Disconnected, your laptop holds mathematically 0 bits of those entries. Includes an ordinary **Travel Decoy** notebook and instant `⌘⇧L` Touch ID lockdown.
 >
 > **Links (quiet software: zero cookies, zero trackers, open and begin):**
 > - Site (including plain-English *"Who could try to get in, and why the walls hold"*): https://vahren.rall.digital
@@ -89,6 +89,6 @@
   1. Candid writing + indoors on-device AI (`127.0.0.1`) that remembers years of your history
   2. Health, therapy & locally transcribed voice memos off Spotlight
   3. Sealed `.vahren-counsel` letters for your doctor or lawyer
-  4. Quiet composure anywhere: two-key USB physical splitting, Travel Decoy & `⌘⇧L`
-- **3/4:** Built for the next fifty years in memory-safe Rust on NIST's highest post-quantum tier (Category 5: `ML-KEM-1024` and `SLH-DSA`). Add optional 2-of-2 physical splitting and a stolen laptop alone is mathematically impossible to decode, even with infinite compute. Try the live simulator: https://vahren.rall.digital/guide/
+  4. Quiet composure anywhere: zero-dongle Home Box / iPhone splitting, Travel Decoy & `⌘⇧L`
+- **3/4:** Built for the next fifty years in memory-safe Rust on NIST's highest post-quantum tier (Category 5: `ML-KEM-1024` and `SLH-DSA`). Add optional zero-dongle two-half splitting with your Home Box or iPhone, and a stolen laptop alone is mathematically impossible to decode even with infinite compute. Try the live simulator: https://vahren.rall.digital/guide/
 - **4/4:** 100% open-source (`Apache-2.0`), wholly on your Mac, open and begin. Read the code and our 16-finding internal engineering review directly on GitHub: https://github.com/ericrall/vahren

@@ -31,10 +31,9 @@ use crate::crypto::{
     CHAMBER_INNER_HEARTH, CHAMBER_REAL_CONFIG, HEADER_BUNDLE_LEN, KdfParams, MAX_ATTACHMENT_BYTES,
     SEALED_HEADER_LEN, SealedHeaderSlot, UnlockedKeys, VaultMode, decrypt_attachment_aead,
     decrypt_record_aead, encrypt_attachment_aead, encrypt_record_aead, new_record_id,
-    pbee_materialize_from_token_dir, pbee_seal_to_token_dir, random_32_bytes,
-    random_chaff_header_slot, seal_header_slot, shred_token_share_file, token_share_path,
-    try_unseal_header_slot,
+    random_32_bytes, random_chaff_header_slot, seal_header_slot, try_unseal_header_slot,
 };
+use crate::pbee_remote::PresenceTarget;
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use zeroize::Zeroize;
@@ -904,6 +903,17 @@ impl EncryptedStore {
                 self.conn
                     .execute_batch("COMMIT;")
                     .map_err(|e| format!("Failed committing atomic re-key transaction: {e}"))?;
+                // Clean up obsolete remote presence slots derived under the previous primary_root.
+                if let Some(target) = old_cfg
+                    .pbee_token_dir
+                    .as_deref()
+                    .and_then(|raw| PresenceTarget::parse(raw).ok())
+                    && matches!(target, PresenceTarget::RemoteEndpoint(_))
+                {
+                    for old_id in &old_cfg.pbee_record_ids {
+                        target.shred(&old_keys.primary_root, old_id);
+                    }
+                }
                 counts
             }
             Err(err) => {
@@ -1223,11 +1233,13 @@ impl EncryptedStore {
         let mut real_cfg = self.load_real_config(keys)?;
         let pbee_active =
             use_pbee && keys.mode == VaultMode::Real && chamber == CHAMBER_INNER_HEARTH;
-        let token_dir = if pbee_active {
-            let dir_str = real_cfg.pbee_token_dir.clone().ok_or_else(|| {
-                "Connect a USB Safety Key folder before sealing with Tier-0 PBEE".to_string()
+        let presence_raw = if pbee_active {
+            let raw = real_cfg.pbee_token_dir.clone().ok_or_else(|| {
+                "Pair a Home Box, companion endpoint, or USB folder before sealing with Two-Half Presence"
+                    .to_string()
             })?;
-            Some(PathBuf::from(dir_str))
+            let _ = PresenceTarget::parse(&raw)?;
+            Some(raw)
         } else {
             None
         };
@@ -1274,16 +1286,21 @@ impl EncryptedStore {
         let bucket_tag = keys.chamber_bucket_tag(chamber);
         let (nonce, aead_ct) = encrypt_record_aead(&chamber_key, &record_id, &bucket_tag, &json)?;
 
-        let (stored_blob, aux_tag): (Vec<u8>, [u8; 32]) = if let Some(dir) = token_dir {
-            let node_share = pbee_seal_to_token_dir(&record_id, &aead_ct, &dir)?;
+        let (stored_blob, aux_tag): (Vec<u8>, [u8; 32]) = if let Some(ref raw) = presence_raw {
+            let target = PresenceTarget::parse(raw)?;
+            let node_share = target.seal(&keys.primary_root, &record_id, &aead_ct)?;
             if real_cfg.pbee_record_ids.insert(record_id.clone()) {
                 self.save_real_config(keys, &real_cfg)?;
             }
             (node_share.data_share.clone(), node_share.auth_tag)
         } else {
             if keys.mode == VaultMode::Real {
-                if let Some(dir_str) = &real_cfg.pbee_token_dir {
-                    shred_token_share_file(Path::new(dir_str), &record_id);
+                if let Some(target) = real_cfg
+                    .pbee_token_dir
+                    .as_deref()
+                    .and_then(|raw| PresenceTarget::parse(raw).ok())
+                {
+                    target.shred(&keys.primary_root, &record_id);
                 }
                 if real_cfg.pbee_record_ids.remove(&record_id) {
                     self.save_real_config(keys, &real_cfg)?;
@@ -1332,10 +1349,13 @@ impl EncryptedStore {
         };
 
         let real_cfg = self.load_real_config(keys)?;
-        let token_dir = real_cfg.pbee_token_dir.as_deref().map(Path::new);
+        let presence_target = real_cfg
+            .pbee_token_dir
+            .as_deref()
+            .and_then(|raw| PresenceTarget::parse(raw).ok());
         let is_pbee = real_cfg.pbee_record_ids.contains(&row.id);
         let chamber_key = keys.chamber_key(chamber);
-        let rec = decrypt_row(&row, &chamber_key, is_pbee, token_dir)?;
+        let rec = decrypt_row(&row, &chamber_key, &keys.primary_root, is_pbee, presence_target)?;
         Ok(Some(rec))
     }
 
@@ -1347,10 +1367,13 @@ impl EncryptedStore {
         let bucket_tag = keys.chamber_bucket_tag(chamber);
         let chamber_key = keys.chamber_key(chamber);
         let real_cfg = self.load_real_config(keys)?;
-        let token_dir = real_cfg.pbee_token_dir.as_deref().map(PathBuf::from);
-        let token_dir_connected = token_dir
+        let presence_target = real_cfg
+            .pbee_token_dir
+            .as_deref()
+            .and_then(|raw| PresenceTarget::parse(raw).ok());
+        let token_dir_connected = presence_target
             .as_ref()
-            .map(|d| d.exists() && d.is_dir())
+            .map(|t| t.is_connected())
             .unwrap_or(false);
 
         let mut stmt = self
@@ -1372,7 +1395,7 @@ impl EncryptedStore {
         for row_res in rows {
             let row = row_res.map_err(|e| format!("Row read error: {e}"))?;
             let is_pbee = real_cfg.pbee_record_ids.contains(&row.id);
-            match decrypt_row(&row, &chamber_key, is_pbee, token_dir.as_deref()) {
+            match decrypt_row(&row, &chamber_key, &keys.primary_root, is_pbee, presence_target) {
                 Ok(rec) => {
                     if rec.trashed_at.is_some() {
                         trashed_records.push(rec);
@@ -1485,8 +1508,12 @@ impl EncryptedStore {
             );
             if keys.mode == VaultMode::Real {
                 let mut cfg = self.load_real_config(keys)?;
-                if let Some(dir_str) = &cfg.pbee_token_dir {
-                    shred_token_share_file(Path::new(dir_str), record_id);
+                if let Some(target) = cfg
+                    .pbee_token_dir
+                    .as_deref()
+                    .and_then(|raw| PresenceTarget::parse(raw).ok())
+                {
+                    target.shred(&keys.primary_root, record_id);
                 }
                 if cfg.pbee_record_ids.remove(record_id) {
                     self.save_real_config(keys, &cfg)?;
@@ -1900,11 +1927,16 @@ impl EncryptedStore {
 
         let real_cfg = self.load_real_config(keys)?;
         let pbee_sealed = real_cfg.pbee_record_ids.contains(&row.id);
-        let token_path = real_cfg
-            .pbee_token_dir
-            .as_deref()
-            .and_then(|d| token_share_path(Path::new(d), &row.id).ok());
-        let token_file_present = token_path.as_ref().map(|p| p.exists()).unwrap_or(false);
+        let (token_file_present, token_location) = if pbee_sealed {
+            real_cfg
+                .pbee_token_dir
+                .as_deref()
+                .and_then(|raw| PresenceTarget::parse(raw).ok())
+                .map(|target| target.inspect_location(&keys.primary_root, &row.id))
+                .unwrap_or((false, None))
+        } else {
+            (false, None)
+        };
         let preview_len = row.blob.len().min(32);
 
         Ok(RawDiskProof {
@@ -1920,11 +1952,7 @@ impl EncryptedStore {
                 None
             },
             token_file_present,
-            token_file_path: if pbee_sealed {
-                token_path.map(|p| p.display().to_string())
-            } else {
-                None
-            },
+            token_file_path: token_location,
         })
     }
 
@@ -2055,18 +2083,19 @@ fn parse_raw_attachment_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawAtta
 fn decrypt_row(
     row: &RawRecordRow,
     chamber_key: &[u8; 32],
+    primary_root: &[u8; 32],
     is_pbee: bool,
-    token_dir: Option<&Path>,
+    presence_target: Option<PresenceTarget<'_>>,
 ) -> Result<JournalRecord, String> {
     let aead_bytes: Vec<u8> = if is_pbee {
-        let dir = token_dir.ok_or_else(|| {
-            "PresenceAbsent: Paired physical token folder is not configured".to_string()
+        let target = presence_target.ok_or_else(|| {
+            "PresenceAbsent: Paired two-half presence target is not configured".to_string()
         })?;
         let node = NodeShare {
             data_share: row.blob.clone(),
             auth_tag: row.aux_tag,
         };
-        let handle = pbee_materialize_from_token_dir(&row.id, &node, dir)?;
+        let handle = target.materialize(primary_root, &row.id, &node)?;
         handle.as_bytes().to_vec()
     } else {
         row.blob.clone()

@@ -915,31 +915,31 @@
           Even strong local encryption usually has one physical weakness: <strong>all the encrypted pieces live on a single device.</strong> If your laptop is stolen, seized, or inspected at a border crossing while you're asked to unlock it, everything sits right there on one drive.
         </p>
         <p>
-          Modern personal security fixes this with two simple ideas: <strong>splitting a sensitive note across two physical locations</strong> (so neither half alone reveals a single bit of data), and keeping a plausible-deniability <strong>Travel Decoy</strong> notebook for ordinary trips.
+          Modern personal privacy solves this cleanly without carrying clunky dongles: first, 256-bit local encryption (<code>XChaCha20-Poly1305</code> + memory-hard <code>Argon2id</code>) already protects your laptop against brute force and future quantum computers on its own. Second, for an extra mathematical wall, you can <strong>split chosen records across your Mac and your own Home Box or iPhone</strong> (so neither device alone reveals a single bit), and keep a plausible-deniability <strong>Travel Decoy</strong> notebook for ordinary trips.
         </p>
 
-        <div class="widget" aria-label="Interactive 2-of-2 Physical Split Simulator">
+        <div class="widget" aria-label="Interactive Zero-Dongle 2-of-2 Split Simulator">
           <div class="widget-head">
             <div>
               <div class="widget-kicker">Interactive Check #2</div>
-              <h3 class="widget-title">Try the 2-of-2 Physical Split (Zero-Bit Leak)</h3>
+              <h3 class="widget-title">Try the Zero-Dongle 2-of-2 Split (Zero-Bit Leak)</h3>
             </div>
-            <button type="button" class="btn btn-sm no-print" id="btnResetSplit">Reset Drives</button>
+            <button type="button" class="btn btn-sm no-print" id="btnResetSplit">Reset Devices</button>
           </div>
           <p class="widget-sub">
-            Click either physical location below to connect or disconnect it. Watch what an attacker sees on a stolen MacBook alone, versus when both halves physically meet.
+            Click either device below to connect or disconnect it. Watch what an attacker sees on a stolen MacBook alone, versus when your Mac connects to your Home Box or iPhone.
           </p>
 
           <div class="grid-2" id="splitGrid" role="group" aria-label="Two physical locations" style="margin-top:0;">
             <button type="button" class="env-btn" id="btnSplitMac" aria-pressed="true" style="padding:16px;">
-              <span class="env-num">Location A · Laptop SSD</span>
+              <span class="env-num">Device A · Laptop SSD</span>
               <span class="env-name">MacBook Vault (<code>S_node</code>)</span>
               <span class="env-state" id="splitMacState">✓ Connected</span>
             </button>
             <button type="button" class="env-btn" id="btnSplitUsb" aria-pressed="false" style="padding:16px;">
-              <span class="env-num">Location B · Detached USB Drive</span>
-              <span class="env-name">Paired USB Key (<code>S_token</code>)</span>
-              <span class="env-state" id="splitUsbState">Unplugged (at home)</span>
+              <span class="env-num">Device B · Zero-Dongle Second Half</span>
+              <span class="env-name">Home Box or iPhone (<code>S_token</code>)</span>
+              <span class="env-state" id="splitUsbState">Disconnected (Travel Mode)</span>
             </button>
           </div>
 
@@ -1040,7 +1040,7 @@
           <div class="widget-kicker">One Open-Source Example Built Around These Rules</div>
           <h2>Meet Vahren: your digital home, with real walls.</h2>
           <p>
-            We wrote this guide because everyone deserves plain-English clarity, whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS sanctuary built to hold for the next fifty years (wholly on your Mac, keyed to your Touch ID, with NIST Category 5 post-quantum Rust, two-key USB physical splitting, Travel Decoy, and on-device AI), you can explore Vahren below.
+            We wrote this guide because everyone deserves plain-English clarity, whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS sanctuary built to hold for the next fifty years (wholly on your Mac with zero dongles required, keyed to your Touch ID, with NIST Category 5 post-quantum Rust, zero-dongle Home Box / iPhone two-half splitting, Travel Decoy, and on-device AI), you can explore Vahren below.
           </p>
           <div class="cta-row">
             <a class="btn btn-gold" href="../">Explore Vahren &rarr;</a>
@@ -1185,15 +1185,15 @@
       btnMac.setAttribute('aria-pressed', String(splitMac));
       btnUsb.setAttribute('aria-pressed', String(splitUsb));
       macState.textContent = splitMac ? '✓ Connected' : 'Disconnected';
-      usbState.textContent = splitUsb ? '✓ Plugged in' : 'Unplugged (at home)';
+      usbState.textContent = splitUsb ? '✓ Connected (LAN / Tailscale / Proximity)' : 'Disconnected (Travel Mode)';
 
       const both = splitMac && splitUsb;
       box.classList.toggle('unlocked', both);
       if (both) {
         badge.className = 'badge good';
-        badge.textContent = 'Both Halves Present · Unlocked in Volatile RAM';
+        badge.textContent = 'Both Halves Connected · Unlocked in Volatile RAM';
         heading.textContent = 'Reconstructed Locally (Zero Disk Plaintext)';
-        desc.textContent = 'When both physical halves meet on your Mac, Vahren combines S_node XOR S_token in memory, verifies integrity, and displays your note. Unplugging either half immediately collapses it back to noise:';
+        desc.textContent = 'When your Mac connects to your Home Box or iPhone (or optional USB drive), Vahren combines S_node XOR S_token strictly in volatile RAM, verifies integrity, and displays your note. Disconnecting immediately collapses it back to noise:';
         preview.textContent = 'Title: Confidential Legal Timeline & Attorney Questions\nTags: #work #counsel\nNotes: Key dates, compensation terms, and questions for Tuesday\'s call with counsel.';
       } else if (splitMac && !splitUsb) {
         badge.className = 'badge warn';
@@ -1203,16 +1203,16 @@
         preview.textContent = 'S_node: 9F 4C 18 E2 A7 03 6D B1 44 8E C2 19 F0 73 2B 5A 81 D4 0E 96 3F A2 C7 55 10 B9 64 E8';
       } else if (!splitMac && splitUsb) {
         badge.className = 'badge warn';
-        badge.textContent = 'USB Drive Only · Mathematically 0 Bits Leaked';
-        heading.textContent = 'Losing the USB Drive Reveals Zero Words';
-        desc.textContent = 'Without the matching half inside your encrypted Mac vault, the USB drive holds only uniform random pad bytes. Losing it on a train leaks mathematically zero bits.';
+        badge.textContent = 'Home Box / iPhone Only · Mathematically 0 Bits Leaked';
+        heading.textContent = 'The Second Half Alone Reveals Zero Words';
+        desc.textContent = 'Without the matching half inside your encrypted Mac vault, your Home Box or iPhone holds only uniform random pad bytes. Reaching it alone leaks mathematically zero bits.';
         preview.textContent = 'S_token: 2A D1 74 8B 51 C9 E3 06 7B 15 90 F4 3C A8 62 D7 49 11 8F E0 54 3A B2 6E C1 07 8D 42';
       } else {
         badge.className = 'badge neutral';
         badge.textContent = '0 Halves Connected';
-        heading.textContent = 'Connect at least one drive above to inspect what sits on disk';
-        desc.textContent = 'Click MacBook Vault or Paired USB Key above to see how each isolated drive contains pure noise until both meet.';
-        preview.textContent = '(No drive selected)';
+        heading.textContent = 'Connect at least one device above to inspect what sits on disk';
+        desc.textContent = 'Click MacBook Vault or Home Box / iPhone above to see how each isolated device contains pure noise until both connect.';
+        preview.textContent = '(No device selected)';
       }
     }
 

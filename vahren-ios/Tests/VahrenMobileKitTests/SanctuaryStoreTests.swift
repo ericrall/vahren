@@ -86,4 +86,51 @@ struct SanctuaryStoreTests {
         let roundtripped = try JSONDecoder().decode(OpaqueSyncFramePayload.self, from: encoded)
         #expect(roundtripped == frame)
     }
+
+    @Test("Zero-dongle iPhone ProximityPresenceKey enforces biometrics, finite range, and XOR round-trip")
+    func iphoneZeroDongleProximityPresence() async throws {
+        let key = ProximityPresenceKey(maxRangeMeters: 1.5)
+        let slotHex = String(repeating: "ab", count: 32)
+        let plaintext = Data("SECRET_NOTE_CIPHERTEXT_FROM_MAC".utf8)
+        let pad = Data((0..<plaintext.count).map { UInt8(($0 * 37 + 11) & 0xFF) })
+        let nodeShare = Data(zip(plaintext, pad).map { $0 ^ $1 })
+
+        var tokenBlob = Data("VHRNTK01".utf8)
+        tokenBlob.append(Data(repeating: 0x42, count: 32))
+        tokenBlob.append(pad)
+
+        // Refuses storage while locked
+        await #expect(throws: ProximityPresenceError.locked) {
+            try await key.storeSlot(slotHex: slotHex, tokenBlob: tokenBlob)
+        }
+
+        try await key.unlockSession(biometricVerified: true)
+        try await key.storeSlot(slotHex: slotHex, tokenBlob: tokenBlob)
+        #expect(await key.slotCount() == 1)
+
+        // Releases within 1.5m arm's reach and reconstructs exact ciphertext
+        let released = try await key.releaseSlot(slotHex: slotHex, distanceMeters: 0.4)
+        let reconstructed = try ProximityPresenceKey.xorCombine(
+            nodeShare: nodeShare,
+            tokenBlob: released
+        )
+        #expect(reconstructed == plaintext)
+
+        // Rejects out-of-range, NaN, and negative distances
+        await #expect(throws: ProximityPresenceError.outOfRange) {
+            _ = try await key.releaseSlot(slotHex: slotHex, distanceMeters: 2.5)
+        }
+        await #expect(throws: ProximityPresenceError.outOfRange) {
+            _ = try await key.releaseSlot(slotHex: slotHex, distanceMeters: .nan)
+        }
+        await #expect(throws: ProximityPresenceError.outOfRange) {
+            _ = try await key.releaseSlot(slotHex: slotHex, distanceMeters: -0.1)
+        }
+
+        // Locking iPhone immediately cuts off Mac access
+        await key.lockSession()
+        await #expect(throws: ProximityPresenceError.locked) {
+            _ = try await key.releaseSlot(slotHex: slotHex, distanceMeters: 0.2)
+        }
+    }
 }

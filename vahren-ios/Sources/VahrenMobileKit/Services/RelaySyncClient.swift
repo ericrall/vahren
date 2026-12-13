@@ -139,6 +139,50 @@ public struct RelaySyncClient: Sendable {
         return try JSONDecoder().decode(PushResp.self, from: data).seq
     }
 
+    public func putPbeeSlot(
+        baseURL rawURL: String,
+        slotHex: String,
+        tokenBlob: Data
+    ) async throws {
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        try ProximityPresenceKey.validateTokenBlob(tokenBlob)
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/pbee/\(slotHex)")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "PUT"
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.httpBody = tokenBlob
+
+        let (data, response) = try await session.data(for: req)
+        try Self.validateHTTP(response: response, data: data)
+    }
+
+    public func getPbeeSlot(
+        baseURL rawURL: String,
+        slotHex: String
+    ) async throws -> Data {
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/pbee/\(slotHex)")
+        let (data, response) = try await session.data(from: endpoint)
+        try Self.validateHTTP(response: response, data: data)
+        try ProximityPresenceKey.validateTokenBlob(data)
+        return data
+    }
+
+    public func deletePbeeSlot(
+        baseURL rawURL: String,
+        slotHex: String
+    ) async throws {
+        try ProximityPresenceKey.validateSlotHex(slotHex)
+        let base = try Self.normalizedBaseURL(rawURL)
+        let endpoint = base.appending(path: "v1/pbee/\(slotHex)")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "DELETE"
+        let (data, response) = try await session.data(for: req)
+        try Self.validateHTTP(response: response, data: data)
+    }
+
     private static func validateHTTP(response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else {
             throw RelayClientError.httpStatus(0, "Non-HTTP response")

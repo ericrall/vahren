@@ -14,6 +14,7 @@ pub mod import;
 pub mod local_ai;
 pub mod local_models;
 pub mod memory;
+pub mod pbee_remote;
 pub mod recovery_kit;
 pub mod store;
 
@@ -66,6 +67,7 @@ pub struct VaultStatus {
     pub unlocked: bool,
     pub mode: Option<VaultMode>,
     pub paired_token_dir: Option<String>,
+    pub presence_kind: Option<String>,
     pub token_dir_connected: bool,
     pub pbee_record_count: usize,
     pub idle_lock_minutes: u32,
@@ -142,6 +144,7 @@ impl SanctuaryVault {
 
         let (
             paired_token_dir,
+            presence_kind,
             token_dir_connected,
             pbee_record_count,
             idle_lock_minutes,
@@ -151,16 +154,15 @@ impl SanctuaryVault {
             && keys.mode == VaultMode::Real
         {
             let cfg = self.store.load_real_config(keys)?;
-            let connected = cfg
+            let (kind, connected) = cfg
                 .pbee_token_dir
                 .as_deref()
-                .map(|p| {
-                    let pb = Path::new(p);
-                    pb.exists() && pb.is_dir()
-                })
-                .unwrap_or(false);
+                .and_then(|p| crate::pbee_remote::PresenceTarget::parse(p).ok())
+                .map(|target| (Some(target.kind().to_string()), target.is_connected()))
+                .unwrap_or((None, false));
             (
                 cfg.pbee_token_dir,
+                kind,
                 connected,
                 cfg.pbee_record_ids.len(),
                 cfg.idle_lock_minutes,
@@ -168,7 +170,7 @@ impl SanctuaryVault {
                 cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
             )
         } else {
-            (None, false, 0, 15, None, false)
+            (None, None, false, 0, 15, None, false)
         };
 
         Ok(VaultStatus {
@@ -177,6 +179,7 @@ impl SanctuaryVault {
             unlocked: self.keys.is_some(),
             mode: self.keys.as_ref().map(|k| k.mode),
             paired_token_dir,
+            presence_kind,
             token_dir_connected,
             pbee_record_count,
             idle_lock_minutes,
@@ -394,6 +397,22 @@ impl SanctuaryVault {
         }
         let mut cfg = self.store.load_real_config(keys)?;
         cfg.pbee_token_dir = Some(dir.display().to_string());
+        self.store.save_real_config(keys, &cfg)?;
+        self.status()
+    }
+
+    /// Pairs a zero-dongle remote presence endpoint (a self-hosted `vahren-node` Home Box over
+    /// LAN/Tailscale/WireGuard or a local `vahren-ios` iPhone Companion) to hold `S_token` halves.
+    pub fn pair_remote_presence(&mut self, endpoint_url: &str) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let normalized = crate::pbee_remote::normalize_remote_presence_url(endpoint_url)?;
+        if !crate::pbee_remote::probe_remote_presence(&normalized) {
+            return Err(format!(
+                "Could not reach Home Box / companion at {normalized} (GET /v1/health failed). Ensure vahren-node or your private tunnel is running."
+            ));
+        }
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.pbee_token_dir = Some(normalized);
         self.store.save_real_config(keys, &cfg)?;
         self.status()
     }

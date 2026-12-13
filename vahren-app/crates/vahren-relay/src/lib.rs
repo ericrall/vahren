@@ -287,6 +287,9 @@ impl RelayState {
 
     fn put_pbee_slot(&mut self, slot_hex: &str, blob: &[u8]) -> Result<(), String> {
         validate_hex_id(slot_hex)?;
+        if blob.is_empty() || blob.len() > 16 * 1024 * 1024 {
+            return Err("PBEE slot payload must be between 1 byte and 16 MiB".into());
+        }
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO pbee_slots (slot_id, blob) VALUES (?1, ?2)",
