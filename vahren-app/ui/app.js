@@ -36,8 +36,11 @@ const state = {
   familySubTab: "notes", // "notes" | "envelopes"
   listSubView: "active", // "active" | "trash"
   onboardingStep: null, // null | 2 | 3
+  onboardingUsePassword: false, // false -> default to 1-click Touch ID when available
   onboardingPassphrase: null, // held transiently ONLY between Step 1 -> Step 2 for 1-click Touch ID
   onboardingKit: null,
+  dismissedBackupBanner: false,
+  updater: null,
   inlineRecoveryKit: null,
   records: [],
   trashedRecords: [],
@@ -667,6 +670,84 @@ function renderAuthScreen() {
     : "";
 
   if (!s.initialized) {
+    const tid = state.touchId || {};
+    const canUseTouchId = Boolean(tid.enrolled && tid.entitled);
+    const showTouchIdFirst = canUseTouchId && !state.onboardingUsePassword;
+
+    const setupBodyHtml = showTouchIdFirst
+      ? `
+          <div style="margin:20px 0 18px;">
+            <button type="button" class="btn btn-gold btn-full" id="btnCreateWithTouchId" style="min-height:52px;font-size:15.5px;" ${state.busy ? "disabled" : ""}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
+                <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
+                <path d="M14 13.12c0 2.38 0 6.38-1 8.88"/>
+                <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/>
+                <path d="M2 12a10 10 0 0 1 18-6"/>
+                <path d="M2 16h.01"/>
+                <path d="M21.8 16c.2-2 .131-5.354 0-6"/>
+                <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/>
+                <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
+                <path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>
+              </svg>
+              ${state.busy ? "Confirming Touch ID…" : "Create My Vault with Touch ID"}
+            </button>
+          </div>
+          <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
+            Generates a fresh 256-bit key locked strictly to this Mac's Touch ID (<code>.biometryCurrentSet</code>). Print your 1-page Backup Key on the next step or add a password anytime.
+          </p>
+          ${errHtml}
+          <div style="text-align:center;margin-top:6px;">
+            <button type="button" class="text-link-btn" id="btnSwitchToPwCreate">Or create with a password instead</button>
+          </div>
+        `
+      : `
+          ${
+            canUseTouchId
+              ? `<div style="margin-bottom:12px;">
+                   <button type="button" class="text-link-btn" id="btnSwitchToTouchIdCreate">&larr; Back to 1-click Touch ID setup</button>
+                 </div>`
+              : ""
+          }
+          <form id="createForm">
+            <div class="field">
+              <label for="realPw">Create a password</label>
+              <div class="pw-wrap">
+                <input id="realPw" class="input" type="password" autocomplete="off" placeholder='Try 3 or 4 words, like "blue garden coffee Tuesday"' required />
+                <button type="button" class="pw-toggle" data-toggle-pw="realPw">Show</button>
+              </div>
+              <div class="strength-meter" id="strengthMeter" aria-live="polite">
+                <div class="strength-track"><div class="strength-fill" id="strengthFill" style="width:0%;"></div></div>
+                <span id="strengthLabel">Choose something easy for you to remember</span>
+              </div>
+            </div>
+            <div class="field">
+              <label for="realPwConfirm">Type it once more</label>
+              <div class="pw-wrap">
+                <input id="realPwConfirm" class="input" type="password" autocomplete="off" placeholder="Repeat your password" required />
+                <button type="button" class="pw-toggle" data-toggle-pw="realPwConfirm">Show</button>
+              </div>
+            </div>
+            ${
+              canUseTouchId
+                ? `<label style="display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+                     <input type="checkbox" id="chkEnableTouchIdCreate" checked />
+                     <span>Also turn on 1-second Touch ID Quick-Unlock</span>
+                   </label>`
+                : ""
+            }
+
+            <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+              Because only you hold the key, we'll create a 1-page printable Backup Key on the next step in case you ever forget your password.
+            </p>
+
+            ${errHtml}
+
+            <button type="submit" class="btn btn-gold btn-full" ${state.busy ? "disabled" : ""}>
+              ${state.busy ? "Securing your vault…" : "Continue"}
+            </button>
+          </form>
+        `;
+
     return `
       <div class="auth-shell">
         <div style="position:fixed;top:16px;right:20px;">${renderThemeSwitchHtml()}</div>
@@ -694,36 +775,7 @@ function renderAuthScreen() {
             Keep your writing, records, voice notes, and on-device AI wholly on this Mac, keyed to your hand alone and open in a second.
           </p>
 
-          <form id="createForm">
-            <div class="field">
-              <label for="realPw">Create a password</label>
-              <div class="pw-wrap">
-                <input id="realPw" class="input" type="password" autocomplete="new-password" placeholder='Try 3 or 4 words, like "blue garden coffee Tuesday"' required />
-                <button type="button" class="pw-toggle" data-toggle-pw="realPw">Show</button>
-              </div>
-              <div class="strength-meter" id="strengthMeter" aria-live="polite">
-                <div class="strength-track"><div class="strength-fill" id="strengthFill" style="width:0%;"></div></div>
-                <span id="strengthLabel">Choose something easy for you to remember</span>
-              </div>
-            </div>
-            <div class="field">
-              <label for="realPwConfirm">Type it once more</label>
-              <div class="pw-wrap">
-                <input id="realPwConfirm" class="input" type="password" autocomplete="new-password" placeholder="Repeat your password" required />
-                <button type="button" class="pw-toggle" data-toggle-pw="realPwConfirm">Show</button>
-              </div>
-            </div>
-
-            <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
-              Because only you hold the key, we'll create a 1-page printable Backup Key on the next step in case you ever forget your password.
-            </p>
-
-            ${errHtml}
-
-            <button type="submit" class="btn btn-gold btn-full" ${state.busy ? "disabled" : ""}>
-              ${state.busy ? "Securing your journal…" : "Continue"}
-            </button>
-          </form>
+          ${setupBodyHtml}
 
           <div class="auth-quiet-links">
             <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">New here? What "truly secure" means in 60 seconds</button>
@@ -858,7 +910,11 @@ function renderOnboardingWizardStep() {
 
           <h2 class="auth-heading">Never get locked out.</h2>
           <p class="auth-copy">
-            Two quick steps so your journal stays effortless every day and safe even if you forget your password.
+            ${
+              tid.enabled
+                ? "Touch ID is active. Print this 1-page Backup Key so you can always recover your vault even if this Mac is lost or wiped."
+                : "Two quick steps so your vault stays effortless every day and safe even if you forget your password."
+            }
           </p>
 
           ${touchIdCard}
@@ -1077,6 +1133,24 @@ function renderRealWorkspace() {
             ${renderThemeSwitchHtml()}
           </div>
         </header>
+
+        ${
+          s.mode === "real" &&
+          !s.has_passphrase &&
+          !s.has_recovery_kit &&
+          state.records.length > 0 &&
+          !state.dismissedBackupBanner &&
+          state.activeTab !== "settings"
+            ? `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 18px;border-bottom:1px solid var(--border);background:rgba(217,171,84,0.09);font-size:13px;">
+                 <span><strong>Save a safety net:</strong> print your 24-word Backup Key or add a Backup Password in case this Mac is lost or wiped.</span>
+                 <div style="display:flex;gap:8px;align-items:center;">
+                   <button type="button" class="btn btn-gold btn-sm" id="btnBannerBackupKey">Print Backup Key</button>
+                   <button type="button" class="btn btn-sm" id="btnBannerAddPw">Add Password</button>
+                   <button type="button" class="text-link-btn" id="btnBannerDismiss">Later</button>
+                 </div>
+               </div>`
+            : ""
+        }
 
         ${renderRealMainPanel()}
       </div>
@@ -1902,18 +1976,36 @@ function renderSettingsPanel() {
         </div>
 
         <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-          <strong style="display:block;margin-bottom:10px;">Change Password</strong>
-          <form id="changePwForm">
-            <div class="field">
-              <label for="chgCurPw">Current password</label>
-              <input id="chgCurPw" class="input" type="password" required />
-            </div>
-            <div class="field">
-              <label for="chgNewPw">New password (6+ characters)</label>
-              <input id="chgNewPw" class="input" type="password" required />
-            </div>
-            <button type="submit" class="btn btn-primary" ${state.busy ? "disabled" : ""}>Update Password</button>
-          </form>
+          ${
+            s.has_passphrase
+              ? `<strong style="display:block;margin-bottom:10px;">Change Password</strong>
+                 <form id="changePwForm">
+                   <div class="field">
+                     <label for="chgCurPw">Current password</label>
+                     <input id="chgCurPw" class="input" type="password" required />
+                   </div>
+                   <div class="field">
+                     <label for="chgNewPw">New password (6+ characters)</label>
+                     <input id="chgNewPw" class="input" type="password" required />
+                   </div>
+                   <button type="submit" class="btn btn-primary" ${state.busy ? "disabled" : ""}>Update Password</button>
+                 </form>`
+              : `<strong style="display:block;margin-bottom:6px;">Add a Backup Password <span class="nav-tag gold" style="margin-left:6px;">Touch ID Only</span></strong>
+                 <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
+                   Your vault currently opens exclusively with Touch ID. Add an optional Backup Password so you can unlock even if Touch ID is reset (Touch ID stays enabled).
+                 </p>
+                 <form id="setInitialPwForm">
+                   <div class="field">
+                     <label for="initBackupPw">Backup password (6+ characters)</label>
+                     <input id="initBackupPw" class="input" type="password" autocomplete="off" placeholder='Try 3 or 4 words, like "amber cedar harbor lantern"' required />
+                   </div>
+                   <div class="field">
+                     <label for="initBackupPwConfirm">Repeat backup password</label>
+                     <input id="initBackupPwConfirm" class="input" type="password" autocomplete="off" required />
+                   </div>
+                   <button type="submit" class="btn btn-gold" ${state.busy ? "disabled" : ""}>Save Backup Password</button>
+                 </form>`
+          }
         </div>
       </div>
 
@@ -1998,6 +2090,39 @@ function renderSettingsPanel() {
         }
         ${modelPickerHtml}
         <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
+      </div>
+
+      <div class="card">
+        <h3>
+          Security &amp; Critical Updates (Sparkle)
+          ${
+            state.updater && state.updater.pending_version
+              ? `<span class="nav-tag ${state.updater.pending_is_critical ? "rose" : "gold"}" style="margin-left:6px;">${state.updater.pending_is_critical ? "Critical " : ""}v${esc(state.updater.pending_version)} Ready</span>`
+              : state.updater && state.updater.available
+                ? `<span class="nav-tag emerald" style="margin-left:6px;">Active · Zero Telemetry</span>`
+                : ""
+          }
+        </h3>
+        <p style="margin-bottom:12px;">
+          ${esc(
+            (state.updater && state.updater.detail) ||
+              "Checks a static EdDSA-signed feed at vahren.rall.digital/appcast.xml with zero tracking, zero cookies, and system profiling turned off."
+          )}
+        </p>
+        ${
+          state.updater && state.updater.available
+            ? `<label style="display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13.5px;color:var(--text-primary);cursor:pointer;">
+                 <input type="checkbox" id="chkAutoCriticalUpdates" ${state.updater.automatic_checks && state.updater.automatic_downloads ? "checked" : ""} />
+                 <span>Automatically check for and install critical security updates</span>
+               </label>
+               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
+                 <button type="button" class="btn btn-primary btn-sm" id="btnCheckUpdatesNow">Check for Updates…</button>
+                 <span style="font-size:12px;color:var(--text-muted);">
+                   EdDSA-verified · Apple-notarized · Profiling off${state.updater.last_check_iso ? ` · Last check: ${esc(state.updater.last_check_iso.slice(0, 16).replace("T", " "))} UTC` : ""}
+                 </span>
+               </div>`
+            : `<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Open the signed <code>Vahren.app</code> bundle to run automatic Sparkle updates.</p>`
+        }
       </div>
 
       <details class="adv-details">
@@ -2921,10 +3046,42 @@ function bindAuthEvents() {
     }
   });
 
+  document.getElementById("btnCreateWithTouchId")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("create_sanctuary_with_touchid");
+      state.busy = false;
+      state.onboardingPassphrase = null;
+      state.onboardingKit = null;
+      state.onboardingStep = 2;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+
+  document.getElementById("btnSwitchToPwCreate")?.addEventListener("click", () => {
+    state.authError = "";
+    state.onboardingUsePassword = true;
+    render();
+  });
+
+  document.getElementById("btnSwitchToTouchIdCreate")?.addEventListener("click", () => {
+    state.authError = "";
+    state.onboardingUsePassword = false;
+    render();
+  });
+
   document.getElementById("createForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const realPw = document.getElementById("realPw").value;
     const confirmPw = document.getElementById("realPwConfirm").value;
+    const wantTouchId = Boolean(document.getElementById("chkEnableTouchIdCreate")?.checked);
     if (realPw !== confirmPw) {
       state.authError = "Those two passwords didn't match. Please try again.";
       render();
@@ -2938,10 +3095,20 @@ function bindAuthEvents() {
         realPassphrase: realPw,
         decoyPassphrase: null,
       });
+      let enabledNow = false;
+      if (wantTouchId) {
+        try {
+          state.touchId = await invoke("touchid_enable", { passphrase: realPw });
+          enabledNow = Boolean(state.touchId && state.touchId.enabled);
+        } catch {
+          // User may have cancelled Touch ID prompt; they can still enable it on Step 2 or in Settings.
+        }
+      }
       state.busy = false;
-      state.onboardingPassphrase = realPw;
+      state.onboardingPassphrase = enabledNow ? null : realPw;
       state.onboardingKit = null;
       state.onboardingStep = 2;
+      lastActivityMs = Date.now();
       await refreshStatusAndView();
     } catch (err) {
       state.busy = false;
@@ -3003,6 +3170,36 @@ function bindWorkspaceEvents() {
     render();
   });
 
+  document.getElementById("btnBannerBackupKey")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.activeTab = "settings";
+    try {
+      state.inlineRecoveryKit = await invoke("generate_recovery_kit_inline");
+      state.status = await invoke("vault_status");
+      state.touchId = await invoke("touchid_status");
+      state.updater = await invoke("updater_status");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+    render();
+  });
+
+  document.getElementById("btnBannerAddPw")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.activeTab = "settings";
+    try {
+      state.touchId = await invoke("touchid_status");
+      state.updater = await invoke("updater_status");
+    } catch {}
+    render();
+    document.getElementById("initBackupPw")?.focus();
+  });
+
+  document.getElementById("btnBannerDismiss")?.addEventListener("click", () => {
+    state.dismissedBackupBanner = true;
+    render();
+  });
+
   document.querySelectorAll("[data-tab]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await flushSaveSilent();
@@ -3019,6 +3216,7 @@ function bindWorkspaceEvents() {
           state.touchId = await invoke("touchid_status");
           state.aiStatus = await invoke("probe_local_ai");
           state.localModels = await invoke("local_models_status");
+          state.updater = await invoke("updater_status");
         } catch {}
       }
       render();
@@ -3727,6 +3925,58 @@ function bindWorkspaceEvents() {
       render();
     } catch (err) {
       showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("setInitialPwForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = document.getElementById("initBackupPw").value;
+    const confirmPw = document.getElementById("initBackupPwConfirm").value;
+    if (pw !== confirmPw) {
+      showToast("Those two passwords didn't match.", "error");
+      return;
+    }
+    state.busy = true;
+    render();
+    try {
+      state.status = await invoke("set_initial_passphrase", { newPassphrase: pw });
+      state.busy = false;
+      showToast("Backup password saved. Touch ID stays active.", "success");
+      render();
+    } catch (err) {
+      state.busy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+
+  document.getElementById("btnCheckUpdatesNow")?.addEventListener("click", async () => {
+    try {
+      await invoke("check_for_updates");
+      state.updater = await invoke("updater_status").catch(() => state.updater);
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("chkAutoCriticalUpdates")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    try {
+      state.updater = await invoke("set_auto_updates", {
+        automaticChecks: enabled,
+        automaticDownloads: enabled,
+      });
+      showToast(
+        enabled
+          ? "Automatic critical security updates turned on."
+          : "Automatic update checks turned off (strict offline mode).",
+        "success"
+      );
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+      render();
     }
   });
 

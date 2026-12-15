@@ -4375,6 +4375,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "vahren-macos-keychain",
+ "vahren-macos-updater",
  "vahren-sync",
  "vahren-vault",
  "zeroize",
@@ -4397,6 +4398,13 @@ name = "vahren-macos-keychain"
 version = "0.2.0"
 dependencies = [
  "zeroize",
+]
+
+[[package]]
+name = "vahren-macos-updater"
+version = "0.2.0"
+dependencies = [
+ "serde",
 ]
 
 [[package]]

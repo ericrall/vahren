@@ -437,10 +437,113 @@ async fn touchid_unlock(
 
 #[tauri::command]
 fn touchid_disable(state: State<'_, AppState>) -> Result<TouchIdStatus, String> {
+    {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status()?;
+        if st.unlocked
+            && st.mode == Some(VaultMode::Real)
+            && !st.has_passphrase
+            && !st.has_recovery_kit
+        {
+            return Err(
+                "Add a Backup Password or print your 24-word Backup Key before turning off Touch ID so you cannot lock yourself out."
+                    .into(),
+            );
+        }
+    }
     state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
     let account = touchid_account_for(&state.vault);
     purge_touchid_keychain(&state.vault, &account)?;
     Ok(current_touchid_status(&state.vault))
+}
+
+#[tauri::command]
+async fn create_sanctuary_with_touchid(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    let account = touchid_account_for(&vault);
+
+    {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        if guard.status()?.initialized {
+            return Err("Vault is already initialized at this location".into());
+        }
+    }
+
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        // 1. Prompt Touch ID and store the random 32-byte KEK behind .biometryCurrentSet FIRST.
+        //    If the user cancels Touch ID, vault.db is never created or mutated.
+        let kek = vahren_vault::crypto::random_touchid_kek();
+        vahren_macos_keychain::store_kek(
+            &account,
+            &kek,
+            "Create your private Vahren sanctuary with Touch ID",
+        )?;
+
+        // 2. Atomically initialize vault.db with CSPRNG roots and seal <vault>.touchid-wrap under kek.
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        match guard.create_sanctuary_with_touchid_kek(&kek) {
+            Ok(st) => Ok(st),
+            Err(err) => {
+                let _ = vahren_macos_keychain::purge(&account);
+                let _ = guard.delete_touchid_wrap();
+                Err(err)
+            }
+        }
+    })
+    .await
+    .map_err(|e| format!("Touch ID vault creation failed: {e}"))??;
+
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn set_initial_passphrase(
+    state: State<'_, AppState>,
+    new_passphrase: String,
+) -> Result<VaultStatus, String> {
+    let new_passphrase = Zeroizing::new(new_passphrase);
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.set_initial_passphrase(&new_passphrase)
+    })
+    .await
+    .map_err(|e| format!("Backup password setup failed: {e}"))?
+}
+
+#[tauri::command]
+async fn updater_status(app: AppHandle) -> Result<vahren_macos_updater::UpdaterStatus, String> {
+    run_on_main_dialog(app, vahren_macos_updater::status).await
+}
+
+#[tauri::command]
+async fn check_for_updates(app: AppHandle) -> Result<(), String> {
+    run_on_main_dialog(app, vahren_macos_updater::check_for_updates).await?
+}
+
+#[tauri::command]
+async fn set_auto_updates(
+    app: AppHandle,
+    automatic_checks: bool,
+    automatic_downloads: bool,
+) -> Result<vahren_macos_updater::UpdaterStatus, String> {
+    run_on_main_dialog(app, move || {
+        vahren_macos_updater::set_auto_updates(automatic_checks, automatic_downloads)
+    })
+    .await?
 }
 
 #[tauri::command]
@@ -497,6 +600,23 @@ fn lock_sanctuary(
     state: State<'_, AppState>,
     constitutional_lockdown: Option<bool>,
 ) -> Result<VaultStatus, String> {
+    if constitutional_lockdown.unwrap_or(false) {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status()?;
+        if st.unlocked
+            && st.mode == Some(VaultMode::Real)
+            && !st.has_passphrase
+            && !st.has_recovery_kit
+        {
+            return Err(
+                "Add a Backup Password or print your 24-word Backup Key before running Lockdown (⌘⇧L) so you cannot lock yourself out."
+                    .into(),
+            );
+        }
+    }
     state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
     state.ai_cancel.store(true, Ordering::Relaxed);
     if let Ok(mut managed) = state.managed_llama.lock() {
@@ -2098,6 +2218,10 @@ fn main() {
 
     tauri::Builder::default()
         .manage(state)
+        .setup(|_app| {
+            vahren_macos_updater::init();
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             vault_status,
             touchid_status,
@@ -2105,6 +2229,11 @@ fn main() {
             touchid_unlock,
             touchid_disable,
             create_sanctuary,
+            create_sanctuary_with_touchid,
+            set_initial_passphrase,
+            updater_status,
+            check_for_updates,
+            set_auto_updates,
             unlock_sanctuary,
             lock_sanctuary,
             change_passphrase,

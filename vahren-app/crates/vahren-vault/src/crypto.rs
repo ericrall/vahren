@@ -603,15 +603,22 @@ pub const TOUCHID_WRAP_LEN: usize = 8 + 24 + SEALED_HEADER_LEN;
 ///
 /// Only the random 32-byte KEK is stored in the macOS Data Protection Keychain behind
 /// `.biometryCurrentSet` — the user's raw memorized passphrase is NEVER persisted.
-pub fn seal_touchid_root_wrap(
+/// Generates a fresh random 32-byte Key Encryption Key (KEK) for macOS Data Protection Keychain.
+pub fn random_touchid_kek() -> Zeroizing<[u8; 32]> {
+    let mut kek = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(&mut *kek);
+    kek
+}
+
+/// Wraps the 64-byte Real root key bundle under an explicit 32-byte random KEK bound to `vault_id`.
+pub fn seal_touchid_root_wrap_with_kek(
     keys: &UnlockedKeys,
     vault_id: &str,
-) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), String> {
+    kek: &[u8; 32],
+) -> Result<Vec<u8>, String> {
     if keys.mode != VaultMode::Real {
         return Err("Touch ID quick-unlock can only wrap Real sanctuary roots".into());
     }
-    let mut kek = Zeroizing::new([0u8; 32]);
-    OsRng.fill_bytes(&mut *kek);
     let mut nonce_bytes = [0u8; 24];
     OsRng.fill_bytes(&mut nonce_bytes);
 
@@ -620,7 +627,7 @@ pub fn seal_touchid_root_wrap(
     plaintext[32..].copy_from_slice(&keys.secondary_root);
 
     let aad = format!("vahren-touchid-wrap-v1|{vault_id}");
-    let cipher = XChaCha20Poly1305::new((&*kek).into());
+    let cipher = XChaCha20Poly1305::new(kek.into());
     let ciphertext = cipher
         .encrypt(
             XNonce::from_slice(&nonce_bytes),
@@ -636,6 +643,15 @@ pub fn seal_touchid_root_wrap(
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&ciphertext);
     debug_assert_eq!(out.len(), TOUCHID_WRAP_LEN);
+    Ok(out)
+}
+
+pub fn seal_touchid_root_wrap(
+    keys: &UnlockedKeys,
+    vault_id: &str,
+) -> Result<(Zeroizing<[u8; 32]>, Vec<u8>), String> {
+    let kek = random_touchid_kek();
+    let out = seal_touchid_root_wrap_with_kek(keys, vault_id, &kek)?;
     Ok((kek, out))
 }
 

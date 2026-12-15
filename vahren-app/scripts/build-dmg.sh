@@ -27,7 +27,7 @@ BUNDLE_DIR="$APP_ROOT/Vahren.app"
 ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements.plist"
 SIGNED_ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements-signed.plist"
 PROVISION_PROFILE="${VAHREN_PROVISIONING_PROFILE:-$HOME/.apple-signing-archive/vahren-devid.provisionprofile}"
-VERSION="${VAHREN_VERSION:-0.7.0}"
+VERSION="${VAHREN_VERSION:-0.8.0}"
 ARCH="$(uname -m)"
 OUT_DIR="${VAHREN_DMG_OUT_DIR:-$APP_ROOT/dist}"
 DMG_NAME="Vahren-v${VERSION}-macos-${ARCH}.dmg"
@@ -172,6 +172,24 @@ if [ -n "$_SIGN_ID" ]; then
       ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
       --sign "$_SIGN_ID" "$bin"
   done
+  # 1b. Sign embedded Sparkle.framework XPC services, helpers, and bundle inside-out
+  SPARKLE_FW="$BUNDLE_DIR/Contents/Frameworks/Sparkle.framework"
+  if [ -d "$SPARKLE_FW" ]; then
+    echo "Signing embedded Sparkle.framework inside-out..."
+    for sparkle_part in \
+      "$SPARKLE_FW/Versions/B/XPCServices/Downloader.xpc" \
+      "$SPARKLE_FW/Versions/B/XPCServices/Installer.xpc" \
+      "$SPARKLE_FW/Versions/B/Autoupdate" \
+      "$SPARKLE_FW/Versions/B/Updater.app" \
+      "$SPARKLE_FW/Versions/B" \
+      "$SPARKLE_FW"; do
+      if [ -e "$sparkle_part" ]; then
+        codesign --force --timestamp --options runtime \
+          ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
+          --sign "$_SIGN_ID" "$sparkle_part"
+      fi
+    done
+  fi
   # 2. Sign main executable with Hardened Runtime + entitlements
   codesign --force --timestamp --options runtime \
     ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
@@ -198,6 +216,14 @@ if [ -n "$_SIGN_ID" ]; then
 else
   echo "Note: No Developer ID identity resolved — packaging ad-hoc signed Early Preview .dmg."
 fi
+
+mkdir -p "$OUT_DIR"
+SPARKLE_ZIP_NAME="Vahren-v${VERSION}-macos-${ARCH}.zip"
+SPARKLE_ZIP_PATH="$OUT_DIR/$SPARKLE_ZIP_NAME"
+rm -f "$SPARKLE_ZIP_PATH"
+ditto -c -k --sequesterRsrc --keepParent "$BUNDLE_DIR" "$SPARKLE_ZIP_PATH"
+shasum -a 256 "$SPARKLE_ZIP_PATH"
+echo "Built Sparkle ZIP: $SPARKLE_ZIP_PATH"
 
 STAGE_DIR="$TMP_WORK/dmg-stage"
 mkdir -p "$STAGE_DIR"

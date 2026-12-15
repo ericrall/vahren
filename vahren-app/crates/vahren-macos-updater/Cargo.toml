@@ -1,0 +1,9 @@
+[package]
+name = "vahren-macos-updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "In-process Sparkle 2 macOS auto-updater bridge for Vahren (EdDSA-verified, zero system profiling, auto critical updates)."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }

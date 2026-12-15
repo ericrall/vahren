@@ -32,7 +32,7 @@ use crate::counsel::{
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
     CHAMBER_INNER_HEARTH, KdfParams, UnlockedKeys, VaultMode, open_touchid_root_wrap,
-    seal_touchid_root_wrap,
+    seal_touchid_root_wrap, seal_touchid_root_wrap_with_kek,
 };
 use crate::memory::{
     MemoryMatch, MemoryOverview, PrivateContextWindow, build_memory_overview,
@@ -75,6 +75,7 @@ pub struct VaultStatus {
     pub idle_lock_minutes: u32,
     pub preferred_ai_model: Option<String>,
     pub has_recovery_kit: bool,
+    pub has_passphrase: bool,
     pub high_isolation_mode: bool,
     pub kdf_summary: String,
 }
@@ -153,6 +154,7 @@ impl SanctuaryVault {
             idle_lock_minutes,
             preferred_ai_model,
             has_recovery_kit,
+            has_passphrase,
             high_isolation_mode,
         ) = if let Some(keys) = self.keys.as_ref()
             && keys.mode == VaultMode::Real
@@ -172,10 +174,11 @@ impl SanctuaryVault {
                 cfg.idle_lock_minutes,
                 cfg.preferred_ai_model,
                 cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
+                cfg.has_passphrase,
                 cfg.high_isolation_mode,
             )
         } else {
-            (None, None, false, 0, 15, None, false, false)
+            (None, None, false, 0, 15, None, false, true, false)
         };
 
         Ok(VaultStatus {
@@ -190,6 +193,7 @@ impl SanctuaryVault {
             idle_lock_minutes,
             preferred_ai_model,
             has_recovery_kit,
+            has_passphrase,
             high_isolation_mode,
             kdf_summary,
         })
@@ -205,6 +209,31 @@ impl SanctuaryVault {
             .initialize_vault(real_passphrase, decoy_passphrase, self.kdf)?;
         self.keys = Some(keys);
         self.sync_ai_model_from_config();
+        self.status()
+    }
+
+    /// Initializes a Touch-ID-first sanctuary with a CSPRNG 256-bit root wrapped under a
+    /// pre-enrolled 32-byte Data Protection Keychain KEK (`has_passphrase = false`).
+    pub fn create_sanctuary_with_touchid_kek(
+        &mut self,
+        kek: &[u8; 32],
+    ) -> Result<VaultStatus, String> {
+        let keys = self.store.initialize_vault_with_random_root(self.kdf)?;
+        let vault_id = self.db_path_hash();
+        let blob = seal_touchid_root_wrap_with_kek(&keys, &vault_id, kek)?;
+        let wrap_path = self.touchid_wrap_path();
+        crate::crypto::write_private_file(&wrap_path, &blob)?;
+        self.keys = Some(keys);
+        self.sync_ai_model_from_config();
+        self.status()
+    }
+
+    /// Adds an optional Backup Password (seals Slot 0) on an unlocked Touch-ID-first sanctuary
+    /// without rotating the vault roots or disturbing Touch ID quick-unlock.
+    pub fn set_initial_passphrase(&mut self, new_passphrase: &str) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        self.store
+            .set_initial_real_passphrase(keys, new_passphrase, self.kdf)?;
         self.status()
     }
 
@@ -1922,5 +1951,63 @@ mod tests {
 
         let opened_split = vault.open_record(CHAMBER_INNER_HEARTH, &split.id).unwrap();
         assert_eq!(opened_split.body, "SPLIT_BODY_REQUIRES_EXPLICIT_OPEN");
+    }
+
+    #[test]
+    fn touchid_first_onboarding_and_initial_passphrase_seal() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("touchid-first.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+
+        let kek = crate::crypto::random_touchid_kek();
+        let st = vault.create_sanctuary_with_touchid_kek(&kek).unwrap();
+        assert!(st.initialized);
+        assert!(st.unlocked);
+        assert_eq!(st.mode, Some(VaultMode::Real));
+        assert!(!st.has_passphrase);
+        assert!(vault.has_touchid_wrap());
+
+        // Write an encrypted entry while hardware-only
+        let saved = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "First Touch ID Note".into(),
+                "Saved with zero initial typing.".into(),
+                false,
+            )
+            .unwrap();
+
+        // Lock and verify arbitrary password fails while Touch ID KEK unlocks cleanly
+        vault.lock().unwrap();
+        assert!(vault.unlock("random-wrong-passphrase").is_err());
+
+        let unlocked = vault.unlock_with_touchid_kek(&kek).unwrap();
+        assert!(unlocked.unlocked);
+        assert!(!unlocked.has_passphrase);
+        let opened = vault.open_record(CHAMBER_INNER_HEARTH, &saved.id).unwrap();
+        assert_eq!(opened.body, "Saved with zero initial typing.");
+
+        // Add optional Backup Password later without invalidating Touch ID KEK
+        let sealed = vault.set_initial_passphrase("amber cedar harbor lantern").unwrap();
+        assert!(sealed.has_passphrase);
+        assert!(vault.set_initial_passphrase("another-pass").is_err());
+
+        // Both Touch ID KEK and Backup Password unlock the exact same entries
+        vault.lock().unwrap();
+        vault.unlock("amber cedar harbor lantern").unwrap();
+        assert_eq!(
+            vault.open_record(CHAMBER_INNER_HEARTH, &saved.id).unwrap().body,
+            "Saved with zero initial typing."
+        );
+        vault.lock().unwrap();
+        vault.unlock_with_touchid_kek(&kek).unwrap();
+        assert_eq!(
+            vault.open_record(CHAMBER_INNER_HEARTH, &saved.id).unwrap().body,
+            "Saved with zero initial typing."
+        );
+
+        let audit = SanctuaryVault::forensic_audit_path(&db_path).unwrap();
+        assert!(audit.passed_all_forensic_checks);
     }
 }

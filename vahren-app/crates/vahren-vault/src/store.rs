@@ -71,6 +71,10 @@ pub struct ReKeySummary {
     pub invalidated_recovery_kit: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 /// Real-only sanctuary configuration stored strictly encrypted inside `records`
 /// under `CHAMBER_REAL_CONFIG` (never in plaintext SQLite columns).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +86,10 @@ pub struct RealVaultConfig {
     pub pbee_record_ids: HashSet<String>,
     #[serde(default)]
     pub has_recovery_kit: bool,
+    /// Whether Header Slot 0 has been sealed with a user passphrase (`false` on Touch-ID-first vaults
+    /// until the owner optionally adds a Backup Password; defaults to `true` for legacy vaults).
+    #[serde(default = "default_true")]
+    pub has_passphrase: bool,
     /// Optional user-configured blind relay or Home Sanctuary Box URL (e.g. `http://127.0.0.1:18770`).
     /// Strictly opt-in (`None` by default so Vahren makes zero outbound connections).
     #[serde(default)]
@@ -113,6 +121,7 @@ impl Default for RealVaultConfig {
             preferred_ai_model: None,
             pbee_record_ids: HashSet::new(),
             has_recovery_kit: false,
+            has_passphrase: true,
             sync_relay_url: None,
             sync_device_id: None,
             sync_inner_seq: 0,
@@ -596,6 +605,67 @@ impl EncryptedStore {
         Ok(real_keys)
     }
 
+    /// Initializes a Touch-ID-first vault with a fresh CSPRNG 256-bit root bundle and uniform
+    /// random chaff in Slots 0, 1, and 2 (zero brute-forceable password slot on disk until
+    /// the owner optionally seals a Backup Password via [`Self::set_initial_real_passphrase`]).
+    pub fn initialize_vault_with_random_root(
+        &mut self,
+        kdf: KdfParams,
+    ) -> Result<UnlockedKeys, String> {
+        if self.is_initialized()? {
+            return Err("Vault is already initialized at this location".into());
+        }
+
+        let real_keys = UnlockedKeys::generate(VaultMode::Real);
+        for slot_id in 0..=2 {
+            let chaff = random_chaff_header_slot(slot_id, kdf);
+            self.write_header_slot(&chaff)?;
+        }
+
+        let cfg = RealVaultConfig {
+            has_passphrase: false,
+            ..RealVaultConfig::default()
+        };
+        self.save_real_config(&real_keys, &cfg)?;
+        self.insert_chaff_rows(INITIAL_CHAFF_ROWS)?;
+        self.checkpoint_and_scrub();
+        Ok(real_keys)
+    }
+
+    /// Seals Header Slot 0 on an already-unlocked Touch-ID-first vault (`has_passphrase == false`)
+    /// without rotating the root keys or invalidating Touch ID quick-unlock.
+    pub fn set_initial_real_passphrase(
+        &self,
+        keys: &UnlockedKeys,
+        new_passphrase: &str,
+        kdf: KdfParams,
+    ) -> Result<(), String> {
+        if keys.mode != VaultMode::Real {
+            return Err("Backup password can only be added inside your primary vault".into());
+        }
+        if new_passphrase.trim().len() < 6 {
+            return Err("Backup password must be at least 6 characters".into());
+        }
+        let mut cfg = self.load_real_config(keys)?;
+        if cfg.has_passphrase {
+            return Err(
+                "A password is already set for this vault. Use Change Password instead.".into(),
+            );
+        }
+        if let Some(slot1) = self.read_header_slot(1)?
+            && try_unseal_header_slot(&slot1, new_passphrase, VaultMode::Decoy)?.is_some()
+        {
+            return Err("Password cannot match your Travel Decoy passphrase".into());
+        }
+
+        let slot0 = seal_header_slot(0, new_passphrase, kdf, keys)?;
+        self.write_header_slot(&slot0)?;
+        cfg.has_passphrase = true;
+        self.save_real_config(keys, &cfg)?;
+        self.checkpoint_and_scrub();
+        Ok(())
+    }
+
     /// Creates an atomic, single-file, 100% encrypted vault snapshot via SQLite `VACUUM INTO`.
     pub fn backup_encrypted_vault(&self, dest: &Path) -> Result<u64, String> {
         let same_path = if let (Ok(a), Ok(b)) = (fs::canonicalize(dest), fs::canonicalize(&self.db_path)) {
@@ -731,6 +801,11 @@ impl EncryptedStore {
 
         let new_slot0 = seal_header_slot(0, new_real_passphrase, kdf, &keys)?;
         self.write_header_slot(&new_slot0)?;
+        let mut cfg = self.load_real_config(&keys)?;
+        if !cfg.has_passphrase {
+            cfg.has_passphrase = true;
+            self.save_real_config(&keys, &cfg)?;
+        }
         self.checkpoint_and_scrub();
         Ok(keys)
     }
@@ -816,6 +891,7 @@ impl EncryptedStore {
             preferred_ai_model: old_cfg.preferred_ai_model.clone(),
             pbee_record_ids: HashSet::new(),
             has_recovery_kit: false,
+            has_passphrase: true,
             sync_relay_url: old_cfg.sync_relay_url.clone(),
             sync_device_id: old_cfg.sync_device_id.clone(),
             sync_inner_seq: 0,

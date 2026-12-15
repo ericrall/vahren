@@ -101,12 +101,17 @@
       By default, Vahren makes zero network connections. If you explicitly choose <strong>Paired Phone</strong>, use <strong>Same Wi-Fi</strong> device transfer, or configure your own self-hosted <code>vahren-node</code> Home Box URL, Vahren communicates strictly over your local Wi-Fi or private tunnel to exchange opaque encrypted second-half shares or encrypted transfer payloads. In <strong>Offline Phone</strong> mode, Vahren checks local iOS radio availability strictly on-device to warn if Wi-Fi or Cellular is still enabled. No data is routed through RALL DIGITAL LLC servers.
     </p>
 
-    <h2>5. Open-Source Verification</h2>
+    <h2>5. Automatic Security Updates on macOS (Sparkle 2)</h2>
+    <p>
+      To deliver critical security fixes reliably on macOS, the signed <code>Vahren.app</code> bundle checks a static, EdDSA-signed update feed at <a href="https://vahren.rall.digital/appcast.xml">vahren.rall.digital/appcast.xml</a> using Sparkle 2 with system profiling explicitly turned off (<code>SUEnableSystemProfiling = false</code>). No cookies, device identifiers, vault metadata, or hardware profiles are sent. Every update archive is cryptographically verified with EdDSA and Apple Developer ID notarization before installation, and you can turn off automatic update checks anytime in <strong>Settings &rarr; Security &amp; Critical Updates</strong> for strict offline operation.
+    </p>
+
+    <h2>6. Open-Source Verification</h2>
     <p>
       Vahren is 100% open-source under the Apache-2.0 license. You can inspect every line of code at <a href="https://github.com/ericrall/vahren">github.com/ericrall/vahren</a>.
     </p>
 
-    <h2>6. Contact</h2>
+    <h2>7. Contact</h2>
     <p>
       Questions about privacy or security can be submitted through our repository issue tracker at <a href="https://github.com/ericrall/vahren/issues">github.com/ericrall/vahren/issues</a> or via <a href="https://vahren.rall.digital/">vahren.rall.digital</a>.
     </p>

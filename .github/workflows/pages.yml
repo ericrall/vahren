@@ -29,6 +29,7 @@ jobs:
         run: |
           mkdir -p _site/prototype _site/guide _site/privacy
           cp site/index.html _site/index.html
+          cp site/appcast.xml _site/appcast.xml
           cp site/guide/index.html _site/guide/index.html
           cp site/privacy/index.html _site/privacy/index.html
           cp site/CNAME _site/CNAME

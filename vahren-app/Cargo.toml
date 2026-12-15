@@ -8,6 +8,7 @@ members = [
     "crates/vahren-node",
     "crates/vahren-ffi",
     "crates/vahren-macos-keychain",
+    "crates/vahren-macos-updater",
     "src-tauri",
 ]
 

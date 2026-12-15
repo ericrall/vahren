@@ -35,13 +35,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Run workspace tests (vault, cli, sync, relay, node, ffi, keychain)
-        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain
+      - name: Run workspace tests (vault, cli, sync, relay, node, ffi, keychain, updater)
+        run: cargo test --release -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain -p vahren-macos-updater
       - name: Run strict Clippy lint checks on workspace libraries, CLI & daemons
-        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain --all-targets -- -D warnings
+        run: cargo clippy -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain -p vahren-macos-updater --all-targets -- -D warnings
       - name: Verify no legacy RSA crates across workspace
         run: |
-          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
+          if cargo tree -p vahren-vault -p vahren-cli -p vahren-sync -p vahren-relay -p vahren-node -p vahren-ffi -p vahren-macos-keychain -p vahren-macos-updater | grep -iE '(^|[^a-z])rsa([^a-z]|$)'; then
             echo "ERROR: RSA crate detected!"
             exit 1
           fi

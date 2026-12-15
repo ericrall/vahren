@@ -2,6 +2,12 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.8.0] (macOS) - 2026-12-15
+### Added
+- **Touch ID Default First-Launch Onboarding (macOS):** First launch on Touch ID-capable signed builds now defaults to 1-click **Create My Vault with Touch ID**, generating a CSPRNG 256-bit vault root wrapped behind Apple's `.biometryCurrentSet` Data Protection Keychain KEK (leaving Header Slot 0 as uniform chaff until the user optionally adds a Backup Password via `set_initial_passphrase` or prints their 24-word Backup Key). Includes self-lockout protection on `touchid_disable` and `⌘⇧L` Lockdown, a warm post-first-note Safety Net banner, and a 1-click fallback to password setup (with Touch ID opt-in checked by default).
+- **Sparkle 2 Auto Critical Updates (`vahren-macos-updater`):** Embedded official Sparkle `2.11.0` (`Sparkle.framework` + `Downloader.xpc`, `Installer.xpc`, `Autoupdate`, `Updater.app` all Developer ID-signed inside-out and Apple-notarized) wired via an in-process Objective-C ARC bridge (`#![deny(unsafe_code)]`, runtime `NSBundle` load so Linux CI and `cargo test` require zero framework link dependencies). Enforces `SUEnableSystemProfiling = false` (zero telemetry), enables background downloading and unskippable `<sparkle:criticalUpdate/>` security updates from EdDSA-signed `https://vahren.rall.digital/appcast.xml`, adds native macOS `Vahren -> Check for Updates...` menu integration, and exposes a toggleable **Security & Critical Updates** card in Settings.
+- **Automated Appcast & Site-Sync Guard (`scripts/update-appcast.py`, `scripts/check-site-sync.py`):** Signs both the stapled `.zip` update archive and `site/appcast.xml` itself with a dedicated Vahren EdDSA key (`digital.rall.vahren`) and verifies Mac/iOS version parity and valid XML signatures in CI.
+
 ## [v0.7.0] (macOS) / 1.4.0 Build 6 (iOS TestFlight) - 2026-12-15
 ### Changed
 - **3-Level Protection Picker (Both Mac & iOS):** Collapsed fragmented security toggles into one plain-English picker (**Everyday**, **Paired Phone**, and **Offline Phone**), tucking Home Box sync, manual URL pairing, Travel Decoy, and cryptographic inspection cleanly into Advanced / More Options.

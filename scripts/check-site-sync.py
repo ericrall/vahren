@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 import sys
+import xml.etree.ElementTree as ET
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -63,6 +64,23 @@ def main() -> int:
         errors.append(f"site/guide/index.html is missing Mac version v{mac_ver}")
     if f"v{ios_ver}" not in guide_html:
         errors.append(f"site/guide/index.html is missing iOS version v{ios_ver}")
+
+    appcast_path = ROOT / "site/appcast.xml"
+    if not appcast_path.exists():
+        errors.append("site/appcast.xml is missing")
+    else:
+        appcast_text = appcast_path.read_text(encoding="utf-8")
+        try:
+            ET.fromstring(appcast_text)
+        except ET.ParseError as exc:
+            errors.append(f"site/appcast.xml invalid XML: {exc}")
+        expected_zip = f"https://github.com/ericrall/vahren/releases/download/v{mac_ver}/Vahren-v{mac_ver}-macos-arm64.zip"
+        if f"<sparkle:shortVersionString>{mac_ver}</sparkle:shortVersionString>" not in appcast_text:
+            errors.append(f"site/appcast.xml is missing shortVersionString {mac_ver}")
+        if expected_zip not in appcast_text:
+            errors.append(f"site/appcast.xml is missing latest Sparkle ZIP URL: {expected_zip}")
+        if 'sparkle:edSignature="' not in appcast_text:
+            errors.append("site/appcast.xml is missing sparkle:edSignature")
 
     for path in DEPLOYED_HTML:
         rel = path.relative_to(ROOT)

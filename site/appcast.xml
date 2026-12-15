@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel>
+    <title>Vahren for macOS Updates</title>
+    <link>https://vahren.rall.digital/</link>
+    <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
+    <language>en</language>
+    <item>
+      <title>Vahren v0.8.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.8.0</link>
+      <pubDate>Tue, 15 Dec 2026 19:42:28 +0000</pubDate>
+      <sparkle:version>8</sparkle:version>
+      <sparkle:shortVersionString>0.8.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.8.0</sparkle:fullReleaseNotesLink>
+      <description><![CDATA[
+        <h3>Vahren v0.8.0</h3>
+        <ul><li>Touch ID is now the 1-click default on first-launch onboarding (with optional Backup Password and 1-page Backup Key anytime)</li><li>Sparkle 2 automatic updates with EdDSA signature verification, zero system profiling, and automatic critical security updates</li><li>Full Apple Developer ID notarization across embedded Sparkle.framework XPC services</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.8.0">Full release notes &amp; SHA-256 checksums</a></p>
+      ]]></description>
+      <enclosure
+        url="https://github.com/ericrall/vahren/releases/download/v0.8.0/Vahren-v0.8.0-macos-arm64.zip"
+        length="6413128"
+        type="application/octet-stream"
+        sparkle:edSignature="C1NnSmu+/KcWRhiMR/snogDAp1sBwvr6+fVimp6uZ7O52HOGeZIVoQS9q+ikExImpDdsNl/auw5ls9IWIJv+BQ==" />
+    </item>
+  </channel>
+</rss>
+<!-- sparkle-signatures:
+edSignature: Fi7fbeLeifgHrEsV6zJN6/RIATu5dVxmrP4oyXZQQuWTp+mJDlnYJlrxk8EVg6EIBNsDNLTSpLXlo1SbwykKDg==
+length: 1816
+-->
