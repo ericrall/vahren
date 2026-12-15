@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 BUNDLE_DIR="$APP_ROOT/Vahren.app"
 
-echo "Building Vahren v0.4.0 release binaries (desktop + standalone CLI + Home Box node)..."
+echo "Building Vahren v0.5.0 release binaries (desktop + standalone CLI + Home Box node)..."
 (cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
@@ -50,9 +50,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.4.0</string>
+  <string>0.5.0</string>
   <key>CFBundleVersion</key>
-  <string>4</string>
+  <string>5</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>

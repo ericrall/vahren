@@ -1,6 +1,18 @@
 import Foundation
 import Observation
 
+public struct PendingPresenceApproval: Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let slotPrefix: String
+    public let requestedAt: Date
+
+    public init(id: UUID = UUID(), slotPrefix: String, requestedAt: Date = Date()) {
+        self.id = id
+        self.slotPrefix = slotPrefix
+        self.requestedAt = requestedAt
+    }
+}
+
 /// Observable MainActor coordinator powering the Vahren iOS app (encrypted vault, Face ID KEK,
 /// Travel Decoy, and zero-dongle Mac Presence Bridge).
 @Observable
@@ -18,6 +30,12 @@ public final class SanctuaryStore {
     public private(set) var isMacBridgeRunning = false
     public private(set) var macBridgeURL: String?
     public private(set) var presenceSlotCount = 0
+    /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
+    /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
+    public var requirePerNoteApproval = true
+    public private(set) var pendingPresenceApproval: PendingPresenceApproval?
+    private var pendingApprovalContinuation: CheckedContinuation<PresenceApprovalDecision, Never>?
+    private var pendingApprovalTimeoutTask: Task<Void, Never>?
     public var relayURL = ""
     public private(set) var relayHealth: RelayHealthPayload?
     public private(set) var isProbingRelay = false
@@ -318,11 +336,18 @@ public final class SanctuaryStore {
         }
         errorMessage = nil
         do {
-            let boundPort = try await presenceServer.start(port: port, advertiseBonjour: true) { [weak self] in
-                Task { @MainActor [weak self] in
-                    await self?.refreshPresenceSlotCount()
+            let boundPort = try await presenceServer.start(
+                port: port,
+                advertiseBonjour: true,
+                onSlotChange: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        await self?.refreshPresenceSlotCount()
+                    }
+                },
+                approvalHandler: { [weak self] slotHex in
+                    await self?.requestPerNoteApproval(slotHex: slotHex) ?? .denied
                 }
-            }
+            )
             let ip = LocalPresenceServer.localWiFiIPv4Address()
             macBridgeURL = "http://\(ip):\(boundPort)"
             isMacBridgeRunning = true
@@ -335,9 +360,53 @@ public final class SanctuaryStore {
     }
 
     public func stopMacPresenceBridge() {
+        resolvePendingPresenceApproval(.denied)
         presenceServer.stop()
         isMacBridgeRunning = false
         macBridgeURL = nil
+    }
+
+    public func approvePendingPresenceRequest() {
+        resolvePendingPresenceApproval(.approved)
+    }
+
+    public func denyPendingPresenceRequest() {
+        resolvePendingPresenceApproval(.denied)
+    }
+
+    private func requestPerNoteApproval(slotHex: String) async -> PresenceApprovalDecision {
+        guard isUnlocked, activeMode == .real else { return .denied }
+        if !requirePerNoteApproval {
+            return .approved
+        }
+        // Strict single-flight cap: blocks root spyware on Mac from flooding concurrent requests
+        if pendingPresenceApproval != nil {
+            return .busy
+        }
+        let prefix = String(slotHex.prefix(8))
+        let req = PendingPresenceApproval(slotPrefix: prefix)
+        pendingPresenceApproval = req
+
+        return await withCheckedContinuation { continuation in
+            pendingApprovalContinuation = continuation
+            pendingApprovalTimeoutTask?.cancel()
+            pendingApprovalTimeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(25))
+                if self?.pendingPresenceApproval?.id == req.id {
+                    self?.resolvePendingPresenceApproval(.denied)
+                }
+            }
+        }
+    }
+
+    private func resolvePendingPresenceApproval(_ decision: PresenceApprovalDecision) {
+        pendingApprovalTimeoutTask?.cancel()
+        pendingApprovalTimeoutTask = nil
+        pendingPresenceApproval = nil
+        if let cont = pendingApprovalContinuation {
+            pendingApprovalContinuation = nil
+            cont.resume(returning: decision)
+        }
     }
 
     public func refreshPresenceSlotCount() async {

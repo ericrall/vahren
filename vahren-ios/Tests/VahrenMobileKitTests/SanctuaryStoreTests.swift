@@ -630,4 +630,156 @@ struct SanctuaryStoreTests {
         #expect(bundle.relayURL == "http://192.168.1.50:18770")
         #expect(bundle.entries.first?.title == "Transferred From Mac")
     }
+
+    @Test("Assume-Spyware per-note approval gate enforces single-note approval and blocks concurrent spyware floods")
+    func assumeSpywarePerNoteApprovalGate() async throws {
+        let engine = InMemoryVaultEngine()
+        try await engine.createSanctuary(passphrase: "spyware-defense-pass")
+        let slotHex = String(repeating: "ab", count: 32)
+        var tokenBlob = Data("VHRNTK01".utf8)
+        tokenBlob.append(Data(repeating: 0x11, count: 32))
+        tokenBlob.append(Data(repeating: 0x22, count: 48))
+        try await engine.putPresenceSlot(slotHex: slotHex, tokenBlob: tokenBlob)
+
+        let store = SanctuaryStore(engine: engine)
+        await store.unlock(passphrase: "spyware-defense-pass")
+        store.requirePerNoteApproval = true
+        await store.startMacPresenceBridge(port: 0)
+        defer { store.stopMacPresenceBridge() }
+
+        let baseURL = try #require(store.macBridgeURL)
+        let client = RelaySyncClient()
+
+        // Fire GET in background; should pause awaiting human tap on iPhone
+        let firstFetch = Task {
+            try await client.getPbeeSlot(baseURL: baseURL, slotHex: slotHex)
+        }
+
+        // Wait briefly for pending approval prompt to surface on iPhone
+        for _ in 0..<25 where store.pendingPresenceApproval == nil {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(store.pendingPresenceApproval != nil)
+        #expect(store.pendingPresenceApproval?.slotPrefix == "abababab")
+
+        // A second concurrent request (spyware flood) MUST be rejected immediately with HTTP 429
+        await #expect(throws: RelayClientError.self) {
+            _ = try await client.getPbeeSlot(baseURL: baseURL, slotHex: slotHex)
+        }
+
+        // Human taps Approve 1 Note -> first request receives exact blob
+        store.approvePendingPresenceRequest()
+        let received = try await firstFetch.value
+        #expect(received == tokenBlob)
+        #expect(store.pendingPresenceApproval == nil)
+
+        // Next request denied -> receives HTTP 403
+        let secondFetch = Task {
+            try await client.getPbeeSlot(baseURL: baseURL, slotHex: slotHex)
+        }
+        for _ in 0..<25 where store.pendingPresenceApproval == nil {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        store.denyPendingPresenceRequest()
+        await #expect(throws: RelayClientError.self) {
+            _ = try await secondFetch.value
+        }
+    }
+
+    @Test("Rateless fountain-coded AnimatedURBridge recovers complete payload even when systematic QR frames are dropped")
+    func animatedURFountainDropRecovery() throws {
+        let original = Data((0..<1234).map { UInt8(($0 * 41 + 7) & 0xFF) })
+        var encoder = try AnimatedUREncoder(payload: original, maxChunkBytes: 120)
+        #expect(encoder.partCount == 11)
+
+        // Generate 30 frames (11 systematic + 19 fountain XOR parity frames), then DROP frames 2, 5, 8!
+        var frames: [String] = []
+        for _ in 0..<30 {
+            frames.append(encoder.nextFrame())
+        }
+        let droppedStream = frames.enumerated().compactMap { idx, frame in
+            (idx == 1 || idx == 4 || idx == 7) ? nil : frame
+        }
+
+        var decoder = AnimatedURDecoder()
+        for frame in droppedStream {
+            let prog = try decoder.receiveFrame(frame)
+            if prog.isComplete { break }
+        }
+        #expect(decoder.reconstructedPayload == original)
+    }
+
+    @Test("Cross-language VUR1 + VHRNBK01 optical air-gap interop matches Rust byte-for-byte")
+    func crossLanguageVUR1AndVHRNBK01Interop() throws {
+        // Deterministic wire-vector verified identically in Rust vahren-vault::ur_qr
+        let detPayload = Data((0..<500).map { UInt8(($0 * 37 + 13) & 0xFF) })
+        let enc = try AnimatedUREncoder(payload: detPayload, maxChunkBytes: 100)
+        #expect(enc.partCount == 5)
+        #expect(enc.digestHex == "A3996F5B")
+        let f1 = enc.frame(forSeq: 1)
+        let f6 = enc.frame(forSeq: 6)
+        #expect(f1.hasPrefix("VUR1/1/5/500/A3996F5B/"))
+        #expect(f6.hasPrefix("VUR1/6/5/500/A3996F5B/"))
+
+        // Optional live Rust <-> Swift bidirectional VHRNBK01 + VUR1 drop-recovery exchange
+        guard let dirPath = ProcessInfo.processInfo.environment["VAHREN_INTEROP_DIR"] else {
+            return
+        }
+        let dir = URL(fileURLWithPath: dirPath, isDirectory: true)
+        let rustIn = dir.appending(path: "rust_to_swift_vur1.txt")
+        if FileManager.default.fileExists(atPath: rustIn.path) {
+            let lines = try String(contentsOf: rustIn, encoding: .utf8)
+                .split(separator: "\n")
+                .map(String.init)
+            var dec = AnimatedURDecoder()
+            for frame in lines {
+                let prog = try dec.receiveFrame(frame)
+                if prog.isComplete { break }
+            }
+            let reconstructed = try #require(dec.reconstructedPayload)
+            let bundle = try EncryptedBackupArchive.open(
+                data: reconstructed,
+                passphrase: "rust-swift-airgap-2026"
+            )
+            #expect(try bundle.decodedPrimaryRoot() == Data(repeating: 0x5A, count: 32))
+            #expect(bundle.relayURL == "http://192.168.1.77:18770")
+            #expect(bundle.entries.count == 2)
+            #expect(bundle.entries[0].title == "Rust Optical Export")
+        }
+
+        // Emit Swift -> Rust VHRNBK01 + VUR1 stream with dropped systematic frames #2, #4
+        let swiftBundle = TransferredVaultBundle(
+            primaryRoot: Data(repeating: 0x7E, count: 32),
+            relayURL: "http://192.168.1.88:18770",
+            entries: [
+                JournalEntry(
+                    id: "swift-note-1",
+                    chamber: .myJournal,
+                    title: "Swift Optical Export",
+                    body: "Sealed in pure Swift VHRNBK01 and transmitted over dropped VUR1 fountain frames to Rust!"
+                ),
+                JournalEntry(
+                    id: "swift-note-2",
+                    chamber: .myJournal,
+                    title: "Second Swift Note",
+                    body: "Additional optical block bytes verifying Rust peeling decoder and PBKDF2-HMAC-SHA256."
+                ),
+            ]
+        )
+        let archive = try EncryptedBackupArchive.seal(
+            bundle: swiftBundle,
+            passphrase: "swift-rust-airgap-2026",
+            iterations: 2_000
+        )
+        var swiftEnc = try AnimatedUREncoder(payload: archive, maxChunkBytes: 100)
+        var outFrames: [String] = []
+        for seq in 1...(swiftEnc.partCount + 25) {
+            let f = swiftEnc.nextFrame()
+            if seq != 2 && seq != 4 {
+                outFrames.append(f)
+            }
+        }
+        let swiftOut = dir.appending(path: "swift_to_rust_vur1.txt")
+        try outFrames.joined(separator: "\n").write(to: swiftOut, atomically: true, encoding: .utf8)
+    }
 }

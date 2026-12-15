@@ -73,6 +73,12 @@ const state = {
   scannedCompanionsOnce: false,
   transferOffer: null,
   transferClaimed: false,
+  openingRecordId: null,
+  airgapStream: null,
+  airgapFrameIdx: 0,
+  airgapPaused: false,
+  airgapFps: 4,
+  airgapBusy: false,
   guardianNames: [
     "Home Fireproof Safe",
     "Partner / Spouse",
@@ -478,6 +484,17 @@ async function loadActiveChamber() {
   state.transientGuide = null;
 
   const pool = state.listSubView === "trash" ? state.trashedRecords : state.records;
+  const highIsolation = Boolean(
+    state.status && state.status.mode === "real" && state.status.high_isolation_mode
+  );
+  if (highIsolation) {
+    // In Assume-Spyware Mode, never bulk-open or auto-decrypt a note on chamber load.
+    // Keep the currently open note if it is already loaded in the editor; otherwise show blank canvas.
+    if (!state.selectedId) {
+      startNewDraft();
+    }
+    return;
+  }
   if (state.selectedId) {
     const found = pool.find((r) => r.id === state.selectedId);
     if (found) {
@@ -491,6 +508,47 @@ async function loadActiveChamber() {
     await loadRecordSideData();
   } else {
     startNewDraft();
+  }
+}
+
+async function openRecordOnDemand(recordId, isPbeeStub = false) {
+  await flushSaveSilent();
+  const highIsolation = Boolean(
+    state.status && state.status.mode === "real" && state.status.high_isolation_mode
+  );
+  if (highIsolation || isPbeeStub) {
+    // Immediately clear previous note body from UI memory before fetching the requested note.
+    state.draftBody = "";
+    state.draftTitle = "";
+    state.selectedId = null;
+    state.openingRecordId = recordId;
+    state.transientGuide = null;
+    render();
+    try {
+      const full = await invoke("open_record", {
+        chamber: state.activeTab,
+        recordId,
+      });
+      state.openingRecordId = null;
+      loadRecordIntoEditor(full);
+      await loadRecordSideData();
+      render();
+    } catch (err) {
+      state.openingRecordId = null;
+      startNewDraft();
+      showToast(String(err), "error");
+      render();
+    }
+    return;
+  }
+
+  const pool = state.listSubView === "trash" ? state.trashedRecords : state.records;
+  const rec = pool.find((r) => r.id === recordId);
+  if (rec) {
+    loadRecordIntoEditor(rec);
+    state.transientGuide = null;
+    await loadRecordSideData();
+    render();
   }
 }
 
@@ -1091,6 +1149,10 @@ function buildEntryListInnerHtml() {
     : pool;
 
   const isProof = state.uiMode === "proof";
+  const isRemotePresence = Boolean(state.status && state.status.presence_kind === "remote");
+  const highIsolation = Boolean(
+    state.status && state.status.mode === "real" && state.status.high_isolation_mode
+  );
   const cardsHtml = filtered
     .map((r) => {
       const active = r.id === state.selectedId ? "active" : "";
@@ -1101,10 +1163,12 @@ function buildEntryListInnerHtml() {
         .slice(0, 2)
         .map((t) => `<span class="tag-chip">#${esc(t)}</span>`)
         .join(" ");
+      const previewText =
+        highIsolation && !r.body ? "Body sealed until clicked (Assume-Spyware Mode)" : r.body || "Empty note";
       return `
         <button type="button" class="entry-card ${active}" data-entry-id="${esc(r.id)}">
           <div class="entry-card-title">${esc(r.title)}</div>
-          <div class="entry-card-preview">${esc(r.body || "Empty note")}</div>
+          <div class="entry-card-preview">${esc(previewText)}</div>
           <div class="entry-card-meta">
             <span>${esc(fmtDate(r.created_at))}</span>
             ${pbeeBadge}
@@ -1115,11 +1179,24 @@ function buildEntryListInnerHtml() {
     })
     .join("");
 
+  const canOpenPbeeOnDemand = Boolean(
+    highIsolation && state.status && state.status.token_dir_connected
+  );
   const detachedHtml =
     state.listSubView === "active"
       ? state.detachedPbee
-          .map(
-            (stub) => `
+          .map((stub) =>
+            canOpenPbeeOnDemand
+              ? `
+          <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
+            <strong>${isRemotePresence ? "Split Note · Click to Request 1 iPhone Tap" : "Split Note · Click to Open from USB"}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">
+              ${state.openingRecordId === stub.id ? "Waiting for approval on your iPhone Mac Key…" : "Stays sealed until you explicitly click this single note."}
+            </div>
+            <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
+          </button>
+        `
+              : `
           <div class="detached-card">
             <strong>${isProof ? "Tier-0 Sealed · Second Half Offline" : isRemotePresence ? "Requires Home Box / Companion" : "Locked on USB Key"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
@@ -1174,6 +1251,8 @@ function renderProofBoxOnly() {
 function renderJournalSplit() {
   const isDecoy = state.status.mode === "decoy";
   const isProof = state.uiMode === "proof";
+  const isRemotePresence = Boolean(state.status && state.status.presence_kind === "remote");
+  const highIsolation = Boolean(!isDecoy && state.status && state.status.high_isolation_mode);
   const isHearth = state.activeTab === "inner-hearth";
   const isFamily = state.activeTab === "family-estate";
   const inTrash = state.listSubView === "trash";
@@ -1439,6 +1518,17 @@ function renderJournalSplit() {
           </div>
         </div>
 
+        ${
+          state.openingRecordId
+            ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(212,175,55,0.5);">
+                 <strong>Waiting for 1 note approval…</strong> If this is a split note, tap <strong>Approve 1 Note</strong> on your iPhone Mac Key.
+               </div>`
+            : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
+              ? `<div class="mono-box" style="margin-bottom:12px;">
+                   <strong>Assume-Spyware Mode active:</strong> No note body is decrypted in memory until you click a single note on the left.
+                 </div>`
+              : ""
+        }
         ${journalStartersHtml}
         ${familyStarterHtml}
 
@@ -1800,7 +1890,20 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
-        <h3>Link iPhone / Transfer Vault (Local QR) <span class="nav-tag gold" style="margin-left:6px;">Zero Cloud</span></h3>
+        <h3>Assume-Spyware Mode (Blast-Radius Containment) ${s.high_isolation_mode ? `<span class="nav-tag emerald" style="margin-left:6px;">Active</span>` : `<span class="nav-tag" style="margin-left:6px;">Off</span>`}</h3>
+        <p>
+          Designed for hostile-endpoint assumptions: keeps at most <strong>1 note body in UI memory at a time</strong>, defers all two-half split notes until you click a single note (triggering strictly 1 physical <strong>Approve 1 Note</strong> tap on your iPhone Mac Key), clears the editor when you switch notes or leave the window, pauses bulk memory indexing, and sets OS window capture protection.
+        </p>
+        <p style="font-size:12px;color:var(--text-muted);margin-top:-4px;">
+          <strong>Honest limit:</strong> On macOS 15+, ScreenCaptureKit bypasses app-level screen capture flags, and no software can stop a kernel-level keylogger on the same Mac. Combine Assume-Spyware Mode with iPhone Mac Key per-note approval to contain a compromised Mac to 1 note at a time.
+        </p>
+        <button type="button" class="btn ${s.high_isolation_mode ? "btn-sm" : "btn-gold btn-sm"}" id="btnToggleHighIsolation" ${state.busy ? "disabled" : ""}>
+          ${s.high_isolation_mode ? "Turn Off Assume-Spyware Mode" : "Turn On Assume-Spyware Mode"}
+        </button>
+      </div>
+
+      <div class="card">
+        <h3>Link iPhone / Transfer Vault (Local QR &amp; Optical Air-Gap) <span class="nav-tag gold" style="margin-left:6px;">Zero Cloud</span></h3>
         <p>
           Scan a single-use QR code from Vahren on your iPhone (same Wi-Fi) to transfer your encrypted vault and link both devices onto the same root key so Home Box sync works automatically. Encrypted end-to-end with <code>XChaCha20-Poly1305</code>; Travel Decoy is never included.
         </p>
@@ -1826,8 +1929,39 @@ function renderSettingsPanel() {
                    </div>
                  </div>
                </div>`
-            : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Transfer QR for iPhone</button>`
+            : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Local Wi-Fi Transfer QR</button>`
         }
+
+        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+          <strong style="display:block;margin-bottom:6px;">Zero-Radio Optical Air-Gap QR (No Wi-Fi, Bluetooth, or USB)</strong>
+          <p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
+            Seals your Real vault into a passphrase-encrypted <code>VHRNBK01</code> archive and plays a rateless fountain-coded animated QR stream (<code>VUR1</code>) that an Airplane-Mode iPhone can capture strictly through its camera (<em>Restore &rarr; Backup File &rarr; Scan Animated Optical QR</em>).
+          </p>
+          ${
+            state.airgapStream
+              ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                   <div id="airgapQrHost" style="width:260px;height:260px;padding:12px;background:#ffffff;border-radius:14px;flex-shrink:0;">
+                     ${state.airgapStream.svg_frames[state.airgapFrameIdx % state.airgapStream.svg_frames.length]}
+                   </div>
+                   <div style="flex:1;min-width:220px;">
+                     <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
+                       <strong>Optical Fountain Stream Active</strong><br/>
+                       <span id="airgapFrameCounter">Frame ${(state.airgapFrameIdx % state.airgapStream.svg_frames.length) + 1} / ${state.airgapStream.svg_frames.length}</span>
+                       · K=${state.airgapStream.part_count} blocks · ${state.airgapStream.total_bytes} B · BLAKE3 ${esc(state.airgapStream.digest_hex)}
+                     </div>
+                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                       <button type="button" class="btn btn-sm" id="btnAirgapPause">${state.airgapPaused ? "Resume" : "Pause"}</button>
+                       <button type="button" class="btn btn-sm" id="btnAirgapSpeed">${state.airgapFps === 2 ? "Speed: 2 fps (Switch to 4 fps)" : "Speed: 4 fps (Switch to 2 fps)"}</button>
+                       <button type="button" class="btn btn-danger btn-sm" id="btnAirgapStop">Stop Optical Stream</button>
+                     </div>
+                   </div>
+                 </div>`
+              : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                   <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time backup passphrase (8+ chars) to seal optical QR" style="flex:1;min-width:240px;" required />
+                   <button type="submit" class="btn btn-primary btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Encoding Fountain Frames…" : "Play Animated Optical QR"}</button>
+                 </form>`
+          }
+        </div>
       </div>
 
       <details class="adv-details">
@@ -2030,8 +2164,9 @@ function renderModal() {
           state.activeTab = ch;
           if (ch === "family-estate") state.familySubTab = "notes";
           state.listSubView = "active";
-          state.selectedId = id;
+          state.selectedId = null;
           await loadActiveChamber();
+          await openRecordOnDemand(id, false);
           render();
         });
       });
@@ -2654,16 +2789,14 @@ function bindAuthEvents() {
 function bindEntryCardClicks() {
   document.querySelectorAll("[data-entry-id]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await flushSaveSilent();
       const id = btn.getAttribute("data-entry-id");
-      const pool = state.listSubView === "trash" ? state.trashedRecords : state.records;
-      const rec = pool.find((r) => r.id === id);
-      if (rec) {
-        loadRecordIntoEditor(rec);
-        state.transientGuide = null;
-        await loadRecordSideData();
-        render();
-      }
+      if (id) await openRecordOnDemand(id, false);
+    });
+  });
+  document.querySelectorAll("[data-open-pbee-id]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.getAttribute("data-open-pbee-id");
+      if (id) await openRecordOnDemand(id, true);
     });
   });
 }
@@ -2851,14 +2984,7 @@ function bindWorkspaceEvents() {
   document.querySelectorAll("[data-open-memory]").forEach((el) => {
     el.addEventListener("click", async () => {
       const targetId = el.getAttribute("data-open-memory");
-      const found = state.records.find((r) => r.id === targetId);
-      if (found) {
-        await flushSaveSilent();
-        loadRecordIntoEditor(found);
-        state.transientGuide = null;
-        await loadRecordSideData();
-        render();
-      }
+      if (targetId) await openRecordOnDemand(targetId, false);
     });
   });
   document.getElementById("btnReflect")?.addEventListener("click", reflectActiveEntry);
@@ -2973,6 +3099,84 @@ function bindWorkspaceEvents() {
         showToast(String(err), "error");
       }
     });
+  });
+
+  // Assume-Spyware High-Isolation Mode toggle
+  document.getElementById("btnToggleHighIsolation")?.addEventListener("click", async () => {
+    if (!state.status) return;
+    const nextEnabled = !state.status.high_isolation_mode;
+    try {
+      state.busy = true;
+      render();
+      state.status = await invoke("set_high_isolation_mode", { enabled: nextEnabled });
+      state.selectedId = null;
+      state.draftTitle = "";
+      state.draftBody = "";
+      state.memoryOverview = null;
+      state.relatedMemories = [];
+      showToast(
+        nextEnabled
+          ? "Assume-Spyware Mode enabled: only 1 note opens into memory on click."
+          : "Assume-Spyware Mode turned off.",
+        "success"
+      );
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+
+  // Zero-Radio Optical Air-Gap QR Player (VUR1 fountain stream)
+  document.getElementById("airgapQrForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const passEl = document.getElementById("airgapPassInput");
+    const passphrase = passEl ? passEl.value : "";
+    if (!passphrase || passphrase.trim().length < 8) {
+      showToast("Enter a backup passphrase of at least 8 characters.", "error");
+      return;
+    }
+    try {
+      state.airgapBusy = true;
+      render();
+      const stream = await invoke("generate_airgap_qr_frames", {
+        passphrase,
+        extraFountainFrames: 16,
+      });
+      if (passEl) passEl.value = "";
+      state.airgapStream = stream;
+      state.airgapFrameIdx = 0;
+      state.airgapPaused = false;
+      state.airgapFps = 4;
+      startAirgapTimer();
+      showToast(`Optical QR ready (${stream.svg_frames.length} fountain frames).`, "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.airgapBusy = false;
+      render();
+    }
+  });
+  document.getElementById("btnAirgapPause")?.addEventListener("click", () => {
+    state.airgapPaused = !state.airgapPaused;
+    if (state.airgapPaused) {
+      stopAirgapTimer();
+    } else {
+      startAirgapTimer();
+    }
+    render();
+  });
+  document.getElementById("btnAirgapSpeed")?.addEventListener("click", () => {
+    state.airgapFps = state.airgapFps === 2 ? 4 : 2;
+    if (!state.airgapPaused) startAirgapTimer();
+    render();
+  });
+  document.getElementById("btnAirgapStop")?.addEventListener("click", () => {
+    stopAirgapTimer();
+    state.airgapStream = null;
+    state.airgapFrameIdx = 0;
+    render();
   });
 
   // Local Wi-Fi Single-Use Device Transfer (Mac -> iPhone QR)
@@ -3626,8 +3830,9 @@ async function trashActiveEntry() {
         try {
           await invoke("restore_entry", { chamber, recordId: id });
           state.listSubView = "active";
-          state.selectedId = id;
+          state.selectedId = null;
           await loadActiveChamber();
+          await openRecordOnDemand(id, false);
           render();
           showToast("Note restored.", "success");
         } catch (e) {
@@ -3771,6 +3976,10 @@ function scrubAllSensitiveUiState() {
   state.pulse = null;
   state.lastFocusEl = null;
   state.authError = "";
+  state.openingRecordId = null;
+  stopAirgapTimer();
+  state.airgapStream = null;
+  state.airgapFrameIdx = 0;
 }
 
 async function switchVault(createNew) {
@@ -3874,11 +4083,46 @@ setInterval(async () => {
 }, 3000);
 
 document.addEventListener("visibilitychange", () => {
+  if (
+    document.visibilityState === "hidden" &&
+    state.status &&
+    state.status.unlocked &&
+    state.status.mode === "real" &&
+    state.status.high_isolation_mode &&
+    !state.dirty &&
+    state.selectedId
+  ) {
+    state.selectedId = null;
+    state.draftTitle = "";
+    state.draftBody = "";
+    state.attachments = [];
+    state.diskProof = null;
+    render();
+    return;
+  }
   if (document.visibilityState === "visible" && state.status && state.status.unlocked) {
     const mins = state.status.idle_lock_minutes;
     if (mins > 0 && Date.now() - lastActivityMs >= mins * 60_000) {
       lockNow("Locked automatically while away.", false);
     }
+  }
+});
+
+window.addEventListener("blur", () => {
+  if (
+    state.status &&
+    state.status.unlocked &&
+    state.status.mode === "real" &&
+    state.status.high_isolation_mode &&
+    !state.dirty &&
+    state.selectedId
+  ) {
+    state.selectedId = null;
+    state.draftTitle = "";
+    state.draftBody = "";
+    state.attachments = [];
+    state.diskProof = null;
+    render();
   }
 });
 
@@ -3955,6 +4199,37 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+let airgapTimer = null;
+function stopAirgapTimer() {
+  if (airgapTimer) {
+    clearInterval(airgapTimer);
+    airgapTimer = null;
+  }
+}
+function startAirgapTimer() {
+  stopAirgapTimer();
+  if (!state.airgapStream || state.airgapStream.svg_frames.length <= 1 || state.airgapPaused) {
+    return;
+  }
+  const intervalMs = Math.round(1000 / Math.max(1, state.airgapFps));
+  airgapTimer = setInterval(() => {
+    if (!state.airgapStream || state.airgapPaused) {
+      stopAirgapTimer();
+      return;
+    }
+    const len = state.airgapStream.svg_frames.length;
+    state.airgapFrameIdx = (state.airgapFrameIdx + 1) % len;
+    const host = document.getElementById("airgapQrHost");
+    if (host) {
+      host.innerHTML = state.airgapStream.svg_frames[state.airgapFrameIdx];
+    }
+    const counter = document.getElementById("airgapFrameCounter");
+    if (counter) {
+      counter.textContent = `Frame ${state.airgapFrameIdx + 1} / ${len}`;
+    }
+  }, intervalMs);
+}
 
 let transferPollTimer = null;
 function stopTransferPoll() {

@@ -6,7 +6,7 @@ import CoreImage.CIFilterBuiltins
 import UIKit
 #endif
 #if canImport(AVFoundation) && canImport(UIKit)
-import AVFoundation
+@preconcurrency import AVFoundation
 #endif
 
 // MARK: - Native CoreImage QR Renderer
@@ -57,11 +57,23 @@ public struct QRCodeImageView: View {
 
 #if canImport(AVFoundation) && canImport(UIKit)
 private struct CameraQRScannerView: UIViewControllerRepresentable {
+    let continuous: Bool
     let onScanned: (String) -> Void
     let onError: (String) -> Void
 
+    init(
+        continuous: Bool = false,
+        onScanned: @escaping (String) -> Void,
+        onError: @escaping (String) -> Void
+    ) {
+        self.continuous = continuous
+        self.onScanned = onScanned
+        self.onError = onError
+    }
+
     func makeUIViewController(context: Context) -> QRScannerController {
         let vc = QRScannerController()
+        vc.continuous = continuous
         vc.onScanned = onScanned
         vc.onError = onError
         return vc
@@ -70,11 +82,13 @@ private struct CameraQRScannerView: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: QRScannerController, context: Context) {}
 
     final class QRScannerController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+        var continuous = false
         var onScanned: ((String) -> Void)?
         var onError: ((String) -> Void)?
         private var captureSession: AVCaptureSession?
         private var previewLayer: AVCaptureVideoPreviewLayer?
         private var didDeliver = false
+        private var lastDeliveredValue = ""
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -121,8 +135,9 @@ private struct CameraQRScannerView: UIViewControllerRepresentable {
                 self.previewLayer = preview
                 self.captureSession = session
 
+                nonisolated(unsafe) let sessionRef = session
                 DispatchQueue.global(qos: .userInitiated).async {
-                    session.startRunning()
+                    sessionRef.startRunning()
                 }
             } catch {
                 onError?("Camera permission denied or unavailable. Paste the pairing code below instead.")
@@ -130,10 +145,10 @@ private struct CameraQRScannerView: UIViewControllerRepresentable {
         }
 
         private func stopSession() {
-            let session = captureSession
+            nonisolated(unsafe) let sessionRef = captureSession
             captureSession = nil
             DispatchQueue.global(qos: .userInitiated).async {
-                session?.stopRunning()
+                sessionRef?.stopRunning()
             }
         }
 
@@ -145,10 +160,16 @@ private struct CameraQRScannerView: UIViewControllerRepresentable {
             guard let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
                   let value = readable.stringValue else { return }
             MainActor.assumeIsolated {
-                guard !didDeliver else { return }
-                didDeliver = true
-                stopSession()
-                onScanned?(value)
+                if continuous {
+                    if value == lastDeliveredValue { return }
+                    lastDeliveredValue = value
+                    onScanned?(value)
+                } else {
+                    guard !didDeliver else { return }
+                    didDeliver = true
+                    stopSession()
+                    onScanned?(value)
+                }
             }
         }
     }
@@ -174,6 +195,8 @@ public struct RestoreAndTransferSheet: View {
     @State private var scannerNotice: String?
 
     @State private var showFileImporter = false
+    @State private var showAirGapScanner = false
+    @State private var urDecoder = AnimatedURDecoder()
     @State private var selectedFileData: Data?
     @State private var selectedFileName: String?
     @State private var backupPassphrase = ""
@@ -243,6 +266,57 @@ public struct RestoreAndTransferSheet: View {
                     }
                 case let .failure(err):
                     store.errorMessage = err.localizedDescription
+                }
+            }
+            .sheet(isPresented: $showAirGapScanner) {
+                NavigationStack {
+                    ZStack(alignment: .bottom) {
+                        #if canImport(AVFoundation) && canImport(UIKit)
+                        CameraQRScannerView(
+                            continuous: true,
+                            onScanned: { frame in
+                                if let progress = try? urDecoder.receiveFrame(frame), progress.isComplete,
+                                   let payload = urDecoder.reconstructedPayload {
+                                    selectedFileData = payload
+                                    selectedFileName = "Optical Air-Gap Vault (\(payload.count) B)"
+                                    store.errorMessage = nil
+                                    showAirGapScanner = false
+                                }
+                            },
+                            onError: { msg in
+                                store.errorMessage = msg
+                                showAirGapScanner = false
+                            }
+                        )
+                        .ignoresSafeArea(edges: .bottom)
+                        #else
+                        Text("Optical QR scanning is available on iPhone.")
+                        #endif
+
+                        VStack(spacing: 8) {
+                            let prog = urDecoder.progress
+                            Text(
+                                prog.totalParts > 0
+                                    ? "Receiving Air-Gap Vault: \(prog.resolvedParts) / \(prog.totalParts) blocks (\(Int(prog.fraction * 100))%)"
+                                    : "Point camera at the animated Vahren QR stream..."
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            ProgressView(value: prog.fraction)
+                                .tint(SanctuaryTheme.vaultGold)
+                        }
+                        .padding(16)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .padding()
+                    }
+                    .navigationTitle("Optical Air-Gap Scan")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { showAirGapScanner = false }
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $showScanner) {
@@ -360,6 +434,19 @@ public struct RestoreAndTransferSheet: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.large)
+
+            #if os(iOS)
+            Button {
+                urDecoder.reset()
+                showAirGapScanner = true
+            } label: {
+                Label("Scan Animated Optical QR (Zero Wi-Fi)", systemImage: "qrcode.viewfinder")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .tint(SanctuaryTheme.vaultGold)
+            .controlSize(.large)
+            #endif
 
             HStack(spacing: 8) {
                 Group {
@@ -576,6 +663,8 @@ public struct ExportEncryptedBackupSheet: View {
     @State private var passphrase = ""
     @State private var isRevealed = true
     @State private var exportedURL: URL?
+    @State private var exportedArchiveData: Data?
+    @State private var showOpticalPlayer = false
     @State private var localError: String?
     @State private var isExporting = false
 
@@ -652,7 +741,21 @@ public struct ExportEncryptedBackupSheet: View {
                         .controlSize(.large)
                         .tint(SanctuaryTheme.familySage)
 
-                        Text("Encrypted file ready. Make sure you keep the backup passphrase above so your new phone can decrypt it.")
+                        if exportedArchiveData != nil {
+                            Button {
+                                showOpticalPlayer = true
+                            } label: {
+                                Label("Play Animated Optical QR (Zero Wi-Fi / Air-Gap)", systemImage: "qrcode")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 4)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.large)
+                            .tint(SanctuaryTheme.vaultGold)
+                        }
+
+                        Text("Encrypted file ready. Transfer via AirDrop or stream silently over camera QR with Wi-Fi and Bluetooth completely off.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -668,6 +771,7 @@ public struct ExportEncryptedBackupSheet: View {
                                     let url = FileManager.default.temporaryDirectory
                                         .appending(path: "Vahren-Backup-\(stamp).vahren-backup")
                                     try data.write(to: url, options: .atomic)
+                                    exportedArchiveData = data
                                     exportedURL = url
                                 } catch {
                                     localError = error.localizedDescription
@@ -697,6 +801,89 @@ public struct ExportEncryptedBackupSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Done") { onDismiss() }
+                }
+            }
+            .sheet(isPresented: $showOpticalPlayer) {
+                if let archiveData = exportedArchiveData {
+                    AnimatedOpticalQRPlayerSheet(payload: archiveData) {
+                        showOpticalPlayer = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+public struct AnimatedOpticalQRPlayerSheet: View {
+    private let payload: Data
+    private let onDismiss: () -> Void
+
+    @State private var currentFrame = ""
+    @State private var currentSeq = 1
+    @State private var partCount = 1
+    @State private var slowMode = false
+    @State private var isPaused = false
+
+    public init(payload: Data, onDismiss: @escaping () -> Void) {
+        self.payload = payload
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Text("Zero-Radio Optical Air-Gap Transfer")
+                    .font(.headline)
+                Text("Scan this animated fountain-code QR stream with Vahren on an offline iPhone or Mac. Dropped frames recover automatically.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+
+                if !currentFrame.isEmpty {
+                    QRCodeImageView(payload: currentFrame)
+                        .frame(maxWidth: 300, maxHeight: 300)
+                }
+
+                Text("Frame #\(currentSeq) · \(partCount) source blocks · \(currentSeq > partCount ? "Fountain parity active" : "Systematic blocks")")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(SanctuaryTheme.vaultGold)
+
+                HStack(spacing: 12) {
+                    Button(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") {
+                        isPaused.toggle()
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button(slowMode ? "Speed: 2 fps" : "Speed: 4 fps", systemImage: "gauge.with.needle") {
+                        slowMode.toggle()
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Spacer()
+            }
+            .padding()
+            .navigationTitle("Optical Air-Gap QR")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { onDismiss() }
+                }
+            }
+            .task {
+                guard var encoder = try? AnimatedUREncoder(payload: payload, maxChunkBytes: 150) else { return }
+                partCount = encoder.partCount
+                currentFrame = encoder.nextFrame()
+                currentSeq = 1
+                while !Task.isCancelled {
+                    let delayMs = slowMode ? 500 : 250
+                    try? await Task.sleep(for: .milliseconds(delayMs))
+                    if !isPaused {
+                        currentFrame = encoder.nextFrame()
+                        currentSeq += 1
+                    }
                 }
             }
         }

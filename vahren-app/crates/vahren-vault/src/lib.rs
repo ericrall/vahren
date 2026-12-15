@@ -18,6 +18,7 @@ pub mod pbee_remote;
 pub mod recovery_kit;
 pub mod store;
 pub mod transfer;
+pub mod ur_qr;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -74,6 +75,7 @@ pub struct VaultStatus {
     pub idle_lock_minutes: u32,
     pub preferred_ai_model: Option<String>,
     pub has_recovery_kit: bool,
+    pub high_isolation_mode: bool,
     pub kdf_summary: String,
 }
 
@@ -151,6 +153,7 @@ impl SanctuaryVault {
             idle_lock_minutes,
             preferred_ai_model,
             has_recovery_kit,
+            high_isolation_mode,
         ) = if let Some(keys) = self.keys.as_ref()
             && keys.mode == VaultMode::Real
         {
@@ -169,9 +172,10 @@ impl SanctuaryVault {
                 cfg.idle_lock_minutes,
                 cfg.preferred_ai_model,
                 cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
+                cfg.high_isolation_mode,
             )
         } else {
-            (None, None, false, 0, 15, None, false)
+            (None, None, false, 0, 15, None, false, false)
         };
 
         Ok(VaultStatus {
@@ -186,6 +190,7 @@ impl SanctuaryVault {
             idle_lock_minutes,
             preferred_ai_model,
             has_recovery_kit,
+            high_isolation_mode,
             kdf_summary,
         })
     }
@@ -378,6 +383,15 @@ impl SanctuaryVault {
         self.status()
     }
 
+    /// Toggles Assume-Spyware High-Isolation Mode inside encrypted `RealVaultConfig`.
+    pub fn set_high_isolation_mode(&mut self, enabled: bool) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.high_isolation_mode = enabled;
+        self.store.save_real_config(keys, &cfg)?;
+        self.status()
+    }
+
     pub fn set_preferred_ai_model(&mut self, model: Option<String>) -> Result<VaultStatus, String> {
         let keys = self.require_real_keys()?;
         let mut cfg = self.store.load_real_config(keys)?;
@@ -438,6 +452,24 @@ impl SanctuaryVault {
         self.store.list_records(keys, chamber)
     }
 
+    /// UI chamber listing that respects Assume-Spyware High-Isolation Mode (never triggers bulk
+    /// PBEE materialization or bulk note-body decryption into UI RAM).
+    pub fn list_chamber_for_ui(&self, chamber: &str) -> Result<ListRecordsResult, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.list_records_for_ui(keys, chamber)
+    }
+
+    /// Decrypts and materializes strictly ONE record on demand (triggering at most 1 PBEE second-half
+    /// request if that note is split across iPhone Mac Key or Home Box).
+    pub fn open_record(&self, chamber: &str, record_id: &str) -> Result<JournalRecord, String> {
+        let keys = self.require_unlocked_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store
+            .load_single_record(keys, chamber, record_id)?
+            .ok_or_else(|| "Entry not found in this chamber.".to_string())
+    }
+
     pub fn search_all_chambers(&self, query: &str) -> Result<Vec<SearchHit>, String> {
         let keys = self.require_unlocked_keys()?;
         self.store.search_all_chambers(keys, query)
@@ -473,8 +505,23 @@ impl SanctuaryVault {
         let keys = self.require_unlocked_keys()?;
         validate_chamber_for_mode(keys.mode, chamber)?;
 
-        let existing = existing_id
-            .and_then(|id| self.store.load_single_record(keys, chamber, id).ok().flatten());
+        let skip_existing_pbee_fetch = if let Some(id) = existing_id
+            && keys.mode == VaultMode::Real
+            && created_at_override.is_some()
+            && tags_override.is_some()
+        {
+            let cfg = self.store.load_real_config(keys)?;
+            cfg.high_isolation_mode && cfg.pbee_record_ids.contains(id)
+        } else {
+            false
+        };
+
+        let existing = if skip_existing_pbee_fetch {
+            None
+        } else {
+            existing_id
+                .and_then(|id| self.store.load_single_record(keys, chamber, id).ok().flatten())
+        };
         let reflections = existing
             .as_ref()
             .map(|r| r.reflections.clone())
@@ -676,6 +723,12 @@ impl SanctuaryVault {
         on_token: impl FnMut(&str),
     ) -> Result<WeeklyThreadSummary, String> {
         let keys = self.require_real_keys()?;
+        if self.store.load_real_config(keys)?.high_isolation_mode {
+            return Err(
+                "Weekly Reflection bulk synthesis is paused in Assume-Spyware Mode so all notes are never decrypted into RAM together. Turn it off in Settings to run bulk synthesis."
+                    .into(),
+            );
+        }
         let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
         generate_weekly_thread(&listed.records, &self.ai_config, cancel, on_token)
     }
@@ -683,6 +736,12 @@ impl SanctuaryVault {
     /// Computes an in-RAM private longitudinal memory overview over `My Journal` (zero disk index).
     pub fn memory_overview(&self) -> Result<MemoryOverview, String> {
         let keys = self.require_real_keys()?;
+        if self.store.load_real_config(keys)?.high_isolation_mode {
+            return Err(
+                "Bulk in-RAM memory indexing is paused while Assume-Spyware Mode is active (turn it off in Settings to index all notes)."
+                    .into(),
+            );
+        }
         let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
         Ok(build_memory_overview(&listed.records))
     }
@@ -696,6 +755,12 @@ impl SanctuaryVault {
         max_results: usize,
     ) -> Result<Vec<MemoryMatch>, String> {
         let keys = self.require_real_keys()?;
+        if self.store.load_real_config(keys)?.high_isolation_mode {
+            return Err(
+                "Bulk in-RAM related memory search is paused while Assume-Spyware Mode is active."
+                    .into(),
+            );
+        }
         let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
         Ok(find_related_memories(
             &listed.records,
@@ -714,6 +779,12 @@ impl SanctuaryVault {
         query_tags: &[String],
     ) -> Result<PrivateContextWindow, String> {
         let keys = self.require_real_keys()?;
+        if self.store.load_real_config(keys)?.high_isolation_mode {
+            return Err(
+                "Bulk in-RAM context window is paused while Assume-Spyware Mode is active."
+                    .into(),
+            );
+        }
         let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
         Ok(build_private_context_window(
             &listed.records,
@@ -816,6 +887,17 @@ impl SanctuaryVault {
             cfg.sync_relay_url,
             entries,
         ))
+    }
+
+    /// Seals the Real vault into a passphrase-encrypted `VHRNBK01` archive and encodes it into a
+    /// looping rateless fountain-coded `VUR1` animated optical QR stream (zero Wi-Fi/Bluetooth/USB).
+    pub fn generate_airgap_qr_stream(
+        &self,
+        passphrase: &str,
+        extra_fountain_frames: usize,
+    ) -> Result<crate::ur_qr::AirGapQrStream, String> {
+        let bundle = self.build_local_transfer_bundle()?;
+        crate::ur_qr::build_airgap_qr_stream(&bundle, passphrase, extra_fountain_frames)
     }
 
     /// Runs a scoped closure with borrowed active `UnlockedKeys` strictly inside Rust RAM
@@ -1712,5 +1794,62 @@ mod tests {
         // Forensic check passes after Re-Key & Compact
         let audit = SanctuaryVault::forensic_audit_path(&db_path).unwrap();
         assert!(audit.passed_all_forensic_checks);
+    }
+
+    #[test]
+    fn high_isolation_mode_defers_pbee_materialization_and_redacts_list_bodies() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("isolation.db");
+        let token_dir = dir.path().join("pbee-token");
+        fs::create_dir_all(&token_dir).unwrap();
+
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault
+            .create_sanctuary("isolation-real-pass", Some("isolation-decoy-pass"))
+            .unwrap();
+        vault.pair_token_dir(&token_dir).unwrap();
+
+        let tier1 = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Standard Note".into(),
+                "BODY_MUST_NOT_APPEAR_IN_BULK_LIST".into(),
+                false,
+            )
+            .unwrap();
+        let split = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Split Secret".into(),
+                "SPLIT_BODY_REQUIRES_EXPLICIT_OPEN".into(),
+                true,
+            )
+            .unwrap();
+
+        // Turn on Assume-Spyware High-Isolation Mode
+        let st = vault.set_high_isolation_mode(true).unwrap();
+        assert!(st.high_isolation_mode);
+
+        // UI listing must NOT materialize PBEE (even when token dir is connected!) and must strip Tier-1 bodies
+        let listed = vault.list_chamber_for_ui(CHAMBER_INNER_HEARTH).unwrap();
+        assert!(listed.token_dir_connected);
+        assert_eq!(listed.records.len(), 1);
+        assert_eq!(listed.records[0].id, tier1.id);
+        assert_eq!(listed.records[0].title, "Standard Note");
+        assert!(listed.records[0].body.is_empty());
+        assert_eq!(listed.detached_pbee_records.len(), 1);
+        assert_eq!(listed.detached_pbee_records[0].id, split.id);
+
+        // Bulk in-RAM memory indexing is paused
+        assert!(vault.memory_overview().is_err());
+
+        // On-demand single-record open materializes strictly 1 record cleanly
+        let opened_tier1 = vault.open_record(CHAMBER_INNER_HEARTH, &tier1.id).unwrap();
+        assert_eq!(opened_tier1.body, "BODY_MUST_NOT_APPEAR_IN_BULK_LIST");
+
+        let opened_split = vault.open_record(CHAMBER_INNER_HEARTH, &split.id).unwrap();
+        assert_eq!(opened_split.body, "SPLIT_BODY_REQUIRES_EXPLICIT_OPEN");
     }
 }

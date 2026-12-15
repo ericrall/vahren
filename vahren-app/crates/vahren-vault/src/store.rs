@@ -99,6 +99,10 @@ pub struct RealVaultConfig {
     pub sync_family_head_hex: Option<String>,
     #[serde(default)]
     pub last_backup_utc: Option<String>,
+    /// Assume-Spyware High-Isolation Mode: keeps at most 1 decrypted note body in UI RAM at a time,
+    /// defers all PBEE second-half fetches until a user explicitly clicks 1 note, and disables bulk indexing.
+    #[serde(default)]
+    pub high_isolation_mode: bool,
 }
 
 impl Default for RealVaultConfig {
@@ -116,6 +120,7 @@ impl Default for RealVaultConfig {
             sync_family_seq: 0,
             sync_family_head_hex: None,
             last_backup_utc: None,
+            high_isolation_mode: false,
         }
     }
 }
@@ -818,6 +823,7 @@ impl EncryptedStore {
             sync_family_seq: 0,
             sync_family_head_hex: None,
             last_backup_utc: None,
+            high_isolation_mode: old_cfg.high_isolation_mode,
         };
 
         // Perform all SQLite mutations atomically inside a single transaction so any crash or
@@ -1428,6 +1434,85 @@ impl EncryptedStore {
         })
     }
 
+    /// UI-oriented chamber listing that honors `RealVaultConfig.high_isolation_mode`:
+    /// - When disabled (or in Decoy mode), delegates directly to `list_records`.
+    /// - When enabled in Real mode:
+    ///   1. NEVER calls `presence_target.materialize()` during listing (every PBEE row stays a
+    ///      clickable `SealedPbeeStub` until the user explicitly opens that 1 note and approves it).
+    ///   2. Strips `body` and `reflections` from listed Tier-1 rows so bulk note bodies never reside
+    ///      in WebView/UI memory simultaneously.
+    pub fn list_records_for_ui(
+        &self,
+        keys: &UnlockedKeys,
+        chamber: &str,
+    ) -> Result<ListRecordsResult, String> {
+        let real_cfg = self.load_real_config(keys)?;
+        if keys.mode != VaultMode::Real || !real_cfg.high_isolation_mode {
+            return self.list_records(keys, chamber);
+        }
+
+        let bucket_tag = keys.chamber_bucket_tag(chamber);
+        let chamber_key = keys.chamber_key(chamber);
+        let presence_target = real_cfg
+            .pbee_token_dir
+            .as_deref()
+            .and_then(|raw| PresenceTarget::parse(raw).ok());
+        let token_dir_connected = presence_target
+            .as_ref()
+            .map(|t| t.is_connected())
+            .unwrap_or(false);
+
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT record_id, bucket_tag, nonce, blob, aux_tag
+                 FROM records WHERE bucket_tag = ?1",
+            )
+            .map_err(|e| format!("Failed preparing record query: {e}"))?;
+
+        let rows = stmt
+            .query_map(params![bucket_tag.as_slice()], parse_raw_record_row)
+            .map_err(|e| format!("Failed querying records: {e}"))?;
+
+        let mut records = Vec::new();
+        let mut trashed_records = Vec::new();
+        let mut detached_pbee_records = Vec::new();
+
+        for row_res in rows {
+            let row = row_res.map_err(|e| format!("Row read error: {e}"))?;
+            let is_pbee = real_cfg.pbee_record_ids.contains(&row.id);
+            if is_pbee {
+                let preview_len = row.blob.len().min(24);
+                detached_pbee_records.push(SealedPbeeStub {
+                    id: row.id,
+                    chamber: chamber.to_string(),
+                    ciphertext_bytes: row.blob.len(),
+                    node_share_preview_hex: hex::encode(&row.blob[..preview_len]),
+                    auth_tag_hex: hex::encode(row.aux_tag),
+                });
+                continue;
+            }
+            let mut rec = decrypt_row(&row, &chamber_key, &keys.primary_root, false, None)?;
+            rec.body.clear();
+            rec.reflections.clear();
+            if rec.trashed_at.is_some() {
+                trashed_records.push(rec);
+            } else {
+                records.push(rec);
+            }
+        }
+
+        records.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
+        trashed_records.sort_by_key(|a| std::cmp::Reverse(a.trashed_at.unwrap_or(a.updated_at)));
+
+        Ok(ListRecordsResult {
+            records,
+            trashed_records,
+            detached_pbee_records,
+            token_dir_connected,
+        })
+    }
+
     /// Soft-deletes a record by setting `trashed_at` inside its encrypted payload.
     pub fn trash_record(
         &self,
@@ -1602,7 +1687,7 @@ impl EncryptedStore {
         };
         let mut hits = Vec::new();
         for &ch in chambers {
-            let listed = self.list_records(keys, ch)?;
+            let listed = self.list_records_for_ui(keys, ch)?;
             for rec in listed.records {
                 let matched = q.is_empty()
                     || rec.title.to_ascii_lowercase().contains(&q)
@@ -1631,8 +1716,8 @@ impl EncryptedStore {
         if keys.mode != VaultMode::Real {
             return Err("Pulse unavailable in current mode".into());
         }
-        let hearth = self.list_records(keys, CHAMBER_INNER_HEARTH)?;
-        let family = self.list_records(keys, CHAMBER_FAMILY_ESTATE)?;
+        let hearth = self.list_records_for_ui(keys, CHAMBER_INNER_HEARTH)?;
+        let family = self.list_records_for_ui(keys, CHAMBER_FAMILY_ESTATE)?;
         let cfg = self.load_real_config(keys)?;
         let cutoff = unix_timestamp_secs().saturating_sub(30 * 86_400);
 

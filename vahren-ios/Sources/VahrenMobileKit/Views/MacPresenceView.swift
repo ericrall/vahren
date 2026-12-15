@@ -73,6 +73,18 @@ public struct MacPresenceView: View {
                                 .controlSize(.large)
                                 .tint(SanctuaryTheme.vaultGold)
                             }
+
+                            Toggle(isOn: $store.requirePerNoteApproval) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Require Tap Per Note (Assume-Spyware)")
+                                        .font(.subheadline.weight(.medium))
+                                    Text("Each split note opened on Mac needs 1 tap here so Mac malware cannot silently dump your vault.")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .tint(SanctuaryTheme.vaultGold)
+                            .padding(.top, 4)
                         }
                         .padding(.vertical, 6)
                     } header: {

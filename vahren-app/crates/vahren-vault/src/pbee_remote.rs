@@ -40,7 +40,7 @@ use crate::crypto::{
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
 const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(800);
 const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
-const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(8);
+const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REMOTE_SHARE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap
 pub const BONJOUR_PBEE_SERVICE_TYPE: &str = "_vahren-pbee._tcp";
 
@@ -159,7 +159,9 @@ impl<'a> PresenceTarget<'a> {
                 let Ok(slot_hex) = derive_remote_pbee_slot_hex(primary_root, record_id) else {
                     return (false, None);
                 };
-                let present = get_remote_token_blob(url, &slot_hex).is_ok();
+                // Probe /v1/health only so inspecting disk proof never triggers a second
+                // per-note physical approval prompt on iPhone Mac Key.
+                let present = probe_remote_presence(url);
                 (present, Some(format!("{url}/v1/pbee/{slot_hex}")))
             }
         }
@@ -249,6 +251,13 @@ fn get_remote_token_blob(base_url: &str, slot_hex: &str) -> Result<Zeroizing<Vec
     .map_err(|e| format!("PresenceAbsent: Remote presence endpoint unreachable ({e})"))?;
     if status == 200 {
         Ok(body)
+    } else if status == 403 {
+        Err("PresenceDenied: Request was denied or timed out on your iPhone Mac Key.".into())
+    } else if status == 429 {
+        Err(
+            "PresenceBusy: Another note approval is already waiting on your iPhone. Approve or deny it first."
+                .into(),
+        )
     } else if status == 404 {
         Err("PresenceAbsent: Matching second-half share not present on Home Box / companion".into())
     } else {

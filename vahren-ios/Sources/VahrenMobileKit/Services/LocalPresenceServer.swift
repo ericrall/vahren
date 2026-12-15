@@ -2,6 +2,12 @@ import Darwin
 import Foundation
 import Network
 
+public enum PresenceApprovalDecision: Sendable, Equatable {
+    case approved
+    case denied
+    case busy
+}
+
 /// Zero-dongle local Wi-Fi / Bonjour (`_vahren-pbee._tcp`) HTTP/1.1 presence server running inside
 /// the iOS app so your MacBook `Vahren.app` can pair directly with your iPhone as its second half
 /// (`S_token`) over `/v1/health` and `/v1/pbee/{slot_hex}` with zero cloud servers and zero USB dongles.
@@ -11,6 +17,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
     private let maxBodyBytes = 16 * 1024 * 1024
     private var listener: NWListener?
     private var onSlotChange: (@Sendable () -> Void)?
+    private var approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)?
 
     public private(set) var listeningPort: UInt16?
 
@@ -23,10 +30,12 @@ public final class LocalPresenceServer: @unchecked Sendable {
     public func start(
         port: UInt16 = 18771,
         advertiseBonjour: Bool = true,
-        onSlotChange: (@Sendable () -> Void)? = nil
+        onSlotChange: (@Sendable () -> Void)? = nil,
+        approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)? = nil
     ) async throws -> UInt16 {
         stop()
         self.onSlotChange = onSlotChange
+        self.approvalHandler = approvalHandler
 
         let params = NWParameters.tcp
         params.includePeerToPeer = true
@@ -223,7 +232,19 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 }
                 if method == "GET" {
                     if let blob = try await engine.getPresenceSlot(slotHex: slotHex) {
-                        sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
+                        if let gate = approvalHandler {
+                            let decision = await gate(slotHex)
+                            switch decision {
+                            case .approved:
+                                sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
+                            case .busy:
+                                sendResponse(connection: connection, status: 429, contentType: "text/plain", body: Data("Another Mac note approval is already pending on iPhone".utf8))
+                            case .denied:
+                                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("Note release denied or timed out on iPhone".utf8))
+                            }
+                        } else {
+                            sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
+                        }
                     } else {
                         sendResponse(connection: connection, status: 404, contentType: "text/plain", body: Data("Slot not found".utf8))
                     }
@@ -254,6 +275,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
         case 400: "Bad Request"
         case 403: "Forbidden"
         case 404: "Not Found"
+        case 429: "Too Many Requests"
         default: "Internal Server Error"
         }
         let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"

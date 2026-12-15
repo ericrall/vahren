@@ -44,6 +44,7 @@ use vahren_vault::transfer::{
     DeviceTransferOffer, DeviceTransferStatus, LocalTransferServerHandle,
     start_local_transfer_server,
 };
+use vahren_vault::ur_qr::AirGapQrStream;
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
     SearchHit,
@@ -319,6 +320,12 @@ fn sync_window_title(app: &AppHandle, status: &VaultStatus) {
             _ => "Vahren",
         };
         let _ = win.set_title(title);
+        // Apply OS-level content protection when Assume-Spyware Mode is active in Real mode.
+        // Note: blocks legacy Quartz/CGWindowList capture on macOS and WDA_EXCLUDEFROMCAPTURE on Windows;
+        // on macOS 15+, ScreenCaptureKit bypasses NSWindow.sharingType = .none (documented honestly in UI).
+        let protect =
+            status.unlocked && status.mode == Some(VaultMode::Real) && status.high_isolation_mode;
+        let _ = win.set_content_protected(protect);
     }
 }
 
@@ -670,6 +677,21 @@ fn set_idle_lock_minutes(state: State<'_, AppState>, minutes: u32) -> Result<Vau
 }
 
 #[tauri::command]
+fn set_high_isolation_mode(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<VaultStatus, String> {
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let status = guard.set_high_isolation_mode(enabled)?;
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
 fn set_preferred_ai_model(
     state: State<'_, AppState>,
     model: Option<String>,
@@ -772,6 +794,25 @@ fn device_transfer_status(state: State<'_, AppState>) -> Result<DeviceTransferSt
 }
 
 #[tauri::command]
+async fn generate_airgap_qr_frames(
+    state: State<'_, AppState>,
+    passphrase: String,
+    extra_fountain_frames: Option<usize>,
+) -> Result<AirGapQrStream, String> {
+    let passphrase = Zeroizing::new(passphrase);
+    let extra = extra_fountain_frames.unwrap_or(14);
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.generate_airgap_qr_stream(&passphrase, extra)
+    })
+    .await
+    .map_err(|e| format!("Optical QR generation task failed: {e}"))?
+}
+
+#[tauri::command]
 fn detach_token_dir(
     state: State<'_, AppState>,
     convert_to_standard_first: bool,
@@ -789,7 +830,24 @@ fn list_chamber(state: State<'_, AppState>, chamber: String) -> Result<ListRecor
         .vault
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.list_chamber(&chamber)
+    guard.list_chamber_for_ui(&chamber)
+}
+
+#[tauri::command]
+async fn open_record(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<JournalRecord, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.open_record(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("Open record task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1805,6 +1863,7 @@ fn main() {
             backup_encrypted_vault_dialog,
             configure_decoy,
             set_idle_lock_minutes,
+            set_high_isolation_mode,
             set_preferred_ai_model,
             choose_and_pair_token_dir,
             pair_remote_presence,
@@ -1812,8 +1871,10 @@ fn main() {
             start_device_transfer,
             stop_device_transfer,
             device_transfer_status,
+            generate_airgap_qr_frames,
             detach_token_dir,
             list_chamber,
+            open_record,
             search_all_chambers,
             sanctuary_pulse,
             save_entry,

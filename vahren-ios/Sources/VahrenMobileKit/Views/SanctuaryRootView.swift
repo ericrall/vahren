@@ -1,43 +1,159 @@
 import SwiftUI
 
 /// Top-level root view switching cleanly between the Lock Screen and the 3-tab Vault,
-/// with automatic locking and Mac Presence Bridge teardown when backgrounded.
+/// with automatic locking on background, iOS 17+ `isSceneCaptured` screen-recording blur,
+/// and live Assume-Spyware per-note Mac approval prompts across all tabs.
 public struct SanctuaryRootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    #if os(iOS)
+    @Environment(\.isSceneCaptured) private var isSceneCaptured
+    #endif
     @Bindable private var store: SanctuaryStore
     @State private var selectedTab: Int
+    @State private var allowCapturedReveal = false
 
     public init(store: SanctuaryStore, initialTab: Int = 0) {
         self.store = store
         _selectedTab = State(initialValue: initialTab)
     }
 
+    private var shouldObscureForCapture: Bool {
+        #if os(iOS)
+        return store.isUnlocked && isSceneCaptured && !allowCapturedReveal
+        #else
+        return false
+        #endif
+    }
+
     public var body: some View {
-        Group {
-            if store.isUnlocked {
-                TabView(selection: $selectedTab) {
-                    Tab("My Vault", systemImage: "book.closed.fill", value: 0) {
-                        QuickCaptureJournalView(store: store)
+        ZStack {
+            Group {
+                if store.isUnlocked {
+                    TabView(selection: $selectedTab) {
+                        Tab("My Vault", systemImage: "book.closed.fill", value: 0) {
+                            QuickCaptureJournalView(store: store)
+                        }
+                        Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 1) {
+                            MacPresenceView(store: store)
+                        }
+                        Tab("Settings", systemImage: "gearshape.fill", value: 2) {
+                            SettingsView(store: store)
+                        }
                     }
-                    Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 1) {
-                        MacPresenceView(store: store)
-                    }
-                    Tab("Settings", systemImage: "gearshape.fill", value: 2) {
-                        SettingsView(store: store)
-                    }
+                    .tint(SanctuaryTheme.vaultGold)
+                } else {
+                    LockScreenView(store: store)
                 }
-                .tint(SanctuaryTheme.vaultGold)
-            } else {
-                LockScreenView(store: store)
+            }
+            .blur(radius: shouldObscureForCapture ? 22 : 0)
+
+            // Assume-Spyware per-note Mac Key physical approval card (visible over any tab)
+            if let req = store.pendingPresenceApproval, store.isUnlocked {
+                VStack {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "hand.raised.shield.fill")
+                                .font(.title2)
+                                .foregroundStyle(SanctuaryTheme.vaultGold)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Mac Requested 1 Encrypted Note")
+                                    .font(.headline)
+                                    .foregroundStyle(.primary)
+                                Text("Share #\(req.slotPrefix)… · Approve only if you just opened a note on your Mac.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        HStack(spacing: 10) {
+                            Button {
+                                store.approvePendingPresenceRequest()
+                            } label: {
+                                Label("Approve 1 Note", systemImage: "checkmark.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SanctuaryTheme.familySage)
+
+                            Button(role: .destructive) {
+                                store.denyPendingPresenceRequest()
+                            } label: {
+                                Label("Deny", systemImage: "xmark.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                        }
+                    }
+                    .padding(16)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(SanctuaryTheme.vaultGold.opacity(0.6), lineWidth: 1.5)
+                    )
+                    .shadow(radius: 16)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
+            // iOS 17+ Cooperative Screen Capture Curtain (stops screen recording & AirPlay leaks)
+            if shouldObscureForCapture {
+                VStack(spacing: 18) {
+                    Image(systemName: "eye.slash.fill")
+                        .font(.system(size: 48))
+                        .foregroundStyle(SanctuaryTheme.vaultGold)
+                    Text("Screen Capture Detected")
+                        .font(.title2.weight(.semibold))
+                    Text("Vahren automatically hides your notes while screen recording or mirroring is active.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+
+                    VStack(spacing: 10) {
+                        Button(role: .destructive) {
+                            Task { await store.lock() }
+                        } label: {
+                            Label("Lock Vault Now", systemImage: "lock.fill")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(.red)
+
+                        Button("Reveal Anyway") {
+                            allowCapturedReveal = true
+                        }
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(SanctuaryTheme.vaultGold)
+                    }
+                    .padding(.horizontal, 36)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.ultraThinMaterial)
             }
         }
+        .animation(.easeInOut(duration: 0.2), value: store.pendingPresenceApproval?.id)
         .task {
             await store.refreshInitialization()
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .background && store.isUnlocked {
+                allowCapturedReveal = false
                 Task { await store.lock() }
             }
         }
+        #if os(iOS)
+        .onChange(of: isSceneCaptured) { _, captured in
+            if !captured {
+                allowCapturedReveal = false
+            }
+        }
+        #endif
     }
 }
