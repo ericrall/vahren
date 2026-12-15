@@ -4,12 +4,28 @@ vahren-app/target/
 vahren-app/Vahren.app/
 **/*.rs.bk
 
-# Never commit local user vaults or recovery shards
+# Never commit local user vaults, backups, keys, or recovery shards
 *.db
 *.db-wal
 *.db-shm
 *.vtoken
 *.vahren-shard
+*.vahren-backup
+*.vahren-counsel
+*.touchid-wrap
+
+# Apple signing & Xcode user state
+*.p8
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.xcarchive
+*.ipa
+xcuserdata/
+DerivedData/
+vahren-ios/.build/
+vahren-ios/.swiftpm/
 
 # OS & editor junk
 .DS_Store
@@ -19,10 +35,9 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Local preview / temporary files
+# Local preview / release artifacts
 .env
 .env.*
 node_modules/
 dist/
 *.dmg
-vahren-ios/.build/
