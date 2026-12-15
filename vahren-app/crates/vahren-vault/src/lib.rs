@@ -58,8 +58,9 @@ use crate::recovery_kit::{
     write_printable_recovery_sheet,
 };
 use crate::store::{
-    AiReflection, AttachmentMeta, EncryptedStore, ForensicVaultAudit, JournalRecord,
-    ListRecordsResult, RawDiskProof, ReKeySummary, RecordDraft, SanctuaryPulse, SearchHit,
+    AiReflection, AttachmentMeta, EncryptedAttachmentPayload, EncryptedStore, ForensicVaultAudit,
+    JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, RecordDraft, SanctuaryPulse,
+    SearchHit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -77,6 +78,8 @@ pub struct VaultStatus {
     pub has_recovery_kit: bool,
     pub has_passphrase: bool,
     pub high_isolation_mode: bool,
+    pub icloud_folder_path: Option<String>,
+    pub icloud_last_sync_utc: Option<String>,
     pub kdf_summary: String,
 }
 
@@ -123,6 +126,10 @@ impl SanctuaryVault {
         self.ai_config = config;
     }
 
+    pub fn verify_vault_snapshot_file(path: impl AsRef<Path>) -> Result<bool, String> {
+        EncryptedStore::is_valid_initialized_vault_file(path.as_ref())
+    }
+
     pub fn db_path_hash(&self) -> String {
         hex::encode(&blake3::hash(self.store.db_path().to_string_lossy().as_bytes()).as_bytes()[..12])
     }
@@ -156,6 +163,8 @@ impl SanctuaryVault {
             has_recovery_kit,
             has_passphrase,
             high_isolation_mode,
+            icloud_folder_path,
+            icloud_last_sync_utc,
         ) = if let Some(keys) = self.keys.as_ref()
             && keys.mode == VaultMode::Real
         {
@@ -176,9 +185,11 @@ impl SanctuaryVault {
                 cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
                 cfg.has_passphrase,
                 cfg.high_isolation_mode,
+                cfg.icloud_folder_path,
+                cfg.icloud_last_sync_utc,
             )
         } else {
-            (None, None, false, 0, 15, None, false, true, false)
+            (None, None, false, 0, 15, None, false, true, false, None, None)
         };
 
         Ok(VaultStatus {
@@ -195,6 +206,8 @@ impl SanctuaryVault {
             has_recovery_kit,
             has_passphrase,
             high_isolation_mode,
+            icloud_folder_path,
+            icloud_last_sync_utc,
             kdf_summary,
         })
     }
@@ -899,6 +912,26 @@ impl SanctuaryVault {
     pub fn save_real_config(&self, cfg: &crate::store::RealVaultConfig) -> Result<(), String> {
         let keys = self.require_real_keys()?;
         self.store.save_real_config(keys, cfg)
+    }
+
+    /// Returns decrypted attachments in a single Real chamber (for E2EE folder/iCloud sync).
+    pub fn list_chamber_attachments_for_sync(
+        &self,
+        chamber: &str,
+    ) -> Result<Vec<EncryptedAttachmentPayload>, String> {
+        let keys = self.require_real_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        self.store.list_chamber_decrypted_attachments(keys, chamber)
+    }
+
+    /// Inserts an authenticated synced attachment into a Real chamber (idempotent by `attachment_id`).
+    pub fn upsert_synced_attachment(
+        &self,
+        payload: &EncryptedAttachmentPayload,
+    ) -> Result<bool, String> {
+        let keys = self.require_real_keys()?;
+        validate_chamber_for_mode(keys.mode, &payload.meta.chamber)?;
+        self.store.upsert_synced_attachment(keys, payload)
     }
 
     /// Builds a portable Real-only transfer bundle (`primary_root`, `secondary_root`, Home Box URL,

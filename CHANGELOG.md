@@ -2,6 +2,15 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.9.0] (macOS) - 2026-12-15
+### Added
+- **Opt-In iCloud Drive Encrypted Backup & Multi-Mac Sync (`vahren-sync::folder`):**
+  - Keeps live SQLite WAL strictly local (`~/Library/Application Support/digital.rall.Vahren/vault.db`, eliminating cloud WAL corruption) and mirrors atomic `VACUUM INTO` encrypted snapshots (`vahren-vault-snapshot.db`), immutable 4 KiB-padded `XChaCha20-Poly1305` hash-chained per-device frames (`frames/<stream>/<opaque_peer>/*.vframe`), and encrypted attachment blobs (`attachments/<stream>/*.vatt`) into `iCloud Drive / Vahren` or any user-chosen folder (Dropbox, Google Drive, Syncthing, NAS, external drive).
+  - Uses per-machine local `machine.salt` device IDs and deterministic causal-frontier CRDT merging so concurrent offline edits across multiple Macs never collide, never create iCloud conflict copies, propagate Trash/Restore cleanly, and never silently drop writing.
+  - Structurally excludes Travel Decoy (`DecoySyncForbidden`, zero visibility when unlocked in Decoy mode) and excludes Two-Half Presence (`PBEE`) notes from Tier-1 sync frames.
+  - Enforces a safety check requiring a Backup Password or 24-word Backup Key before enabling iCloud Drive sync on Touch-ID-only vaults (since Touch ID KEKs are hardware-bound to one Mac).
+  - Auto-detects an existing `iCloud Drive / Vahren` encrypted snapshot on first launch on a second Mac with 1-click **Restore from iCloud Drive** (plus **Restore from an encrypted sync folder**), automatically pulling incremental frames on unlock, save, attachment change, and lock.
+
 ## [v0.8.2] (macOS) - 2026-12-15
 ### Added
 - **Permanent Destroy Vault (`destroy_vault`):** Added **Destroy This Vault** in both **Settings -> Advanced Protection (Danger Zone)** and the Lock screen's **More options** menu (requires typing `DELETE`). Overwrites all 3 header slots with random noise to crypto-shred wrapped root keys, purges the Touch ID KEK from macOS Data Protection Keychain, wipes `vault.db` / `-wal` / `-shm` / `.touchid-wrap`, and resets cleanly to first-launch onboarding.

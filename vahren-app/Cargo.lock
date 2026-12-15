@@ -4442,6 +4442,7 @@ dependencies = [
  "rand_core 0.6.4",
  "serde",
  "serde_json",
+ "tempfile",
  "vahren-core",
  "vahren-vault",
  "zeroize",

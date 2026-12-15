@@ -6,27 +6,27 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.8.2</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.8.2</link>
-      <pubDate>Tue, 15 Dec 2026 20:50:27 +0000</pubDate>
-      <sparkle:version>10</sparkle:version>
-      <sparkle:shortVersionString>0.8.2</sparkle:shortVersionString>
+      <title>Vahren v0.9.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.9.0</link>
+      <pubDate>Tue, 15 Dec 2026 21:30:09 +0000</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.8.2</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.9.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.8.2</h3>
-        <ul><li>Fixed Paper theme contrast across top bar, notes list, status pills, and starter cards (balanced 2x2 grid)</li><li>Added permanent Destroy This Vault crypto-shredding action (Settings -&gt; Advanced Protection and Lock screen More options)</li><li>Added a 3-step guide to 3-of-5 Shared Recovery Envelopes and the recovery modal</li><li>Replaced soft wording across app and site with sharp Zero-Trust and Post-Quantum terminology</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.8.2">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.9.0</h3>
+        <ul><li>Added opt-in iCloud Drive encrypted backup and multi-Mac sync (keeps live SQLite WAL strictly local, writes atomic VACUUM INTO snapshots and immutable 4 KiB hash-chained frames plus encrypted attachments)</li><li>Added 1-click Restore from iCloud Drive on first launch for setting up a second Mac</li><li>Added Touch-ID-only safety guard requiring a Backup Password or 24-word Backup Key before enabling cloud backup</li><li>Structurally excluded Travel Decoy and Two-Half Presence (PBEE) split notes from sync frames</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.9.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.8.2/Vahren-v0.8.2-macos-arm64.zip"
-        length="6427307"
+        url="https://github.com/ericrall/vahren/releases/download/v0.9.0/Vahren-v0.9.0-macos-arm64.zip"
+        length="6567560"
         type="application/octet-stream"
-        sparkle:edSignature="TjmYIXXG4SJg5osO7SN7b1pEu2sQJdNtqBNusfG31/Uxg2JjnfuElwZzJWDY3bBtGOZfVMyG/xVUot6Cv4XRDg==" />
+        sparkle:edSignature="62j4sqUaDKMOcYEMwg42si8GzuQ7DAuS+5cdlx+vWPHJ7xjUTfw44uk46qThfR6jrREzEg8JkTcbTvwmdgYjBw==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: sQJ7KOfSBtATXxuzbs6rIy0LF1P9adsKqJUTg+Of48W0APsHI3AJ80HeTEt5VI1N7dHuvSAa4kwhVHx7j8X7Ag==
-length: 1895
+edSignature: tUVigS9N/bsoafAFWHknb2DyjVIkheD1BG1urRkOPk7aAtIctYeprXu8npfaQJr84cFu93oU+hUf9XogSaUfDQ==
+length: 1984
 -->

@@ -19,3 +19,4 @@ zeroize = { version = "1.9.2", features = ["derive"] }
 
 [dev-dependencies]
 proptest = "1.6"
+tempfile = "3.15"

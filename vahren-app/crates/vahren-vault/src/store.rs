@@ -15,7 +15,7 @@
 //!    recover PDF wills/deeds cleanly; `InnerHearthRoot` for `inner-hearth` so private files die
 //!    cleanly with the owner).
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -75,6 +75,15 @@ fn default_true() -> bool {
     true
 }
 
+/// Per-peer monotonic anti-rollback cursor persisted inside encrypted `RealVaultConfig`
+/// (keyed per local machine `device_id` so restoring a snapshot on a second Mac never triggers
+/// false rollback errors while each Mac enforces strict chain monotonicity).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FolderPeerCursor {
+    pub seq: u64,
+    pub head_hex: String,
+}
+
 /// Real-only sanctuary configuration stored strictly encrypted inside `records`
 /// under `CHAMBER_REAL_CONFIG` (never in plaintext SQLite columns).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +116,14 @@ pub struct RealVaultConfig {
     pub sync_family_head_hex: Option<String>,
     #[serde(default)]
     pub last_backup_utc: Option<String>,
+    /// Optional folder sync & atomic backup target (strictly opt-in; `"icloud://Vahren"` for the
+    /// default macOS iCloud Drive `Vahren/` folder or an explicit path to another synced folder).
+    #[serde(default)]
+    pub icloud_folder_path: Option<String>,
+    #[serde(default)]
+    pub icloud_last_sync_utc: Option<String>,
+    #[serde(default)]
+    pub icloud_device_cursors: BTreeMap<String, BTreeMap<String, FolderPeerCursor>>,
     /// Assume-Spyware High-Isolation Mode: keeps at most 1 decrypted note body in UI RAM at a time,
     /// defers all PBEE second-half fetches until a user explicitly clicks 1 note, and disables bulk indexing.
     #[serde(default)]
@@ -129,6 +146,9 @@ impl Default for RealVaultConfig {
             sync_family_seq: 0,
             sync_family_head_hex: None,
             last_backup_utc: None,
+            icloud_folder_path: None,
+            icloud_last_sync_utc: None,
+            icloud_device_cursors: BTreeMap::new(),
             high_isolation_mode: false,
         }
     }
@@ -950,6 +970,9 @@ impl EncryptedStore {
             sync_family_seq: 0,
             sync_family_head_hex: None,
             last_backup_utc: None,
+            icloud_folder_path: old_cfg.icloud_folder_path.clone(),
+            icloud_last_sync_utc: None,
+            icloud_device_cursors: BTreeMap::new(),
             high_isolation_mode: old_cfg.high_isolation_mode,
         };
 
@@ -1872,6 +1895,109 @@ impl EncryptedStore {
             pbee_sealed_count: cfg.pbee_record_ids.len(),
             has_recovery_kit: cfg.has_recovery_kit || self.has_recovery_slot_configured(),
         })
+    }
+
+    /// Decrypts every attachment belonging to a single chamber (used by folder E2EE sync).
+    pub fn list_chamber_decrypted_attachments(
+        &self,
+        keys: &UnlockedKeys,
+        chamber: &str,
+    ) -> Result<Vec<EncryptedAttachmentPayload>, String> {
+        let tag = keys.chamber_bucket_tag(chamber);
+        let mut key = keys.chamber_key(chamber);
+        let mut stmt = self
+            .conn
+            .prepare(
+                "SELECT attachment_id, record_id, bucket_tag, nonce, blob
+                 FROM attachments WHERE bucket_tag = ?1",
+            )
+            .map_err(|e| format!("Failed querying chamber attachments: {e}"))?;
+        let rows = stmt
+            .query_map(params![tag.as_slice()], parse_raw_attachment_row)
+            .map_err(|e| format!("Failed mapping chamber attachments: {e}"))?;
+        let mut out = Vec::new();
+        for r in rows {
+            let raw = r.map_err(|e| format!("Attachment row read error: {e}"))?;
+            if let Ok(plain) = decrypt_attachment_aead(
+                &key,
+                &raw.id,
+                &raw.bucket_tag,
+                &raw.nonce,
+                &raw.blob,
+            ) && let Ok(payload) = serde_json::from_slice::<EncryptedAttachmentPayload>(&plain)
+            {
+                out.push(payload);
+            }
+        }
+        key.zeroize();
+        Ok(out)
+    }
+
+    /// Inserts an already-decrypted synced attachment preserving its original `attachment_id`,
+    /// `record_id`, and `created_at` metadata. Returns `Ok(true)` if inserted or `Ok(false)` if
+    /// that `attachment_id` already exists in this chamber (idempotent across multi-Mac syncs).
+    pub fn upsert_synced_attachment(
+        &self,
+        keys: &UnlockedKeys,
+        payload: &EncryptedAttachmentPayload,
+    ) -> Result<bool, String> {
+        if keys.mode != VaultMode::Real {
+            return Err("Synced attachment import is barred in Travel Decoy mode.".into());
+        }
+        crate::crypto::validate_object_id(&payload.meta.id)?;
+        crate::crypto::validate_object_id(&payload.meta.record_id)?;
+        if payload.data.len() > MAX_ATTACHMENT_BYTES {
+            return Err(format!(
+                "Synced attachment exceeds maximum size of {} MiB",
+                MAX_ATTACHMENT_BYTES / (1024 * 1024)
+            ));
+        }
+
+        let chamber = payload.meta.chamber.as_str();
+        let bucket_tag = keys.chamber_bucket_tag(chamber);
+        let existing_tag: Option<Vec<u8>> = self
+            .conn
+            .query_row(
+                "SELECT bucket_tag FROM attachments WHERE attachment_id = ?1",
+                params![payload.meta.id],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Failed checking existing attachment: {e}"))?;
+        if let Some(tag) = existing_tag {
+            if tag.as_slice() == bucket_tag.as_slice() {
+                return Ok(false);
+            }
+            return Err("Refused cross-chamber attachment ID collision during sync".into());
+        }
+
+        let json = serde_json::to_vec(payload)
+            .map_err(|e| format!("Attachment serialize error: {e}"))?;
+        let mut chamber_key = keys.chamber_key(chamber);
+        let (nonce, blob) =
+            encrypt_attachment_aead(&chamber_key, &payload.meta.id, &bucket_tag, &json)?;
+        chamber_key.zeroize();
+
+        self.conn
+            .execute(
+                "INSERT INTO attachments (attachment_id, record_id, bucket_tag, nonce, blob)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    payload.meta.id,
+                    payload.meta.record_id,
+                    bucket_tag.as_slice(),
+                    nonce.as_slice(),
+                    blob.as_slice(),
+                ],
+            )
+            .map_err(|e| format!("Failed storing synced attachment: {e}"))?;
+        Ok(true)
+    }
+
+    /// Validates read-only that `db_path` is a genuine, initialized Vahren SQLite vault snapshot.
+    pub fn is_valid_initialized_vault_file(db_path: &Path) -> Result<bool, String> {
+        let ro = Self::open_readonly(db_path)?;
+        ro.is_initialized()
     }
 
     /// Decrypts every attachment belonging to the active unlocked Real chambers (for offline

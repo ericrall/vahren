@@ -11,6 +11,7 @@
 
 pub mod client;
 pub mod envelope;
+pub mod folder;
 pub mod hsm_gate;
 
 #[cfg(test)]

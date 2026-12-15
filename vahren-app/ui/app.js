@@ -71,6 +71,9 @@ const state = {
   syncHealth: null,
   syncRelayDraft: "",
   syncBusy: false,
+  icloudProbe: null,
+  icloudSyncBusy: false,
+  icloudLastReport: null,
   discoveredCompanions: [],
   scanningCompanions: false,
   scannedCompanionsOnce: false,
@@ -106,6 +109,8 @@ const state = {
 };
 
 let autoSaveTimer = null;
+let icloudSyncTimer = null;
+let icloudPollTicks = 0;
 let lastActivityMs = Date.now();
 let mediaRecorder = null;
 let recordedChunks = [];
@@ -403,6 +408,12 @@ async function flushSaveSilent() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = null;
   }
+  if (icloudSyncTimer) {
+    clearTimeout(icloudSyncTimer);
+    icloudSyncTimer = null;
+  }
+  state.icloudSyncBusy = false;
+  state.icloudLastReport = null;
   if (!state.dirty || !state.status || !state.status.unlocked || !isEditingNotesView()) {
     return true;
   }
@@ -434,6 +445,7 @@ async function flushSaveSilent() {
     state.detachedPbee = res.detached_pbee_records || [];
     updateListScrollOnly();
     updateSaveIndicator("Saved privately", "saved");
+    scheduleIcloudSync();
     if (state.uiMode === "proof") {
       await refreshDiskProof();
       renderProofBoxOnly();
@@ -446,12 +458,97 @@ async function flushSaveSilent() {
   }
 }
 
+async function refreshIcloudProbe() {
+  try {
+    state.icloudProbe = await invoke("icloud_drive_probe");
+  } catch {
+    state.icloudProbe = null;
+  }
+}
+
+function scheduleIcloudSync() {
+  if (
+    !state.status ||
+    !state.status.unlocked ||
+    state.status.mode !== "real" ||
+    !state.status.icloud_folder_path
+  ) {
+    return;
+  }
+  if (icloudSyncTimer) clearTimeout(icloudSyncTimer);
+  icloudSyncTimer = setTimeout(() => {
+    icloudSyncTimer = null;
+    runBackgroundIcloudSync({ writeSnapshot: true, silent: true, reloadIfPulled: true });
+  }, 3500);
+}
+
+async function runBackgroundIcloudSync({ writeSnapshot = false, silent = true, reloadIfPulled = true } = {}) {
+  if (
+    state.icloudSyncBusy ||
+    !state.status ||
+    !state.status.unlocked ||
+    state.status.mode !== "real" ||
+    !state.status.icloud_folder_path
+  ) {
+    return null;
+  }
+  state.icloudSyncBusy = true;
+  if (!silent) render();
+  try {
+    const report = await invoke("sync_icloud_now", { writeSnapshot });
+    state.icloudSyncBusy = false;
+    if (!report) {
+      if (!silent) render();
+      return null;
+    }
+    state.icloudLastReport = report;
+    state.status = await invoke("vault_status").catch(() => state.status);
+    const pulled =
+      (report.pulled_inner_frames || 0) +
+      (report.pulled_family_frames || 0) +
+      (report.pulled_attachments || 0);
+    const pushed =
+      (report.pushed_inner_frames || 0) +
+      (report.pushed_family_frames || 0) +
+      (report.pushed_attachments || 0);
+    if (pulled > 0 && reloadIfPulled && isJournalTab(state.activeTab) && !state.dirty) {
+      await loadActiveChamber();
+      showToast(
+        `Synced ${pulled} encrypted update${pulled === 1 ? "" : "s"} from iCloud Drive${report.conflict_copies_created ? ` (${report.conflict_copies_created} conflict copy kept)` : ""}.`,
+        "success"
+      );
+      render();
+    } else if (!silent) {
+      const snapStr = report.snapshot_bytes ? ` · Snapshot ${fmtBytes(report.snapshot_bytes)}` : "";
+      showToast(
+        `Encrypted sync complete (+${pushed} sent, +${pulled} received${snapStr}).`,
+        "success"
+      );
+      render();
+    } else if (state.activeTab === "settings") {
+      render();
+    }
+    return report;
+  } catch (err) {
+    state.icloudSyncBusy = false;
+    if (!silent) {
+      showToast(String(err), "error");
+      render();
+    }
+    return null;
+  }
+}
+
 async function refreshStatusAndView() {
   state.status = await invoke("vault_status");
   try {
     state.touchId = await invoke("touchid_status");
   } catch {
     state.touchId = { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" };
+  }
+
+  if (!state.status.initialized) {
+    await refreshIcloudProbe();
   }
 
   if (state.status.unlocked) {
@@ -474,6 +571,9 @@ async function refreshStatusAndView() {
           if (state.activeTab === "settings") render();
         })
         .catch(() => {});
+    }
+    if (state.status.mode === "real" && state.status.icloud_folder_path) {
+      runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
     }
   }
   syncBodyAura();
@@ -793,8 +893,28 @@ function renderAuthScreen() {
 
           ${setupBodyHtml}
 
+          ${
+            state.icloudProbe && state.icloudProbe.snapshot_found
+              ? `<div style="margin:18px 0 6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.4);background:rgba(16,185,129,0.07);">
+                   <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Existing Encrypted Vault Found in iCloud Drive</div>
+                   <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                     ${
+                       state.icloudProbe.snapshot_evicted
+                         ? "Your encrypted Vahren snapshot is stored in iCloud Drive and ready to download onto this Mac."
+                         : `Encrypted snapshot (${fmtBytes(state.icloudProbe.snapshot_bytes || 0)}${state.icloudProbe.frame_count ? ` · ${state.icloudProbe.frame_count} sync frames` : ""}) detected in iCloud Drive / Vahren.`
+                     }
+                     Restore it locally and unlock with your Backup Password or 24-word Backup Key.
+                   </p>
+                   <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>
+                     ${state.busy ? "Restoring…" : "Restore from iCloud Drive"}
+                   </button>
+                 </div>`
+              : ""
+          }
+
           <div class="auth-quiet-links">
             <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">New here? What "truly secure" means in 60 seconds</button>
+            <button type="button" class="text-link-btn" id="btnRestoreFromFolderAuth">Restore from an encrypted sync folder (iCloud / Dropbox / USB)…</button>
             <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
           <div class="auth-footnote">
@@ -1094,6 +1214,14 @@ function renderRealWorkspace() {
       : isRemotePresence
         ? "Home Box Offline"
         : "USB Key Unplugged";
+  }
+  if (s.icloud_folder_path) {
+    const syncTag = state.icloudSyncBusy
+      ? "Syncing…"
+      : s.icloud_folder_path === "icloud://Vahren"
+        ? "iCloud E2EE"
+        : "Folder E2EE";
+    auraLabel = `${auraLabel} · ${syncTag}`;
   }
 
   const navHtml = REAL_TABS.map((t) => {
@@ -2041,6 +2169,66 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
+        <h3>
+          iCloud Drive Backup &amp; Multi-Mac Sync
+          ${
+            s.icloud_folder_path
+              ? `<span class="nav-tag emerald" style="margin-left:6px;">Active · Zero-Trust E2EE</span>`
+              : `<span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span>`
+          }
+        </h3>
+        <p style="margin-bottom:12px;">
+          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically mirroring atomic encrypted snapshots and 4 KiB hash-chained sync frames to iCloud Drive or any synced folder. Encrypted with your key before leaving this Mac so Apple cannot read a single word. Travel Decoy is structurally excluded.
+        </p>
+        ${
+          s.icloud_folder_path
+            ? `<div class="mono-box" style="margin-bottom:12px;">
+                 Folder: <strong>${esc(s.icloud_folder_path === "icloud://Vahren" ? "iCloud Drive / Vahren" : s.icloud_folder_path)}</strong>
+                 ${s.icloud_folder_path === "icloud://Vahren" && state.icloudProbe && state.icloudProbe.default_folder_path ? `<span class="proof-only"><br/>Path: ${esc(state.icloudProbe.default_folder_path)}</span>` : ""}
+                 ${s.icloud_last_sync_utc ? `<br/>Last Synced: ${esc(s.icloud_last_sync_utc.slice(0, 19).replace("T", " "))} UTC` : ""}
+                 ${
+                   state.icloudLastReport
+                     ? `<br/>Device: <code>${esc(state.icloudLastReport.device_id)}</code>${state.icloudLastReport.snapshot_bytes ? ` · Snapshot: ${fmtBytes(state.icloudLastReport.snapshot_bytes)}` : ""}${state.icloudLastReport.pending_icloud_stubs > 0 ? ` · ${state.icloudLastReport.pending_icloud_stubs} downloading from iCloud` : ""}`
+                     : ""
+                 }
+               </div>
+               <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);">
+                 To add a second Mac, install Vahren on it and click <strong>Restore from iCloud Drive</strong> on the welcome screen, then unlock with your Backup Password or 24-word Backup Key.
+               </p>
+               <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                 <button type="button" class="btn btn-gold btn-sm" id="btnSyncIcloudNow" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Syncing…" : "Sync Now"}</button>
+                 <button type="button" class="btn btn-sm" id="btnRevealIcloudFolder">Reveal in Finder</button>
+                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy ? "disabled" : ""}>Change Folder…</button>
+                 <button type="button" class="btn btn-danger btn-sm" id="btnDisableIcloudSync" ${state.icloudSyncBusy ? "disabled" : ""}>Turn Off</button>
+               </div>`
+            : `${
+                !s.has_passphrase && !s.has_recovery_kit
+                  ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(217,171,84,0.5);">
+                       <strong>Add a Backup Password or 24-word Backup Key first.</strong><br/>
+                       Touch ID keys stay locked strictly to this Mac's hardware, so a second Mac needs your Backup Password or Backup Key to unlock your iCloud Drive copy.
+                       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+                         <button type="button" class="btn btn-gold btn-sm" id="btnIcloudJumpPw">Add Backup Password</button>
+                         <button type="button" class="btn btn-sm" id="btnIcloudJumpKit">Generate 24-Word Backup Key</button>
+                       </div>
+                     </div>`
+                  : ""
+              }
+               <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                 ${
+                   !state.icloudProbe || state.icloudProbe.icloud_drive_available
+                     ? `<button type="button" class="btn btn-gold" id="btnEnableIcloudDefault" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit) ? "disabled" : ""}>
+                          ${state.icloudSyncBusy ? "Encrypting & syncing…" : "Turn On iCloud Drive Backup & Sync"}
+                        </button>`
+                     : `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">iCloud Drive folder not detected on this Mac (enable it in System Settings or pick another folder).</span>`
+                 }
+                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit) ? "disabled" : ""}>
+                   Choose Another Folder (Dropbox / Drive / NAS)…
+                 </button>
+               </div>`
+        }
+      </div>
+
+      <div class="card">
         <h3>Backups, Export &amp; Import</h3>
         <p>
           Keep a safe backup copy on an external drive or cloud folder (already locked with your password), export a readable copy anytime, or bring in older notes.
@@ -2548,7 +2736,7 @@ function renderModal() {
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
-            This crypto-shreds all wrapped header keys, removes Touch ID Keychain access, and deletes every note, attachment, and Decoy entry in this vault file:
+            This crypto-shreds all wrapped header keys, removes Touch ID Keychain access, and deletes every note, attachment, and Decoy entry in this local vault file (any iCloud Drive or external backup folder is left untouched):
           </p>
           <div class="mono-box">${esc(dbPath)}</div>
           <form id="destroyVaultForm">
@@ -3244,6 +3432,40 @@ function bindAuthEvents() {
 
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_vault_from_icloud");
+      state.busy = false;
+      await refreshStatusAndView();
+      showToast("Encrypted vault restored locally from iCloud Drive. Unlock with your Backup Password or Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("btnRestoreFromFolderAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      const restored = await invoke("restore_vault_from_folder_dialog");
+      state.busy = false;
+      if (restored) {
+        await refreshStatusAndView();
+        showToast("Encrypted vault restored locally from folder. Unlock with your Backup Password or Backup Key.", "success");
+      } else {
+        render();
+      }
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
   document.getElementById("btnHeirRecoveryLocked")?.addEventListener("click", openEnvelopeCollector);
   document.getElementById("btnDestroyVaultLocked")?.addEventListener("click", () => {
     openModal({ type: "destroy_vault", error: "" });
@@ -3327,6 +3549,7 @@ function bindWorkspaceEvents() {
           state.aiStatus = await invoke("probe_local_ai");
           state.localModels = await invoke("local_models_status");
           state.updater = await invoke("updater_status");
+          await refreshIcloudProbe();
         } catch {}
       }
       render();
@@ -3573,6 +3796,7 @@ function bindWorkspaceEvents() {
       });
       if (meta) {
         await loadRecordSideData();
+        scheduleIcloudSync();
         showToast(`Attached "${meta.filename}" privately.`, "success");
         render();
       }
@@ -4092,6 +4316,86 @@ function bindWorkspaceEvents() {
 
   document.getElementById("btnBackupVault")?.addEventListener("click", runBackupVault);
 
+  // iCloud Drive Backup & Multi-Mac E2EE Sync
+  document.getElementById("btnIcloudJumpPw")?.addEventListener("click", () => {
+    document.getElementById("initBackupPw")?.focus();
+    document.getElementById("initBackupPw")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  document.getElementById("btnIcloudJumpKit")?.addEventListener("click", async () => {
+    try {
+      state.inlineRecoveryKit = await invoke("generate_recovery_kit_inline");
+      state.status = await invoke("vault_status");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnEnableIcloudDefault")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.icloudSyncBusy = true;
+    render();
+    try {
+      const [status, report] = await invoke("enable_icloud_sync_default");
+      state.status = status;
+      state.icloudLastReport = report;
+      state.icloudSyncBusy = false;
+      await refreshIcloudProbe();
+      showToast(
+        `iCloud Drive backup & sync active (snapshot ${fmtBytes(report.snapshot_bytes || 0)}).`,
+        "success"
+      );
+      render();
+    } catch (err) {
+      state.icloudSyncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnEnableIcloudCustom")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.icloudSyncBusy = true;
+    render();
+    try {
+      const res = await invoke("enable_icloud_sync_custom_dialog");
+      state.icloudSyncBusy = false;
+      if (res) {
+        const [status, report] = res;
+        state.status = status;
+        state.icloudLastReport = report;
+        showToast(
+          `Encrypted folder backup & sync active at ${report.folder_path}.`,
+          "success"
+        );
+      }
+      render();
+    } catch (err) {
+      state.icloudSyncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnSyncIcloudNow")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    await runBackgroundIcloudSync({ writeSnapshot: true, silent: false, reloadIfPulled: true });
+  });
+  document.getElementById("btnRevealIcloudFolder")?.addEventListener("click", async () => {
+    try {
+      await invoke("reveal_icloud_folder");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnDisableIcloudSync")?.addEventListener("click", async () => {
+    try {
+      state.status = await invoke("disable_icloud_sync");
+      state.icloudLastReport = null;
+      showToast("Automatic iCloud Drive sync turned off (existing encrypted backup files were kept).", "info");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
   document.getElementById("idleLockSelect")?.addEventListener("change", async (e) => {
     const mins = Number(e.target.value);
     try {
@@ -4103,6 +4407,40 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_vault_from_icloud");
+      state.busy = false;
+      await refreshStatusAndView();
+      showToast("Encrypted vault restored locally from iCloud Drive. Unlock with your Backup Password or Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("btnRestoreFromFolderAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      const restored = await invoke("restore_vault_from_folder_dialog");
+      state.busy = false;
+      if (restored) {
+        await refreshStatusAndView();
+        showToast("Encrypted vault restored locally from folder. Unlock with your Backup Password or Backup Key.", "success");
+      } else {
+        render();
+      }
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
   document.getElementById("btnOpenSharedRecovery")?.addEventListener("click", async () => {
     await flushSaveSilent();
     state.activeTab = "family-estate";
@@ -4390,7 +4728,9 @@ async function startVoiceRecording() {
           } else {
             showToast(`Voice note saved privately (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
           }
+          scheduleIcloudSync();
         } else {
+          scheduleIcloudSync();
           showToast(`Voice note saved privately to original note (${fmtBytes(saved.attachment.size_bytes)}).`, "success");
         }
       } catch (err) {
@@ -4421,6 +4761,12 @@ async function saveActiveEntry() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = null;
   }
+  if (icloudSyncTimer) {
+    clearTimeout(icloudSyncTimer);
+    icloudSyncTimer = null;
+  }
+  state.icloudSyncBusy = false;
+  state.icloudLastReport = null;
   state.busy = true;
   render();
   try {
@@ -4438,6 +4784,7 @@ async function saveActiveEntry() {
     state.busy = false;
     await loadActiveChamber();
     state.status = await invoke("vault_status");
+    scheduleIcloudSync();
     showToast(
       saved.pbee_sealed ? "Saved with two-half presence protection." : "Saved privately.",
       "success"
@@ -4459,6 +4806,7 @@ async function trashActiveEntry() {
     await invoke("trash_entry", { chamber, recordId: id });
     state.selectedId = null;
     await loadActiveChamber();
+    scheduleIcloudSync();
     render();
     showToast("Moved to Trash.", "info", {
       label: "Undo",
@@ -4489,6 +4837,7 @@ async function restoreActiveEntry() {
     state.listSubView = "active";
     state.selectedId = id;
     await loadActiveChamber();
+    scheduleIcloudSync();
     showToast("Note restored.", "success");
     render();
   } catch (err) {
@@ -4563,6 +4912,12 @@ function scrubAllSensitiveUiState() {
     clearTimeout(autoSaveTimer);
     autoSaveTimer = null;
   }
+  if (icloudSyncTimer) {
+    clearTimeout(icloudSyncTimer);
+    icloudSyncTimer = null;
+  }
+  state.icloudSyncBusy = false;
+  state.icloudLastReport = null;
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
     try {
       mediaRecorder.onstop = null;
@@ -4643,6 +4998,9 @@ async function lockNow(reason = "Vault locked.", constitutionalLockdown = false)
   try {
     if (!constitutionalLockdown) {
       await flushSaveSilent();
+      if (state.status && state.status.unlocked && state.status.mode === "real" && state.status.icloud_folder_path) {
+        await invoke("sync_icloud_now", { writeSnapshot: true }).catch(() => {});
+      }
     }
     scrubAllSensitiveUiState();
     state.status = await invoke("lock_sanctuary", { constitutionalLockdown });
@@ -4718,6 +5076,17 @@ setInterval(async () => {
         );
       }
     } catch {}
+  }
+  icloudPollTicks += 1;
+  if (
+    icloudPollTicks % 10 === 0 &&
+    state.status.mode === "real" &&
+    state.status.icloud_folder_path &&
+    !state.dirty &&
+    !state.icloudSyncBusy &&
+    document.visibilityState === "visible"
+  ) {
+    runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
   }
 }, 3000);
 

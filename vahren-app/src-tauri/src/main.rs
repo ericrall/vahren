@@ -23,6 +23,11 @@ use vahren_sync::client::{
     BackupUploadReceipt, LiveSyncReport, RelayHealth, backup_vault_to_relay, check_relay_health,
     derive_estate_backup_id_hex, sync_vault_with_relay,
 };
+use vahren_sync::folder::{
+    FolderSyncReport, ICLOUD_DEFAULT_SENTINEL, ICloudDriveProbe, SNAPSHOT_FILENAME,
+    probe_icloud_drive, resolve_sync_folder_path, restore_snapshot_to_local,
+    sync_vault_with_folder,
+};
 use vahren_vault::counsel::{CounselExportSummary, CounselRecipientRole};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
@@ -85,6 +90,17 @@ struct AppState {
     picked_shard_paths: Arc<Mutex<HashMap<String, PathBuf>>>,
     active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>>,
     optical_decoder: Arc<Mutex<AnimatedUrDecoder>>,
+    icloud_sync_in_flight: Arc<AtomicBool>,
+}
+
+struct AtomicFlagResetGuard {
+    flag: Arc<AtomicBool>,
+}
+
+impl Drop for AtomicFlagResetGuard {
+    fn drop(&mut self) {
+        self.flag.store(false, Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2244,6 +2260,248 @@ async fn upload_encrypted_backup_to_relay(
     .map_err(|e| format!("Backup upload task failed: {e}"))?
 }
 
+fn require_backup_unlock_method_for_icloud(vault: &Arc<Mutex<SanctuaryVault>>) -> Result<(), String> {
+    let guard = vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let st = guard.status()?;
+    if !st.unlocked || st.mode != Some(VaultMode::Real) {
+        return Err("Unlock your vault to configure iCloud Drive backup & sync.".into());
+    }
+    if !st.has_passphrase && !st.has_recovery_kit {
+        return Err(
+            "Add a Backup Password or print your 24-word Backup Key before turning on iCloud Drive sync so you can unlock your backup on another Mac."
+                .into(),
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn icloud_drive_probe() -> ICloudDriveProbe {
+    probe_icloud_drive(None)
+}
+
+#[tauri::command]
+async fn enable_icloud_sync_default(
+    state: State<'_, AppState>,
+) -> Result<(VaultStatus, FolderSyncReport), String> {
+    require_backup_unlock_method_for_icloud(&state.vault)?;
+    if state
+        .icloud_sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An iCloud Drive sync is already running. Please wait a moment.".into());
+    }
+    let _reset = AtomicFlagResetGuard {
+        flag: state.icloud_sync_in_flight.clone(),
+    };
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let report = sync_vault_with_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL, true)?;
+        let status = guard.status()?;
+        Ok((status, report))
+    })
+    .await
+    .map_err(|e| format!("iCloud Drive sync setup failed: {e}"))?
+}
+
+#[tauri::command]
+async fn enable_icloud_sync_custom_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<(VaultStatus, FolderSyncReport)>, String> {
+    require_backup_unlock_method_for_icloud(&state.vault)?;
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Choose Encrypted Backup & Multi-Mac Sync Folder")
+            .pick_folder()
+    })
+    .await?;
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    if state
+        .icloud_sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("A folder sync is already running. Please wait a moment.".into());
+    }
+    let _reset = AtomicFlagResetGuard {
+        flag: state.icloud_sync_in_flight.clone(),
+    };
+    let vault = state.vault.clone();
+    let folder_str = folder.to_string_lossy().to_string();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let report = sync_vault_with_folder(&mut guard, &folder_str, true)?;
+        let status = guard.status()?;
+        Ok::<_, String>((status, report))
+    })
+    .await
+    .map_err(|e| format!("Folder sync setup failed: {e}"))??;
+    Ok(Some(out))
+}
+
+#[tauri::command]
+fn disable_icloud_sync(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let mut cfg = guard.load_real_config()?;
+    cfg.icloud_folder_path = None;
+    guard.save_real_config(&cfg)?;
+    guard.status()
+}
+
+#[tauri::command]
+async fn sync_icloud_now(
+    state: State<'_, AppState>,
+    write_snapshot: Option<bool>,
+) -> Result<Option<FolderSyncReport>, String> {
+    let folder_spec = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status()?;
+        if !st.unlocked || st.mode != Some(VaultMode::Real) {
+            return Ok(None);
+        }
+        match st.icloud_folder_path {
+            Some(p) if !p.trim().is_empty() => p,
+            _ => return Ok(None),
+        }
+    };
+
+    if state
+        .icloud_sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(None);
+    }
+    let _reset = AtomicFlagResetGuard {
+        flag: state.icloud_sync_in_flight.clone(),
+    };
+
+    let vault = state.vault.clone();
+    let snap = write_snapshot.unwrap_or(true);
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        // Re-check unlocked real mode inside blocking task in case vault locked while queued
+        let st = guard.status()?;
+        if !st.unlocked || st.mode != Some(VaultMode::Real) {
+            return Ok(None);
+        }
+        sync_vault_with_folder(&mut guard, &folder_spec, snap).map(Some)
+    })
+    .await
+    .map_err(|e| format!("iCloud Drive sync task failed: {e}"))??;
+    Ok(report)
+}
+
+#[tauri::command]
+fn reveal_icloud_folder(state: State<'_, AppState>) -> Result<(), String> {
+    require_real_unlocked(&state.vault)?;
+    let spec = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard
+            .load_real_config()?
+            .icloud_folder_path
+            .ok_or_else(|| "iCloud Drive folder sync is not enabled.".to_string())?
+    };
+    let resolved = resolve_sync_folder_path(&spec)?;
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&resolved)
+            .spawn()
+            .map_err(|e| format!("Could not open folder in Finder: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!("Sync folder is located at {}", resolved.display()))
+    }
+}
+
+async fn install_restored_snapshot_into_app(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    snapshot_path: PathBuf,
+) -> Result<VaultStatus, String> {
+    let local_db_path = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        if guard.status()?.initialized {
+            return Err(
+                "This Mac already has an initialized vault. Use More options -> Destroy This Vault or Switch Vault File first."
+                    .into(),
+            );
+        }
+        guard.db_path().to_path_buf()
+    };
+
+    let dest_for_task = local_db_path.clone();
+    let reopened = tauri::async_runtime::spawn_blocking(move || {
+        restore_snapshot_to_local(&snapshot_path, &dest_for_task)?;
+        SanctuaryVault::open(&dest_for_task)
+    })
+    .await
+    .map_err(|e| format!("Restore snapshot task failed: {e}"))??;
+
+    let status = reopened.status()?;
+    state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let _ = guard.lock();
+    *guard = reopened;
+    sync_window_title(app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn restore_vault_from_icloud(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, String> {
+    let dir = resolve_sync_folder_path(ICLOUD_DEFAULT_SENTINEL)?;
+    let snap = dir.join(SNAPSHOT_FILENAME);
+    install_restored_snapshot_into_app(&app, &state, snap).await
+}
+
+#[tauri::command]
+async fn restore_vault_from_folder_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<VaultStatus>, String> {
+    let picked = run_on_main_dialog(app.clone(), || {
+        rfd::FileDialog::new()
+            .set_title("Choose Vahren Sync Folder (Containing vahren-vault-snapshot.db)")
+            .pick_folder()
+    })
+    .await?;
+    let Some(folder) = picked else {
+        return Ok(None);
+    };
+    let snap = folder.join(SNAPSHOT_FILENAME);
+    let st = install_restored_snapshot_into_app(&app, &state, snap).await?;
+    Ok(Some(st))
+}
+
 fn main() {
     if std::env::var("VAHREN_DIAG_TOUCHID").as_deref() == Ok("1") {
         let kc = vahren_macos_keychain::status("vahren-diag-probe");
@@ -2267,6 +2525,7 @@ fn main() {
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
         active_transfer: Arc::new(Mutex::new(None)),
         optical_decoder: Arc::new(Mutex::new(AnimatedUrDecoder::new())),
+        icloud_sync_in_flight: Arc::new(AtomicBool::new(false)),
     };
 
     tauri::Builder::default()
@@ -2358,6 +2617,14 @@ fn main() {
             probe_sync_relay,
             run_live_sync,
             upload_encrypted_backup_to_relay,
+            icloud_drive_probe,
+            enable_icloud_sync_default,
+            enable_icloud_sync_custom_dialog,
+            disable_icloud_sync,
+            sync_icloud_now,
+            reveal_icloud_folder,
+            restore_vault_from_icloud,
+            restore_vault_from_folder_dialog,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vahren desktop sanctuary");
