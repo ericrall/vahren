@@ -831,7 +831,7 @@
         voiceRecording: false,
 
         // Constitutional Lockdown & Zero-Tell Decoy
-        truePassphrase: 'quiet-cedar-river-9',
+        truePassphrase: 'amber-cedar-river-9',
         decoyPassphrase: 'airport-coffee-12',
         decoyEnabled: true,
         decoyMode: false,
@@ -850,7 +850,7 @@
             tierUsed: 'home',
             title: 'Stepping back to build something honest',
             body: 'I realized today I cannot build a true sanctuary if an exit timeline sits behind every decision. Writing here feels completely different when I know neither a server nor a future buyer holds my words.',
-            aiReflection: 'Quiet reflection (Home Box, offline): Across 14 entries since September, your sharpest clarity always arrives when alignment comes before speed.'
+            aiReflection: 'Local reflection (Home Box, offline): Across 14 entries since September, your sharpest clarity always arrives when alignment comes before speed.'
           },
           {
             id: 'e2',
@@ -882,7 +882,7 @@
         shards: [
           { id: 's1', name: '1. Metal Backup Key', proofName: 'Shard 1: Forged Titanium NFC Key', location: 'Home fire safe', collected: false, kind: 'physical' },
           { id: 's2', name: '2. Home Box', proofName: 'Shard 2: Vahren Cube (SRAM PUF)', location: 'On your desk at home', collected: false, kind: 'node' },
-          { id: 's3', name: '3. Maya (Partner)', proofName: 'Shard 3: Guardian A (Blind App Shard)', location: 'Saved quietly in her app', collected: false, kind: 'guardian' },
+          { id: 's3', name: '3. Maya (Partner)', proofName: 'Shard 3: Guardian A (Blind App Shard)', location: 'Saved locally in her app', collected: false, kind: 'guardian' },
           { id: 's4', name: '4. Elena Vance, Esq.', proofName: 'Shard 4: Guardian B (Sealed Offline Packet)', location: 'Unaware of other guardians', collected: false, kind: 'guardian' },
           { id: 's5', name: '5. 30-Day Check-In Vault', proofName: 'Shard 5: Swiss Stiftung Time-Locked HSM', location: 'Geneva · releases only after 30 days', collected: false, kind: 'hsm' }
         ],
@@ -1026,15 +1026,15 @@
             const usedCloud = wantsAi && s.aiTier === 'cloud';
             const remaining = usedCloud ? Math.max(0, s.privacyPassTokens - 1) : s.privacyPassTokens;
             const reflectionMap = {
-              local: 'Quiet reflection (This Device, offline): Stored on your device only. Zero bytes left your hardware.',
-              home: 'Quiet reflection (Home Box): Indexed privately at home and split immediately back into uniform noise when you step away.',
+              local: 'Local reflection (This Device, offline): Stored on your device only. Zero bytes left your hardware.',
+              home: 'Local reflection (Home Box): Indexed privately at home and split immediately back into uniform noise when you step away.',
               cloud: 'Private Cloud Boost (OHTTP + Attested GPU): Identifiers stripped locally, 1 RFC 9576 blinded token redeemed, enclave memory wiped.'
             };
             const newEntry = {
               id: 'e' + Date.now(),
               timestamp: 'Just now',
               tierUsed: s.aiTier,
-              title: action.title.trim() || 'Quiet Note',
+              title: action.title.trim() || 'Private Note',
               body: action.body.trim(),
               aiReflection: wantsAi ? reflectionMap[s.aiTier] : null
             };
@@ -1045,7 +1045,7 @@
               entries: [newEntry, ...s.entries],
               noiseSeed: s.noiseSeed + 5,
               lastChangeSummary: wantsAi
-                ? `Saved reflection + quiet AI reply (${s.aiTier.toUpperCase()}).`
+                ? `Saved reflection + local AI reply (${s.aiTier.toUpperCase()}).`
                 : 'Saved privately with zero AI interruption (split to S_node XOR S_token).'
             };
           }
@@ -1056,7 +1056,7 @@
                 ? {
                     ...en,
                     aiReflection:
-                      'Quiet reflection (On-Device, offline): Naming your exact questions before Thursday turns midnight worry into a concrete 10-minute conversation.'
+                      'Local reflection (On-Device, offline): Naming your exact questions before Thursday turns midnight worry into a concrete 10-minute conversation.'
                   }
                 : en
             );
@@ -1502,7 +1502,7 @@
             </div>
           </div>
 
-          <h2 id="onboard-title" class="page-title" style="font-size:30px;margin-top:16px;">A quiet place that belongs only to you.</h2>
+          <h2 id="onboard-title" class="page-title" style="font-size:30px;margin-top:16px;">A private vault that belongs only to you.</h2>
           <p class="page-desc" style="margin-bottom:22px;">
             Start writing offline in one tap. Nothing leaves your device, no account is created, and you can pair a Home Box or travel passphrase whenever you're ready.
           </p>
@@ -1705,7 +1705,7 @@
 
             <div class="field">
               <label for="entryTitle">Title (optional)</label>
-              <input id="entryTitle" class="input" placeholder="A quiet headline..." />
+              <input id="entryTitle" class="input" placeholder="Note title..." />
             </div>
             <div class="field">
               <div class="between">
@@ -1722,8 +1722,8 @@
               <button type="button" class="btn btn-primary" onclick="dispatch({type:'ADD_ENTRY', title:document.getElementById('entryTitle').value, body:document.getElementById('entryBody').value, withAi:false}, 'Saved privately on your hardware')">
                 Save Privately
               </button>
-              <button type="button" class="btn" onclick="dispatch({type:'ADD_ENTRY', title:document.getElementById('entryTitle').value, body:document.getElementById('entryBody').value, withAi:true}, 'Saved + reflected quietly offline')">
-                ${ICONS.spark} Reflect Quietly
+              <button type="button" class="btn" onclick="dispatch({type:'ADD_ENTRY', title:document.getElementById('entryTitle').value, body:document.getElementById('entryBody').value, withAi:true}, 'Saved + analyzed locally offline')">
+                ${ICONS.spark} Analyze Locally
               </button>
             </div>
           </div>
@@ -1758,8 +1758,8 @@
                     </div>
                   ` : `
                     <div class="mt-12">
-                      <button type="button" class="btn" style="font-size:13px;" onclick="dispatch({type:'REFLECT_ON_ENTRY', id:'${en.id}'}, 'Quiet reflection added offline')">
-                        ${ICONS.spark} Reflect quietly
+                      <button type="button" class="btn" style="font-size:13px;" onclick="dispatch({type:'REFLECT_ON_ENTRY', id:'${en.id}'}, 'Local reflection added offline')">
+                        ${ICONS.spark} Analyze locally
                       </button>
                     </div>
                   `}

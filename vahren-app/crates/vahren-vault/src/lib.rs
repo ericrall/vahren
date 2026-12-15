@@ -251,6 +251,15 @@ impl SanctuaryVault {
         self.status()
     }
 
+    /// Permanently destroys the vault at the current path by crypto-shredding all wrapped header
+    /// keys, deleting `.touchid-wrap`, erasing `.db`/`-wal`/`-shm`, and resetting to uninitialized.
+    pub fn destroy_vault_permanently(&mut self) -> Result<VaultStatus, String> {
+        self.keys = None;
+        let _ = self.delete_touchid_wrap();
+        self.store.destroy_and_reopen(self.kdf)?;
+        self.status()
+    }
+
     pub fn change_passphrase(
         &mut self,
         current_passphrase: &str,
@@ -2009,5 +2018,36 @@ mod tests {
 
         let audit = SanctuaryVault::forensic_audit_path(&db_path).unwrap();
         assert!(audit.passed_all_forensic_checks);
+    }
+
+    #[test]
+    fn destroy_vault_crypto_shreds_and_resets_to_uninitialized() {
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("destroy-me.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+
+        let kek = crate::crypto::random_touchid_kek();
+        vault.create_sanctuary_with_touchid_kek(&kek).unwrap();
+        vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Ephemeral".into(),
+                "Must vanish on destroy.".into(),
+                false,
+            )
+            .unwrap();
+        assert!(vault.has_touchid_wrap());
+
+        let reset = vault.destroy_vault_permanently().unwrap();
+        assert!(!reset.initialized);
+        assert!(!reset.unlocked);
+        assert!(!vault.has_touchid_wrap());
+        assert!(vault.unlock_with_touchid_kek(&kek).is_err());
+
+        // Can cleanly initialize a brand-new vault at the same path afterward
+        let fresh = vault.create_sanctuary("fresh-start-pass", None).unwrap();
+        assert!(fresh.initialized);
+        assert!(fresh.unlocked);
     }
 }

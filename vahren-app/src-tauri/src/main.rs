@@ -613,6 +613,33 @@ async fn unlock_sanctuary(
 }
 
 #[tauri::command]
+fn destroy_vault(app: AppHandle, state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
+    state.ai_cancel.store(true, Ordering::Relaxed);
+    if let Ok(mut managed) = state.managed_llama.lock() {
+        managed.stop();
+    }
+    if let Ok(mut tx) = state.active_transfer.lock()
+        && let Some(handle) = tx.take()
+    {
+        handle.stop();
+    }
+    if let Ok(mut dec) = state.optical_decoder.lock() {
+        dec.reset();
+    }
+    let account = touchid_account_for(&state.vault);
+    let _ = vahren_macos_keychain::purge(&account);
+
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let status = guard.destroy_vault_permanently()?;
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
 fn lock_sanctuary(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2263,6 +2290,7 @@ fn main() {
             set_auto_updates,
             unlock_sanctuary,
             lock_sanctuary,
+            destroy_vault,
             change_passphrase,
             rotate_vault_roots,
             generate_recovery_kit_inline,

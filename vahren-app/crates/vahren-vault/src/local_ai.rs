@@ -48,7 +48,7 @@ pub enum ReflectionLens {
 impl ReflectionLens {
     pub fn label(self) -> &'static str {
         match self {
-            Self::QuietMirror => "Quiet Mirror",
+            Self::QuietMirror => "Clear Mirror",
             Self::ClarifyDecision => "Clarify a Decision",
             Self::Socratic => "Socratic Question",
         }
@@ -57,13 +57,13 @@ impl ReflectionLens {
     fn system_prompt(self) -> &'static str {
         match self {
             Self::QuietMirror => {
-                "You are a calm, grounded, strictly offline reflection companion inside Vahren Inner Hearth. Offer 2–3 brief, empathetic observations about what feels emotionally central in this entry and 1 gentle open-ended question. Never be preachy, never mention being an AI, and stay under 110 words."
+                "You are a direct, grounded, strictly offline reflection partner inside Vahren. Offer 2-3 brief, candid observations about what matters most in this entry and 1 sharp open-ended question. Never be preachy, never mention being an AI, and stay under 110 words."
             }
             Self::ClarifyDecision => {
-                "You are a crisp, calm thinking partner inside Vahren Inner Hearth. Distill this entry into: (1) What is actually in the writer's control this week, (2) The core tradeoff or unspoken fear, and (3) One small reversible next step. Keep under 120 words, direct and non-judgmental."
+                "You are a crisp, clear thinking partner inside Vahren. Distill this entry into: (1) What is actually in the writer's control this week, (2) The core tradeoff or unspoken obstacle, and (3) One concrete reversible next step. Keep under 120 words, direct and non-judgmental."
             }
             Self::Socratic => {
-                "You are a quiet Socratic companion inside Vahren Inner Hearth. Do not give advice. Offer 3 sharp, compassionate questions that help the writer examine their assumptions and clarify what they genuinely want. Keep under 95 words."
+                "You are a direct Socratic partner inside Vahren. Do not give advice. Offer 3 sharp, honest questions that help the writer test their assumptions and clarify what they genuinely want. Keep under 95 words."
             }
         }
     }
@@ -303,7 +303,7 @@ pub fn generate_weekly_thread(
     let slice = &entries[..entries.len().min(7)];
     let status = probe_local_ai(config);
 
-    let system_prompt = "You are a quiet, deeply respectful private weekly mirror inside Vahren Inner Hearth. Synthesize these recent private journal entries into four brief Markdown sections: ### Recurring Themes (3 bullets), ### Unresolved Tension (1 concise observation), ### Quiet Win (1 grounded win), and ### Question for Next Week (1 open question). Stay under 210 words.";
+    let system_prompt = "You are a direct, strictly offline weekly analyst inside Vahren. Synthesize these recent private entries into four brief Markdown sections: ### Recurring Themes (3 bullets), ### Unresolved Tension (1 concise observation), ### Concrete Win (1 grounded win), and ### Question for Next Week (1 open question). Stay under 210 words.";
     let mut compiled = String::new();
     for (idx, r) in slice.iter().enumerate() {
         let excerpt: String = r.body.chars().take(700).collect();
@@ -398,7 +398,7 @@ pub fn generate_weekly_thread(
             };
 
             let body = format!(
-                "### Your Week at a Glance ({count} recent entries · {total_words} words)\n\n### Themes You Returned To\n{tags_str}\n\n### Questions Still Sitting With You\n{q_str}\n\n### A Gentle Prompt\nRe-read your earliest and latest note from this week side by side — what shifted, and what stayed steady?",
+                "### Your Week at a Glance ({count} recent entries · {total_words} words)\n\n### Themes You Returned To\n{tags_str}\n\n### Questions Still Open\n{q_str}\n\n### Next Reflection\nRe-read your earliest and latest note from this week side by side: what shifted, and what stayed steady?",
                 count = slice.len()
             );
             Ok(WeeklyThreadSummary {
@@ -676,25 +676,25 @@ fn build_transparent_offline_reflection(
             }
         }
         ReflectionLens::Socratic => {
-            prompts.push("If someone you loved deeply wrote these exact words to you, what gentle question would you ask them first?");
+            prompts.push("If someone you trusted deeply wrote these exact words to you, what honest question would you ask them first?");
             prompts.push("What part of this situation are you carrying alone that doesn't actually belong solely on your shoulders?");
         }
         ReflectionLens::QuietMirror => {
             if lower.contains("grief") || lower.contains("miss") || lower.contains("loss") || lower.contains("sad") || lower.contains("cry") {
-                prompts.push("What small comfort or kindness do you need most tonight — without trying to fix everything yet?");
+                prompts.push("What concrete support do you need most tonight, without trying to solve everything at once?");
             }
             if lower.contains("worry") || lower.contains("anxious") || lower.contains("stress") || lower.contains("overwhelm") || lower.contains("tired") {
-                prompts.push("Which piece of what feels heavy is actually within your control this week, and what can you gently set down until tomorrow?");
+                prompts.push("Which piece of this is actually within your control this week, and what can you set aside until tomorrow?");
             }
             if lower.contains("grateful") || lower.contains("thankful") || lower.contains("happy") || lower.contains("relief") {
-                prompts.push("What tiny detail from today do you want your future self to remember?");
+                prompts.push("What specific detail from today do you want your future self to remember?");
             }
             if lower.contains('?') {
-                prompts.push("You asked an open question here — what would feel calmer if you gave yourself permission not to solve it tonight?");
+                prompts.push("You asked an open question here: what becomes clearer if you defer solving it until tomorrow?");
             }
             if prompts.is_empty() {
-                prompts.push("Re-read the first and last sentence of what you just wrote — which part feels truest right now?");
-                prompts.push("If you could set one thing down before going to sleep tonight, what would it be?");
+                prompts.push("Re-read the first and last sentence of what you just wrote: which part feels truest right now?");
+                prompts.push("If you could drop one non-essential task before tomorrow, what would it be?");
             }
         }
     }

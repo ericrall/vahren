@@ -542,6 +542,57 @@ impl EncryptedStore {
             .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
     }
 
+    /// Permanently crypto-shreds and erases the vault file at `self.db_path`:
+    /// 1. Overwrites all 3 header slots with random noise (destroying every wrapped root key),
+    ///    deletes all encrypted record & attachment rows, and compacts SQLite + WAL.
+    /// 2. Closes the SQLite handle, best-effort zero-overwrites and deletes `.db`, `-wal`, `-shm`
+    ///    (note: copy-on-write filesystems like APFS do not guarantee physical flash erasure, so
+    ///    header key destruction is the primary cryptographic guarantee).
+    /// 3. Re-initializes a fresh, empty, uninitialized SQLite file at `self.db_path`.
+    pub fn destroy_and_reopen(&mut self, kdf: KdfParams) -> Result<(), String> {
+        for slot_id in 0..=2 {
+            let chaff = random_chaff_header_slot(slot_id, kdf);
+            let _ = self.write_header_slot(&chaff);
+        }
+        let _ = self.conn.execute_batch(
+            "DELETE FROM records;
+             DELETE FROM attachments;
+             DELETE FROM vault_header;
+             VACUUM;
+             PRAGMA wal_checkpoint(TRUNCATE);",
+        );
+
+        let dummy = Connection::open_in_memory()
+            .map_err(|e| format!("Failed closing vault handle: {e}"))?;
+        let old_conn = std::mem::replace(&mut self.conn, dummy);
+        drop(old_conn);
+
+        let base = self.db_path.as_os_str();
+        let mut wal = base.to_os_string();
+        wal.push("-wal");
+        let mut shm = base.to_os_string();
+        shm.push("-shm");
+
+        for p in [self.db_path.clone(), PathBuf::from(wal), PathBuf::from(shm)] {
+            if p.exists() {
+                if let Ok(meta) = fs::metadata(&p)
+                    && meta.len() > 0
+                    && meta.len() <= 64 * 1024 * 1024
+                    && let Ok(mut f) = fs::OpenOptions::new().write(true).open(&p)
+                {
+                    use std::io::Write;
+                    let _ = f.write_all(&vec![0u8; meta.len() as usize]);
+                    let _ = f.sync_all();
+                }
+                let _ = fs::remove_file(&p);
+            }
+        }
+
+        let reopened = Self::open(&self.db_path)?;
+        self.conn = reopened.conn;
+        Ok(())
+    }
+
     pub fn is_initialized(&self) -> Result<bool, String> {
         let count: i64 = self
             .conn

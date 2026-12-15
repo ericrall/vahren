@@ -19,7 +19,7 @@ DEPLOYED_HTML = [
 FORBIDDEN_PATTERNS = [
     ("em dash", re.compile(r"—|&mdash;", re.IGNORECASE)),
     ("banned term", re.compile(
-        r"\b(PQ-KVAC|calm|thoughts|fortress|uncrackable|unhackable)\b|quiet room|proximity SDK|Companion SDK",
+        r"\b(PQ-KVAC|calm|thoughts|fortress|uncrackable|unhackable|gentle|gently|quiet|quietly|serene|soothing|peaceful)\b|quiet room|proximity SDK|Companion SDK",
         re.IGNORECASE,
     )),
     ("external script/stylesheet/tracker", re.compile(

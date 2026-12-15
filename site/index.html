@@ -569,8 +569,8 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="everyday-only">Private Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
-        <span class="proof-only">Mac v0.8.1 · iOS v1.4.0 · Open-Source Rust · NIST FIPS 203 / 205 · Touch ID First &amp; Sparkle Auto Critical Updates</span>
+        <span class="everyday-only">Zero-Trust Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
+        <span class="proof-only">Mac v0.8.2 · iOS v1.4.0 · Zero-Trust Rust · NIST FIPS 203 / 205 · Touch ID First &amp; Sparkle Auto Critical Updates</span>
       </div>
       <h1>
         <span class="everyday-only">Your digital home,<br/>with real walls.</span>
@@ -583,9 +583,9 @@
         Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), three protection levels (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval over <code>OsRng</code> XOR splitting, and Offline Phone with live Airplane Mode verification + bidirectional rateless <code>VUR1</code> fountain QR over your camera), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) across signed, Apple-notarized macOS and native SwiftUI iOS apps.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.8.1/Vahren-v0.8.1-macos-arm64.dmg">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.8.2/Vahren-v0.8.2-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (v0.8.1)
+          Download Vahren for Mac (v0.8.2)
         </a>
         <a class="btn" href="#download">
           <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
@@ -600,19 +600,19 @@
         Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app (<code>v1.0.0</code> in Apple Review, <code>v1.4.0</code> on TestFlight) · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
       </p>
       <div class="trust-strip">
+        <span>Zero-Trust · Local-First</span>
+        <span>·</span>
         <span>Apple-notarized Mac app</span>
         <span>·</span>
         <span>Native iPhone app</span>
         <span>·</span>
-        <span>3 protection levels</span>
-        <span>·</span>
-        <span>Camera-only offline QR</span>
+        <span>Air-gapped camera QR</span>
         <span>·</span>
         <span>NIST Category 5 Rust (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (Mac v0.8.1 · iOS v1.4.0 · Apache-2.0 Open Source):</strong>
+        <strong>Verifiable Engineering Status (Mac v0.8.2 · iOS v1.4.0 · Apache-2.0 Open Source):</strong>
         All 10 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>vahren-macos-updater</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, <code>v1.0.0</code> in Apple App Store Review and <code>v1.4.0</code> Build 6 on TestFlight) build with zero legacy RSA crates, zero Clippy warnings, 1-click Touch ID &amp; Face ID first-launch onboarding, EdDSA-verified Sparkle 2 automatic critical security updates (zero system profiling via <a class="inline-link" href="./appcast.xml">appcast.xml</a>), one 3-level Protection picker (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval, Offline Phone with live radio detection), one universal Scan button for Wi-Fi or bidirectional Mac webcam &amp; iPhone rateless <code>VUR1</code> fountain QR (<code>VHRNNT01</code> single notes &amp; <code>VHRNBK01</code> full vaults), 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
@@ -651,7 +651,7 @@
           </article>
 
           <article class="card">
-            <span class="tag gold">04 · Quiet Composure, Anywhere You Go</span>
+            <span class="tag gold">04 · Zero-Trust Travel &amp; Air-Gap Defense</span>
             <h3>3 protection levels, camera-only QR, Travel Decoy &amp; instant ⌘⇧L</h3>
             <p>
               Start in Everyday mode with zero accessories. Step up to <strong>Paired Phone</strong> so your iPhone approves split notes one tap at a time (or pair your own <code>vahren-node</code> Home Box), or turn a spare iPhone into a permanently <strong>Offline Phone</strong> that moves notes strictly through your camera. Travel Decoy opens an ordinary notebook on the road, and <code>⌘⇧L</code> wipes active memory and Touch ID wrapping immediately.
@@ -843,7 +843,7 @@
 
           <article class="card">
             <span class="tag blue">Keyed to Your Hand Alone</span>
-            <h3>1-Second Touch ID, Face ID &amp; Quiet Composure</h3>
+            <h3>1-Second Touch ID, Face ID &amp; Instant Lockdown</h3>
             <p>
               Opens in 1 second via Apple's Data Protection Keychain (<code>.biometryCurrentSet</code> wrapping a random 32-byte key so your raw passphrase stays off disk), with automatic screen-capture blur on iPhone. Keep an ordinary <strong>Travel Decoy</strong> room for the road, or press <code>⌘⇧L</code> on Mac to remove Touch ID wrapping and clear active memory immediately.
             </p>
@@ -945,7 +945,7 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.8.1 · Apple-Notarized Mac + Native iOS · Apache-2.0</div>
+        <div class="sec-eyebrow">v0.8.2 · Zero-Trust Mac &amp; iOS · Apache-2.0</div>
         <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
           Free, open-source, wholly on your own devices. Set up in one click with Touch ID or Face ID, stay current with EdDSA-signed automatic critical security updates (zero telemetry), and step up anytime to Paired Phone or camera-only Offline Phone protection.
@@ -953,7 +953,7 @@
 
         <div class="grid-3">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">macOS · Apple-Notarized v0.8.1</span>
+            <span class="tag gold">macOS · Apple-Notarized v0.8.2</span>
             <h3>Vahren for Mac (Apple Silicon)</h3>
             <p style="margin-bottom:12px;">
               Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with 1-click Touch ID first-launch setup, Sparkle 2 automatic critical updates (EdDSA-verified, zero profiling), 3 protection levels, and one universal camera Scan button. Install via <code>.dmg</code> or Homebrew:
@@ -963,10 +963,10 @@
               <button type="button" class="copy-btn" id="copyBrewBtn" onclick="copyBrewCmd()">Copy</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.8.1/Vahren-v0.8.1-macos-arm64.dmg">
-                Download .dmg (v0.8.1) &rarr;
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.8.2/Vahren-v0.8.2-macos-arm64.dmg">
+                Download .dmg (v0.8.2) &rarr;
               </a>
-              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.8.1" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.8.2" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
             </div>
           </div>
 
@@ -1092,7 +1092,7 @@
       <a class="footer-link" href="./privacy/">Privacy Policy</a>
       <a class="footer-link" href="https://github.com/ericrall/homebrew-vahren" target="_blank" rel="noopener">Homebrew Tap</a>
       <a class="footer-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
-      <span style="padding:0 6px;">Quiet software · Apache-2.0</span>
+      <span style="padding:0 6px;">Zero-Trust · Apache-2.0</span>
     </div>
   </footer>
 

@@ -798,7 +798,7 @@ function renderAuthScreen() {
             <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
           </div>
           <div class="auth-footnote">
-            Open-Source Rust (Apache-2.0) · Wholly on Your Mac · Quiet Software
+            Zero-Trust · Post-Quantum Rust (Apache-2.0) · Local-First on Your Mac
           </div>
         </div>
       </div>
@@ -855,6 +855,7 @@ function renderAuthScreen() {
               <button type="button" class="btn btn-sm" id="btnOpenVault">Open Another Vault…</button>
               <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
               <button type="button" class="btn btn-sm" id="btnHeirRecoveryLocked">3-of-5 Envelope Recovery…</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnDestroyVaultLocked">Destroy This Vault…</button>
             </div>
           </details>
         </div>
@@ -1371,7 +1372,7 @@ function renderJournalSplit() {
       ? `
         <div style="margin-bottom:14px;">
           <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">
-            Not sure where to begin? Pick a gentle prompt or start typing below:
+            Start typing below, or pick a template:
           </div>
           <div class="starter-grid">
             ${JOURNAL_STARTERS.map(
@@ -1429,7 +1430,7 @@ function renderJournalSplit() {
       ? state.isStreamingAi
         ? `<button type="button" class="btn btn-danger" id="btnCancelAi">Stop</button>`
         : `<select id="lensSelect" class="lens-select" aria-label="Reflection style">
-             <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Gentle Check-In</option>
+             <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Clear Mirror</option>
              <option value="clarify_decision" ${state.aiLens === "clarify_decision" ? "selected" : ""}>Untangle a Decision</option>
              <option value="socratic" ${state.aiLens === "socratic" ? "selected" : ""}>Ask a Deeper Question</option>
            </select>
@@ -1523,7 +1524,7 @@ function renderJournalSplit() {
           <div class="reflection-top">
             <div class="reflection-meta">Reflecting privately on your device…</div>
           </div>
-          <div class="reflection-body" id="streamingBody">${esc(state.streamingText || "Reading quietly…")}</div>
+          <div class="reflection-body" id="streamingBody">${esc(state.streamingText || "Analyzing locally…")}</div>
         </div>
       </div>`
     : "";
@@ -1733,28 +1734,37 @@ function renderFamilyEnvelopesPanel() {
 
   return `
     <main class="panel-scroll">
-      <div class="eyebrow emerald">EMERGENCY FAMILY ENVELOPES</div>
-      <h2 class="panel-title">Pass your Family Folder safely to loved ones.</h2>
+      <div class="eyebrow emerald">3-OF-5 SHARED RECOVERY ENVELOPES</div>
+      <h2 class="panel-title">How 3-of-5 Envelope Recovery Works</h2>
       <p class="panel-sub">
-        Create 5 sealed envelopes for trusted people or safe places. <strong>No single envelope can open anything alone.</strong> Whenever any 3 envelopes are brought together, your <strong>Shared Recovery Folder</strong> unlocks cleanly while your primary vault stays sealed forever.
+        Split access to your <strong>Shared Folder</strong> across 5 trusted people or safe places (Shamir 3-of-5 secret sharing). <strong>1 or 2 envelopes reveal 0 bits.</strong> Any 3 combined open the Shared Folder without your password, while your private <strong>My Vault</strong> stays cryptographically separate forever.
       </p>
 
+      <div class="card" style="background:var(--bg-elevated);">
+        <h3 style="margin-bottom:10px;">3 Simple Steps</h3>
+        <ol style="margin:0;padding-left:20px;color:var(--text-secondary);font-size:13.5px;line-height:1.65;">
+          <li><strong>Add shared records first:</strong> Put only what loved ones or executors should receive (wills, deeds, account map, instructions) inside the <strong>Notes &amp; Documents</strong> tab above.</li>
+          <li><strong>Create &amp; hand out 5 envelopes below:</strong> Print each 1-page envelope sheet (includes a typed <code>VHRN-…</code> Paper Code plus optional digital <code>.vahren-shard</code> file) and give 1 to each person or safe.</li>
+          <li><strong>Recover anytime with any 3 of 5:</strong> On any Mac with Vahren, open <strong>3-of-5 Envelope Recovery</strong> (on the Lock screen under <em>More options</em>, or click <em>Test Recovery</em> below), enter any 3 Paper Codes or drop 3 files, and export the Shared Folder.</li>
+        </ol>
+      </div>
+
       <div class="card">
-        <h3>1. Choose who holds your 5 envelopes</h3>
+        <h3>Step 1 · Choose who holds your 5 envelopes</h3>
         <p>
-          Each envelope includes a <strong>1-page printable letter with a Paper Envelope Code</strong> (works in a fireproof safe with zero USB drives!) plus an optional digital key file.
+          Each envelope includes a <strong>1-page printable sheet with a Paper Envelope Code</strong> (works in a fireproof safe with zero USB drives) plus an optional digital key file.
         </p>
         <div class="guardian-grid">${guardianInputs}</div>
-        <button type="button" class="btn btn-gold" id="btnGenerateShards">Create Printable Family Envelopes…</button>
+        <button type="button" class="btn btn-gold" id="btnGenerateShards">Create 5 Printable Envelopes…</button>
         ${shardsHtml}
       </div>
 
       <div class="card">
-        <h3>2. Practice opening your Family Folder (2-Minute Check)</h3>
+        <h3>Step 2 · Rehearse Recovery (30-Second Check)</h3>
         <p>
-          Try any 3 envelopes (either by picking files from any folder or pasting the printed paper codes) to see exactly what unlocks, and confirm your primary vault stays completely private.
+          Test any 3 of the 5 envelopes right now (pick files or paste Paper Codes) to see exactly what unlocks and confirm your primary vault stays locked.
         </p>
-        <button type="button" class="btn btn-primary" id="btnVerifyRecovery">Test Family Recovery Now…</button>
+        <button type="button" class="btn btn-primary" id="btnVerifyRecovery">Test 3-of-5 Recovery Now…</button>
       </div>
     </main>
   `;
@@ -1969,6 +1979,11 @@ function renderSettingsPanel() {
             tid.entitled && (tid.enrolled || tid.user_presence)
               ? tid.enabled
                 ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(tid.detail || "Data Protection Keychain KEK active (raw password is never stored).")}</p>
+                   ${
+                     tid.supported && !tid.enrolled
+                       ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-muted);">Note: macOS currently reports 0 Touch ID fingerprints to apps (this happens if Touch ID is not enrolled, the lid is closed, or macOS <code>biometrickitd</code> needs a restart via <code>sudo killall biometrickitd</code> or a reboot). Until macOS reports Touch ID available, unlock uses your Mac password.</p>`
+                       : ""
+                   }
                    <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
                 : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK in macOS Data Protection Keychain; raw password is never stored.")}</p>
                    <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
@@ -2285,9 +2300,17 @@ function renderSettingsPanel() {
             <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
             <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault File…</button>
             <button type="button" class="btn btn-sm" id="btnExportJson">Export Raw JSON…</button>
-            <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Optional 3-of-5 Shared Recovery Folder…</button>
+            <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">3-of-5 Shared Recovery Folder…</button>
           </div>
           ${pulseHtml}
+        </div>
+
+        <div class="card" style="border-color:rgba(244,63,94,0.4);">
+          <h3 style="color:var(--rose);">Danger Zone · Destroy This Vault</h3>
+          <p>
+            Permanently crypto-shreds all wrapped header keys, deletes the Touch ID KEK from macOS Keychain, wipes <code>vault.db</code> (plus <code>-wal</code> / <code>-shm</code>), and resets Vahren to first launch. <strong>Cannot be undone</strong> unless you saved an external backup.
+          </p>
+          <button type="button" class="btn btn-danger btn-sm" id="btnDestroyVaultSettings">Destroy This Vault Permanently…</button>
         </div>
       </details>
     </main>
@@ -2515,6 +2538,66 @@ function renderModal() {
         showToast(String(err), "error");
       }
     });
+  } else if (state.modal.type === "destroy_vault") {
+    const dbPath = (state.status && state.status.db_path) || "vault.db";
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:520px;border-color:rgba(244,63,94,0.45);">
+          <div class="modal-head">
+            <h2 id="modalTitle" style="color:var(--rose);">Destroy This Vault Permanently</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
+          </div>
+          <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
+            This crypto-shreds all wrapped header keys, removes Touch ID Keychain access, and deletes every note, attachment, and Decoy entry in this vault file:
+          </p>
+          <div class="mono-box">${esc(dbPath)}</div>
+          <form id="destroyVaultForm">
+            <div class="field">
+              <label for="destroyConfirmInput">Type <code>DELETE</code> to confirm permanent erasure</label>
+              <input id="destroyConfirmInput" class="input" type="text" autocomplete="off" placeholder="DELETE" required />
+            </div>
+            ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
+            <div class="modal-actions">
+              <button type="submit" class="btn btn-danger" ${state.busy ? "disabled" : ""}>
+                ${state.busy ? "Shredding & erasing…" : "Destroy Vault Permanently"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `;
+    document.getElementById("destroyConfirmInput")?.focus();
+    document.getElementById("destroyVaultForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const typed = (document.getElementById("destroyConfirmInput")?.value || "").trim();
+      if (typed !== "DELETE") {
+        state.modal.error = "Type DELETE in all caps to confirm.";
+        renderModal();
+        return;
+      }
+      state.busy = true;
+      state.modal.error = "";
+      renderModal();
+      try {
+        await invoke("destroy_vault");
+        state.busy = false;
+        state.onboardingStep = null;
+        state.onboardingUsePassword = false;
+        state.onboardingPassphrase = null;
+        state.onboardingKit = null;
+        state.records = [];
+        state.trashedRecords = [];
+        state.detachedPbee = [];
+        state.selectedId = null;
+        state.modal = null;
+        await refreshStatusAndView();
+        showToast("Vault crypto-shredded and deleted. Ready for a fresh start.", "success");
+      } catch (err) {
+        state.busy = false;
+        state.modal.error = String(err);
+        renderModal();
+      }
+    });
   } else if (state.modal.type === "envelope_collector") {
     // 3-Slot Collector Modal: fixes macOS multi-folder Finder picker & supports paper codes!
     const readyCount = state.envelopeSlots.filter(Boolean).length;
@@ -2556,7 +2639,7 @@ function renderModal() {
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
           <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
-            Add any <strong>3 different recovery envelopes</strong> below: choose each file from wherever it is saved, or type the Paper Envelope Code from a printed sheet. No password is needed.
+            <strong>How to use this:</strong> Any <strong>3 of your 5 printed envelopes</strong> unlock only your <strong>Shared Recovery Folder</strong> without your password. Choose each <code>.vahren-shard</code> file or type the printed <code>VHRN-…</code> Paper Code below. Haven't created envelopes yet? Unlock Vahren and open <em>Settings &rarr; Advanced Protection &rarr; 3-of-5 Shared Recovery Folder</em>.
           </p>
           ${slotsHtml}
           ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
@@ -3162,6 +3245,9 @@ function bindAuthEvents() {
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
   document.getElementById("btnHeirRecoveryLocked")?.addEventListener("click", openEnvelopeCollector);
+  document.getElementById("btnDestroyVaultLocked")?.addEventListener("click", () => {
+    openModal({ type: "destroy_vault", error: "" });
+  });
   document.getElementById("btnPrivacyGuideAuth")?.addEventListener("click", () => {
     openModal({ type: "privacy_guide" });
   });
@@ -4025,6 +4111,9 @@ function bindWorkspaceEvents() {
     state.selectedId = null;
     await loadActiveChamber();
     render();
+  });
+  document.getElementById("btnDestroyVaultSettings")?.addEventListener("click", () => {
+    openModal({ type: "destroy_vault", error: "" });
   });
   document.getElementById("btnPrivacyGuideSettings")?.addEventListener("click", () => {
     openModal({ type: "privacy_guide" });

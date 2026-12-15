@@ -2,6 +2,15 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.8.2] (macOS) - 2026-12-15
+### Added
+- **Permanent Destroy Vault (`destroy_vault`):** Added **Destroy This Vault** in both **Settings -> Advanced Protection (Danger Zone)** and the Lock screen's **More options** menu (requires typing `DELETE`). Overwrites all 3 header slots with random noise to crypto-shred wrapped root keys, purges the Touch ID KEK from macOS Data Protection Keychain, wipes `vault.db` / `-wal` / `-shm` / `.touchid-wrap`, and resets cleanly to first-launch onboarding.
+- **Plain-English 3-of-5 Envelope Recovery Guide:** Added a 3-step inline walkthrough to both the **3-of-5 Shared Recovery Envelopes** screen and the **3-of-5 Envelope Recovery** modal so creating, handing out, rehearsing, and opening 3-of-5 envelopes is self-explanatory.
+
+### Fixed
+- **Paper Theme Redesign:** Fixed hardcoded dark charcoal backgrounds on the top status bar (`.aura-bar`) and notes list column (`.entry-list-col`), fixed low-contrast badge and status text colors on light Paper surfaces, and changed the 4 starter cards into a balanced 2x2 grid.
+- **Sharper Zero-Trust Copy:** Removed soft wellness wording (`gentle`, `quiet`, `quietly`, etc.) across the macOS app, local AI prompts, website, privacy guide, and browser preview, enforced permanently in `scripts/check-site-sync.py`, and adopted **Zero-Trust**, **Post-Quantum**, **Local-First**, and **Air-Gapped** terminology.
+
 ## [v0.8.1] (macOS) - 2026-12-15
 ### Fixed
 - **Touch ID Default Onboarding on Macs Without Enrolled Fingerprints Yet:** First launch now defaults to the Touch ID / Mac Unlock screen on every signed, entitled Mac (`kSecAccessControlBiometryCurrentSet` when Touch ID is enrolled; `kSecAccessControlUserPresence` in macOS Data Protection Keychain with a 1-click **Set Up Touch ID in System Settings** button and automatic focus refresh when Touch ID is not yet enrolled or in clamshell mode, switching to Touch ID automatically once a fingerprint is added).
