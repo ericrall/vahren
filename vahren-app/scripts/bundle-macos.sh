@@ -22,7 +22,7 @@ if [ ! -d "$SPARKLE_CACHE/Sparkle.framework" ]; then
   tar -xf "$SPARKLE_CACHE/Sparkle-${SPARKLE_VERSION}.tar.xz" -C "$SPARKLE_CACHE"
 fi
 
-echo "Building Vahren v0.8.0 release binaries (desktop + standalone CLI + Home Box node)..."
+echo "Building Vahren v0.8.1 release binaries (desktop + standalone CLI + Home Box node)..."
 (cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
@@ -70,9 +70,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.8.0</string>
+  <string>0.8.1</string>
   <key>CFBundleVersion</key>
-  <string>8</string>
+  <string>9</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>

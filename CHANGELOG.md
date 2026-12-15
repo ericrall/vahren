@@ -2,6 +2,10 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.8.1] (macOS) - 2026-12-15
+### Fixed
+- **Touch ID Default Onboarding on Macs Without Enrolled Fingerprints Yet:** First launch now defaults to the Touch ID / Mac Unlock screen on every signed, entitled Mac (`kSecAccessControlBiometryCurrentSet` when Touch ID is enrolled; `kSecAccessControlUserPresence` in macOS Data Protection Keychain with a 1-click **Set Up Touch ID in System Settings** button and automatic focus refresh when Touch ID is not yet enrolled or in clamshell mode, switching to Touch ID automatically once a fingerprint is added).
+
 ## [v0.8.0] (macOS) - 2026-12-15
 ### Added
 - **Touch ID Default First-Launch Onboarding (macOS):** First launch on Touch ID-capable signed builds now defaults to 1-click **Create My Vault with Touch ID**, generating a CSPRNG 256-bit vault root wrapped behind Apple's `.biometryCurrentSet` Data Protection Keychain KEK (leaving Header Slot 0 as uniform chaff until the user optionally adds a Backup Password via `set_initial_passphrase` or prints their 24-word Backup Key). Includes self-lockout protection on `touchid_disable` and `⌘⇧L` Lockdown, a warm post-first-note Safety Net banner, and a 1-click fallback to password setup (with Touch ID opt-in checked by default).

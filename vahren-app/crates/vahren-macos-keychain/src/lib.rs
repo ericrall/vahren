@@ -11,6 +11,7 @@
 pub struct KeychainTouchIdStatus {
     pub supported: bool,
     pub enrolled: bool,
+    pub user_presence: bool,
     pub entitled: bool,
     pub enabled: bool,
     pub detail: String,
@@ -25,10 +26,12 @@ mod imp {
 
     #[allow(unsafe_code)]
     unsafe extern "C" {
+        #[allow(clippy::too_many_arguments)]
         fn vahren_dpkc_status(
             account: *const std::ffi::c_char,
             out_supported: *mut i32,
             out_enrolled: *mut i32,
+            out_user_presence: *mut i32,
             out_entitled: *mut i32,
             out_enabled: *mut i32,
             detail_buf: *mut std::ffi::c_char,
@@ -65,6 +68,7 @@ mod imp {
             return KeychainTouchIdStatus {
                 supported: false,
                 enrolled: false,
+                user_presence: false,
                 entitled: false,
                 enabled: false,
                 detail: "Invalid vault account identifier.".into(),
@@ -72,6 +76,7 @@ mod imp {
         };
         let mut supported = 0i32;
         let mut enrolled = 0i32;
+        let mut user_presence = 0i32;
         let mut entitled = 0i32;
         let mut enabled = 0i32;
         let mut detail_buf = [0 as std::ffi::c_char; 512];
@@ -81,6 +86,7 @@ mod imp {
                 c_acct.as_ptr(),
                 &mut supported,
                 &mut enrolled,
+                &mut user_presence,
                 &mut entitled,
                 &mut enabled,
                 detail_buf.as_mut_ptr(),
@@ -90,6 +96,7 @@ mod imp {
         KeychainTouchIdStatus {
             supported: supported != 0,
             enrolled: enrolled != 0,
+            user_presence: user_presence != 0,
             entitled: entitled != 0,
             enabled: enabled != 0,
             detail: read_cstr(&detail_buf),
@@ -171,6 +178,7 @@ mod imp {
         KeychainTouchIdStatus {
             supported: false,
             enrolled: false,
+            user_presence: false,
             entitled: false,
             enabled: false,
             detail: "Touch ID Data Protection Keychain is available on macOS only.".into(),

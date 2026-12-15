@@ -147,6 +147,7 @@ impl EnvelopeInputArg {
 struct TouchIdStatus {
     supported: bool,
     enrolled: bool,
+    user_presence: bool,
     entitled: bool,
     enabled: bool,
     detail: String,
@@ -303,6 +304,7 @@ fn current_touchid_status(vault: &Arc<Mutex<SanctuaryVault>>) -> TouchIdStatus {
     TouchIdStatus {
         supported: kc.supported,
         enrolled: kc.enrolled,
+        user_presence: kc.user_presence,
         entitled: kc.entitled,
         enabled,
         detail,
@@ -522,6 +524,22 @@ async fn set_initial_passphrase(
     })
     .await
     .map_err(|e| format!("Backup password setup failed: {e}"))?
+}
+
+#[tauri::command]
+fn open_touchid_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.Touch-ID-Settings.extension")
+            .spawn()
+            .map_err(|e| format!("Could not open Touch ID Settings: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Touch ID Settings is available on macOS only.".into())
+    }
 }
 
 #[tauri::command]
@@ -2200,6 +2218,14 @@ async fn upload_encrypted_backup_to_relay(
 }
 
 fn main() {
+    if std::env::var("VAHREN_DIAG_TOUCHID").as_deref() == Ok("1") {
+        let kc = vahren_macos_keychain::status("vahren-diag-probe");
+        println!(
+            "supported={} enrolled={} user_presence={} entitled={} enabled={} detail={}",
+            kc.supported, kc.enrolled, kc.user_presence, kc.entitled, kc.enabled, kc.detail
+        );
+        return;
+    }
     let path = default_vault_path();
     let vault = SanctuaryVault::open(&path).expect("failed to open Vahren SQLite sanctuary");
     let state = AppState {
@@ -2231,6 +2257,7 @@ fn main() {
             create_sanctuary,
             create_sanctuary_with_touchid,
             set_initial_passphrase,
+            open_touchid_settings,
             updater_status,
             check_for_updates,
             set_auto_updates,

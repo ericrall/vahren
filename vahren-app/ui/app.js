@@ -28,7 +28,7 @@ function detectInitialTheme() {
 
 const state = {
   status: null,
-  touchId: { supported: false, enrolled: false, enabled: false, detail: "" },
+  touchId: { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" },
   theme: detectInitialTheme(), // "paper" | "dark"
   uiMode: "calm", // "calm" | "proof" (Proof Mode toggled in Settings -> Advanced Protection or ⌘I)
   editorMode: "write", // "write" | "preview"
@@ -451,7 +451,7 @@ async function refreshStatusAndView() {
   try {
     state.touchId = await invoke("touchid_status");
   } catch {
-    state.touchId = { supported: false, enrolled: false, enabled: false, detail: "" };
+    state.touchId = { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" };
   }
 
   if (state.status.unlocked) {
@@ -671,12 +671,13 @@ function renderAuthScreen() {
 
   if (!s.initialized) {
     const tid = state.touchId || {};
-    const canUseTouchId = Boolean(tid.enrolled && tid.entitled);
+    const canUseTouchId = Boolean(tid.entitled && (tid.enrolled || tid.user_presence));
     const showTouchIdFirst = canUseTouchId && !state.onboardingUsePassword;
+    const isStrictBio = Boolean(tid.enrolled);
 
     const setupBodyHtml = showTouchIdFirst
       ? `
-          <div style="margin:20px 0 18px;">
+          <div style="margin:20px 0 14px;">
             <button type="button" class="btn btn-gold btn-full" id="btnCreateWithTouchId" style="min-height:52px;font-size:15.5px;" ${state.busy ? "disabled" : ""}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
                 <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
@@ -689,15 +690,30 @@ function renderAuthScreen() {
                 <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
                 <path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>
               </svg>
-              ${state.busy ? "Confirming Touch ID…" : "Create My Vault with Touch ID"}
+              ${
+                state.busy
+                  ? "Confirming with macOS…"
+                  : isStrictBio
+                    ? "Create My Vault with Touch ID"
+                    : "Continue with Touch ID & Mac Unlock"
+              }
             </button>
           </div>
-          <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
-            Generates a fresh 256-bit key locked strictly to this Mac's Touch ID (<code>.biometryCurrentSet</code>). Print your 1-page Backup Key on the next step or add a password anytime.
-          </p>
+          ${
+            isStrictBio
+              ? `<p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
+                   Generates a fresh 256-bit key locked strictly to this Mac's Touch ID (<code>.biometryCurrentSet</code>). Print your 1-page Backup Key on the next step or add a password anytime.
+                 </p>`
+              : `<p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
+                   Touch ID isn't enrolled in macOS System Settings yet, so macOS will use Apple Watch or your Mac login now and switch to Touch ID automatically once you add a fingerprint.
+                 </p>
+                 <div style="text-align:center;margin-bottom:14px;">
+                   <button type="button" class="btn btn-sm" id="btnOpenTouchIdSettings">Set Up Touch ID in System Settings…</button>
+                 </div>`
+          }
           ${errHtml}
           <div style="text-align:center;margin-top:6px;">
-            <button type="button" class="text-link-btn" id="btnSwitchToPwCreate">Or create with a password instead</button>
+            <button type="button" class="text-link-btn" id="btnSwitchToPwCreate">Or create with a separate password instead</button>
           </div>
         `
       : `
@@ -790,7 +806,7 @@ function renderAuthScreen() {
   }
 
   const touchIdBtnHtml = state.touchId && state.touchId.enabled
-    ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:14px;">Unlock with Touch ID</button>`
+    ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:14px;">${state.touchId.enrolled ? "Unlock with Touch ID" : "Unlock with Touch ID / Mac"}</button>`
     : "";
 
   return `
@@ -869,15 +885,15 @@ function renderOnboardingWizardStep() {
     const tid = state.touchId || {};
     const kit = state.onboardingKit;
     const touchIdCard =
-      tid.enrolled && tid.entitled
+      tid.entitled && (tid.enrolled || tid.user_presence)
         ? `<div class="card" style="margin-bottom:14px;">
-             <h3 style="margin:0 0 6px;">Unlock in 1 second with Touch ID</h3>
+             <h3 style="margin:0 0 6px;">${tid.enrolled ? "Unlock in 1 second with Touch ID" : "Unlock in 1 second with Touch ID &amp; Mac Unlock"}</h3>
              <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
-               Stores a random key behind macOS <code>.biometryCurrentSet</code> (your raw password is never stored).
+               ${esc(tid.detail || "Stores a random 32-byte key in macOS Data Protection Keychain (your raw password is never stored).")}
              </p>
              ${
                tid.enabled
-                 ? `<span class="nav-tag emerald">✓ Touch ID Enabled</span>`
+                 ? `<span class="nav-tag emerald">✓ ${tid.enrolled ? "Touch ID Active" : "Touch ID &amp; Mac Unlock Active"}</span>`
                  : `<button type="button" class="btn btn-primary" id="btnWizEnableTouchId">Turn On Touch ID</button>`
              }
            </div>`
@@ -1950,11 +1966,11 @@ function renderSettingsPanel() {
         <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
           <strong style="display:block;margin-bottom:6px;">Touch ID Quick-Unlock</strong>
           ${
-            tid.enrolled && tid.entitled
+            tid.entitled && (tid.enrolled || tid.user_presence)
               ? tid.enabled
-                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(tid.detail || "Biometry-gated Keychain KEK active (.biometryCurrentSet; raw password is never stored).")}</p>
+                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(tid.detail || "Data Protection Keychain KEK active (raw password is never stored).")}</p>
                    <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
-                : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK behind .biometryCurrentSet; raw password is never stored.")}</p>
+                : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK in macOS Data Protection Keychain; raw password is never stored.")}</p>
                    <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
                      <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
                      <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
@@ -3062,6 +3078,14 @@ function bindAuthEvents() {
       state.busy = false;
       state.authError = String(err);
       render();
+    }
+  });
+
+  document.getElementById("btnOpenTouchIdSettings")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_touchid_settings");
+    } catch (err) {
+      showToast(String(err), "error");
     }
   });
 
@@ -4975,6 +4999,24 @@ function startTransferPoll() {
     }
   }, 1500);
 }
+
+window.addEventListener("focus", () => {
+  if (state.status && !state.status.initialized && !state.busy) {
+    invoke("touchid_status")
+      .then((tid) => {
+        if (
+          !state.touchId ||
+          state.touchId.enrolled !== tid.enrolled ||
+          state.touchId.user_presence !== tid.user_presence ||
+          state.touchId.entitled !== tid.entitled
+        ) {
+          state.touchId = tid;
+          render();
+        }
+      })
+      .catch(() => {});
+  }
+});
 
 refreshStatusAndView().catch((err) => {
   document.getElementById("app").innerHTML = `<div class="boot-state">Could not open Vahren: ${esc(err)}</div>`;

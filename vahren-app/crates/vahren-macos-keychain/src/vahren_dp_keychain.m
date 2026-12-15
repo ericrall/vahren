@@ -66,6 +66,7 @@ int32_t vahren_dpkc_status(
     const char *account,
     int32_t *out_supported,
     int32_t *out_enrolled,
+    int32_t *out_user_presence,
     int32_t *out_entitled,
     int32_t *out_enabled,
     char *detail_buf,
@@ -81,6 +82,9 @@ int32_t vahren_dpkc_status(
         NSError *laErr = nil;
         BOOL enrolled = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr];
         BOOL hardware = (ctx.biometryType != LABiometryTypeNone);
+
+        LAContext *upCtx = [[LAContext alloc] init];
+        BOOL userPresence = [upCtx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:nil];
 
         // Non-interactive probe of the Data Protection Keychain (never shows Touch ID UI).
         LAContext *probeCtx = [[LAContext alloc] init];
@@ -102,23 +106,31 @@ int32_t vahren_dpkc_status(
 
         BOOL entitled = (st == errSecSuccess || st == errSecItemNotFound || st == errSecInteractionNotAllowed);
         BOOL itemPresent = (st == errSecSuccess || st == errSecInteractionNotAllowed);
+        BOOL canAuth = enrolled || userPresence;
 
         if (out_supported) *out_supported = hardware ? 1 : 0;
         if (out_enrolled) *out_enrolled = enrolled ? 1 : 0;
+        if (out_user_presence) *out_user_presence = userPresence ? 1 : 0;
         if (out_entitled) *out_entitled = entitled ? 1 : 0;
-        if (out_enabled) *out_enabled = (enrolled && entitled && itemPresent) ? 1 : 0;
+        if (out_enabled) *out_enabled = (canAuth && entitled && itemPresent) ? 1 : 0;
 
         NSString *detail;
-        if (!hardware) {
+        if (!entitled) {
+            detail = [NSString stringWithFormat:@"Touch ID requires the signed macOS Vahren.app bundle with Data Protection Keychain entitlements (OSStatus %d).", (int)st];
+        } else if (itemPresent && enrolled) {
+            detail = @"Touch ID Keychain KEK active (.biometryCurrentSet; revoked via SecItemDelete on Lockdown).";
+        } else if (itemPresent && userPresence) {
+            detail = @"Touch ID / Mac Unlock Keychain KEK active (Data Protection Keychain; switches to Touch ID automatically when enrolled).";
+        } else if (enrolled) {
+            detail = @"Touch ID ready (stores a random 32-byte KEK behind .biometryCurrentSet; raw password is never stored).";
+        } else if (userPresence) {
+            detail = hardware
+                ? @"Touch ID isn't enrolled in macOS System Settings yet. Continue with Touch ID & Mac Unlock now (uses Apple Watch or Mac password and switches to Touch ID automatically once enrolled)."
+                : @"Mac Unlock ready (stores a random 32-byte KEK in macOS Data Protection Keychain gated by Touch ID, Apple Watch, or Mac login).";
+        } else if (!hardware) {
             detail = @"Touch ID hardware is not present on this Mac.";
-        } else if (!enrolled) {
-            detail = laErr.localizedDescription ?: @"Touch ID is not enrolled in macOS System Settings.";
-        } else if (!entitled) {
-            detail = @"Touch ID requires a signed macOS Vahren.app bundle with Data Protection Keychain entitlements (refusing insecure login Keychain fallback).";
-        } else if (itemPresent) {
-            detail = @"Biometry-gated Keychain KEK active (.biometryCurrentSet; revoked via SecItemDelete on Lockdown).";
         } else {
-            detail = @"Touch ID ready (stores a random 32-byte KEK behind .biometryCurrentSet; raw passphrase is never stored).";
+            detail = laErr.localizedDescription ?: @"Touch ID is not enrolled in macOS System Settings.";
         }
         write_cstr(detail_buf, detail_cap, detail);
         return 0;
@@ -144,19 +156,33 @@ int32_t vahren_dpkc_store_kek(
             return -1;
         }
 
-        // Confirm current biometric enrollment interactively before enrolling the KEK.
+        // Prefer strict .biometryCurrentSet when Touch ID is enrolled; otherwise use
+        // .userPresence (Data Protection Keychain gated by Touch ID, Apple Watch, or Mac password)
+        // so Touch ID onboarding works immediately even before a fingerprint is enrolled or in clamshell mode.
         LAContext *ctx = [[LAContext alloc] init];
-        ctx.localizedFallbackTitle = @"Use Passphrase";
         NSError *laErr = nil;
-        if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr]) {
-            write_cstr(err_buf, err_cap, laErr.localizedDescription ?: @"Touch ID is unavailable on this Mac.");
-            return -2;
+        BOOL useStrictBiometry = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr];
+        LAPolicy policy = LAPolicyDeviceOwnerAuthenticationWithBiometrics;
+        SecAccessControlCreateFlags acFlags = kSecAccessControlBiometryCurrentSet;
+
+        if (useStrictBiometry) {
+            ctx.localizedFallbackTitle = @"Use Passphrase";
+        } else {
+            LAContext *fallbackCtx = [[LAContext alloc] init];
+            NSError *upErr = nil;
+            if (![fallbackCtx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&upErr]) {
+                write_cstr(err_buf, err_cap, laErr.localizedDescription ?: upErr.localizedDescription ?: @"Touch ID and Mac Unlock are unavailable on this Mac.");
+                return -2;
+            }
+            ctx = fallbackCtx;
+            policy = LAPolicyDeviceOwnerAuthentication;
+            acFlags = kSecAccessControlUserPresence;
         }
 
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         __block BOOL authOk = NO;
         __block NSString *authMsg = @"";
-        [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics
+        [ctx evaluatePolicy:policy
             localizedReason:prompt
                       reply:^(BOOL success, NSError * _Nullable error) {
             authOk = success;
@@ -166,7 +192,7 @@ int32_t vahren_dpkc_store_kek(
         dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
 
         if (!authOk) {
-            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Touch ID cancelled or failed: %@", authMsg]);
+            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Authentication cancelled or failed: %@", authMsg]);
             return -3;
         }
 
@@ -174,11 +200,11 @@ int32_t vahren_dpkc_store_kek(
         SecAccessControlRef ac = SecAccessControlCreateWithFlags(
             kCFAllocatorDefault,
             kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-            kSecAccessControlBiometryCurrentSet,
+            acFlags,
             &acErr
         );
         if (!ac) {
-            NSString *msg = acErr ? [(__bridge NSError *)acErr localizedDescription] : @"Failed creating .biometryCurrentSet access control.";
+            NSString *msg = acErr ? [(__bridge NSError *)acErr localizedDescription] : @"Failed creating Data Protection Keychain access control.";
             if (acErr) CFRelease(acErr);
             write_cstr(err_buf, err_cap, msg);
             return -4;

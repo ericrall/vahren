@@ -27,7 +27,7 @@ BUNDLE_DIR="$APP_ROOT/Vahren.app"
 ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements.plist"
 SIGNED_ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements-signed.plist"
 PROVISION_PROFILE="${VAHREN_PROVISIONING_PROFILE:-$HOME/.apple-signing-archive/vahren-devid.provisionprofile}"
-VERSION="${VAHREN_VERSION:-0.8.0}"
+VERSION="${VAHREN_VERSION:-0.8.1}"
 ARCH="$(uname -m)"
 OUT_DIR="${VAHREN_DMG_OUT_DIR:-$APP_ROOT/dist}"
 DMG_NAME="Vahren-v${VERSION}-macos-${ARCH}.dmg"
@@ -156,6 +156,7 @@ if [ -n "$_SIGN_ID" ]; then
   if [ -f "$PROVISION_PROFILE" ] && [ -f "$SIGNED_ENTITLEMENTS" ]; then
     echo "Embedding Developer ID provisioning profile (enables Data Protection Keychain .biometryCurrentSet)..."
     cp "$PROVISION_PROFILE" "$BUNDLE_DIR/Contents/embedded.provisionprofile"
+    chmod 644 "$BUNDLE_DIR/Contents/embedded.provisionprofile"
     ACTIVE_ENTITLEMENTS="$SIGNED_ENTITLEMENTS"
   else
     echo "Warning: No Developer ID provisioning profile found at $PROVISION_PROFILE — signing without Data Protection Keychain entitlements."
