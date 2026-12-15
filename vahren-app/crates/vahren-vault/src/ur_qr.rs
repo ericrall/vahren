@@ -22,13 +22,100 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use crate::transfer::TransferredVaultBundle;
+use crate::transfer::{TransferredEntry, TransferredVaultBundle};
 
 const VHRNBK01_MAGIC: &[u8; 8] = b"VHRNBK01";
 const VHRNBK01_AAD: &[u8] = b"VAHREN-TRANSFER-ARCHIVE-v1";
+const VHRNNT01_MAGIC: &[u8; 8] = b"VHRNNT01";
+const VHRNNT01_AAD: &[u8] = b"VAHREN-OPTICAL-NOTE-v1";
+const VHRNNT01_KEY_DOMAIN: &[u8] = b"VAHREN-OPTICAL-NOTE-KEY-v1";
 pub const DEFAULT_PBKDF2_ITERATIONS: u32 = 310_000;
 pub const MAX_OPTICAL_PAYLOAD_BYTES: usize = 2 * 1024 * 1024;
 const BASE32_ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// Discriminator for decoded `VUR1` optical air-gap payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpticalPayloadKind {
+    SingleNote,
+    FullBackup,
+    Unknown,
+}
+
+pub fn detect_optical_payload_kind(data: &[u8]) -> OpticalPayloadKind {
+    if data.starts_with(VHRNNT01_MAGIC) {
+        OpticalPayloadKind::SingleNote
+    } else if data.starts_with(VHRNBK01_MAGIC) {
+        OpticalPayloadKind::FullBackup
+    } else {
+        OpticalPayloadKind::Unknown
+    }
+}
+
+/// Derives the 32-byte single-note optical AEAD key from `primary_root` (wire-compatible with
+/// Swift `OpticalNoteEnvelope.deriveKey(primaryRoot:)`).
+pub fn derive_optical_note_key(primary_root: &[u8; 32]) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(*blake3::keyed_hash(primary_root, VHRNNT01_KEY_DOMAIN).as_bytes())
+}
+
+/// Seals a single `TransferredEntry` into a vault-root-authenticated `VHRNNT01` optical envelope
+/// (`b"VHRNNT01" || nonce_24 || XChaCha20-Poly1305(json, aad="VAHREN-OPTICAL-NOTE-v1")`).
+pub fn seal_vhrnnt01_note(
+    entry: &TransferredEntry,
+    primary_root: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    let mut nonce = [0u8; 24];
+    OsRng.fill_bytes(&mut nonce);
+    let key = derive_optical_note_key(primary_root);
+    let plaintext = Zeroizing::new(
+        serde_json::to_vec(entry).map_err(|e| format!("Failed encoding optical note JSON: {e}"))?,
+    );
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let ct = cipher
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: &plaintext,
+                aad: VHRNNT01_AAD,
+            },
+        )
+        .map_err(|_| "Failed encrypting VHRNNT01 optical note".to_string())?;
+    let mut out = Vec::with_capacity(VHRNNT01_MAGIC.len() + 24 + ct.len());
+    out.extend_from_slice(VHRNNT01_MAGIC);
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&ct);
+    Ok(out)
+}
+
+/// Opens and authenticates a `VHRNNT01` single-note optical envelope using `primary_root`.
+pub fn open_vhrnnt01_note(
+    data: &[u8],
+    primary_root: &[u8; 32],
+) -> Result<TransferredEntry, String> {
+    if data.len() <= VHRNNT01_MAGIC.len() + 24 + 16 || !data.starts_with(VHRNNT01_MAGIC) {
+        return Err("Not a valid Vahren encrypted optical note (VHRNNT01).".into());
+    }
+    let nonce = &data[VHRNNT01_MAGIC.len()..VHRNNT01_MAGIC.len() + 24];
+    let ct = &data[VHRNNT01_MAGIC.len() + 24..];
+    let key = derive_optical_note_key(primary_root);
+    let cipher = XChaCha20Poly1305::new((&*key).into());
+    let plaintext = Zeroizing::new(
+        cipher
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: ct,
+                    aad: VHRNNT01_AAD,
+                },
+            )
+            .map_err(|_| {
+                "Encrypted optical note did not match this vault's root key. Link both devices onto the same vault first."
+                    .to_string()
+            })?,
+    );
+    serde_json::from_slice(&plaintext)
+        .map_err(|_| "Corrupt note JSON inside VHRNNT01 optical envelope.".to_string())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct EncryptedArchiveEnvelope {
@@ -457,6 +544,69 @@ pub fn decode_airgap_qr_frames(
     open_vhrnbk01_archive(payload, passphrase)
 }
 
+/// Builds a looping `VUR1` optical QR stream for 1 single encrypted note (`VHRNNT01`), keyed
+/// directly under `primary_root` so zero password typing is required between linked devices.
+pub fn build_single_note_airgap_qr_stream(
+    entry: &TransferredEntry,
+    primary_root: &[u8; 32],
+    extra_fountain_frames: usize,
+) -> Result<AirGapQrStream, String> {
+    let envelope = seal_vhrnnt01_note(entry, primary_root)?;
+    let mut encoder = AnimatedUrEncoder::new(&envelope, 150)?;
+    let k = encoder.part_count();
+    let fountain_extra = if k <= 1 {
+        0
+    } else {
+        extra_fountain_frames.clamp(4, 32)
+    };
+    let total_frames = k + fountain_extra;
+    let mut frames = Vec::with_capacity(total_frames);
+    let mut svg_frames = Vec::with_capacity(total_frames);
+    for _ in 0..total_frames {
+        let frame = encoder.next_frame();
+        let svg = render_optical_qr_svg(&frame)?;
+        frames.push(frame);
+        svg_frames.push(svg);
+    }
+    Ok(AirGapQrStream {
+        part_count: k,
+        total_bytes: encoder.total_length(),
+        entry_count: 1,
+        digest_hex: encoder.digest_hex().to_string(),
+        frames,
+        svg_frames,
+    })
+}
+
+/// Convenience wrapper decoding a standard Base64-encoded grayscale luma buffer (`width * height` bytes).
+pub fn extract_qr_strings_from_luma_b64(width: usize, height: usize, luma_b64: &str) -> Vec<String> {
+    let Some(luma) = base64_decode_std(luma_b64) else {
+        return Vec::new();
+    };
+    extract_qr_strings_from_luma(width, height, &luma)
+}
+
+/// Decodes all QR code strings visible in a grayscale webcam frame (`luma.len() == width * height`)
+/// using pure-Rust `rqrr` (zero C dependencies, zero unsafe code, zero network).
+pub fn extract_qr_strings_from_luma(width: usize, height: usize, luma: &[u8]) -> Vec<String> {
+    if width == 0 || height == 0 || width > 4096 || height > 4096 || luma.len() < width * height {
+        return Vec::new();
+    }
+    let mut img = rqrr::PreparedImage::prepare_from_greyscale(width, height, |x, y| {
+        luma[y * width + x]
+    });
+    let grids = img.detect_grids();
+    let mut out = Vec::with_capacity(grids.len());
+    for grid in grids {
+        if let Ok((_meta, content)) = grid.decode()
+            && !content.is_empty()
+        {
+            out.push(content);
+        }
+    }
+    out
+}
+
 /// Renders a high-contrast optical QR SVG (`EcLevel::L` for larger camera-friendly modules).
 pub fn render_optical_qr_svg(data: &str) -> Result<String, String> {
     let code = QrCode::with_error_correction_level(data.as_bytes(), EcLevel::L)
@@ -808,6 +958,26 @@ mod tests {
                 }
             }
             std::fs::write(&out_file, lines.join("\n")).unwrap();
+
+            // Also emit a vault-root-authenticated single-note VHRNNT01 optical QR stream (dropping frame #1)
+            let single = TransferredEntry {
+                id: "rust-cold-note-1".into(),
+                title: "Rust Single-Note Optical".into(),
+                body: "Sent from Mac to Cold iPhone via VHRNNT01 + VUR1 with zero password prompt and zero radios.".into(),
+                tags: vec!["mac".into(), "coldphone".into()],
+                created_at: 1_796_902_000,
+                updated_at: 1_796_902_000,
+            };
+            let note_stream = build_single_note_airgap_qr_stream(&single, &root, 8).unwrap();
+            let dropped_note: Vec<String> = note_stream
+                .frames
+                .into_iter()
+                .enumerate()
+                .filter(|(i, _)| *i != 0)
+                .map(|(_, f)| f)
+                .collect();
+            std::fs::write(dir.join("rust_to_swift_note_vur1.txt"), dropped_note.join("\n"))
+                .unwrap();
         }
 
         let in_file = dir.join("swift_to_rust_vur1.txt");
@@ -826,5 +996,80 @@ mod tests {
                 Some("http://192.168.1.88:18770")
             );
         }
+
+        let in_note = dir.join("swift_to_rust_note_vur1.txt");
+        if in_note.exists() {
+            let root = [0x5Au8; 32];
+            let raw = std::fs::read_to_string(&in_note).unwrap();
+            let mut dec = AnimatedUrDecoder::new();
+            for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                let p = dec.receive_frame(line).unwrap();
+                if p.is_complete {
+                    break;
+                }
+            }
+            let payload = dec.reconstructed_payload().expect("complete swift note");
+            assert_eq!(detect_optical_payload_kind(payload), OpticalPayloadKind::SingleNote);
+            let note = open_vhrnnt01_note(payload, &root).unwrap();
+            assert_eq!(note.id, "swift-cold-note-1");
+            assert_eq!(note.title, "Swift Cold Phone Edit");
+        }
+    }
+
+    #[test]
+    fn webcam_luma_rqrr_decodes_rendered_vur1_pixels_into_vhrnnt01_note() {
+        let root = [0x33u8; 32];
+        let entry = TransferredEntry {
+            id: "webcam-note-99".into(),
+            title: "Cold Phone Round-Trip".into(),
+            body: "Rendered to real QR pixels, decoded by pure-Rust rqrr from grayscale luma, peeled by VUR1, and authenticated by VHRNNT01!".into(),
+            tags: vec!["coldphone".into(), "airgap".into()],
+            created_at: 1_796_905_000,
+            updated_at: 1_796_905_100,
+        };
+        let stream = build_single_note_airgap_qr_stream(&entry, &root, 6).unwrap();
+        assert!(stream.part_count >= 2);
+
+        let mut decoder = AnimatedUrDecoder::new();
+        for (idx, frame_str) in stream.frames.iter().enumerate() {
+            // Skip frame #1 to prove fountain recovery works on real rasterized pixels too
+            if idx == 0 {
+                continue;
+            }
+            let code = QrCode::with_error_correction_level(frame_str.as_bytes(), EcLevel::L).unwrap();
+            let w = code.width();
+            let scale = 4usize;
+            let quiet = 4usize;
+            let img_dim = (w + quiet * 2) * scale;
+            let mut luma = vec![255u8; img_dim * img_dim];
+            for qy in 0..w {
+                for qx in 0..w {
+                    if code[(qx, qy)] == Color::Dark {
+                        for dy in 0..scale {
+                            for dx in 0..scale {
+                                let px = (qx + quiet) * scale + dx;
+                                let py = (qy + quiet) * scale + dy;
+                                luma[py * img_dim + px] = 0u8;
+                            }
+                        }
+                    }
+                }
+            }
+            let found = extract_qr_strings_from_luma(img_dim, img_dim, &luma);
+            assert_eq!(found.len(), 1, "rqrr must detect rendered VUR1 QR cleanly");
+            assert_eq!(found[0], *frame_str);
+            let prog = decoder.receive_frame(&found[0]).unwrap();
+            if prog.is_complete {
+                break;
+            }
+        }
+        let payload = decoder.reconstructed_payload().expect("must reconstruct payload");
+        assert_eq!(detect_optical_payload_kind(payload), OpticalPayloadKind::SingleNote);
+        let decoded = open_vhrnnt01_note(payload, &root).unwrap();
+        assert_eq!(decoded, entry);
+
+        // Wrong vault root MUST be rejected
+        let wrong_root = [0x99u8; 32];
+        assert!(open_vhrnnt01_note(payload, &wrong_root).is_err());
     }
 }

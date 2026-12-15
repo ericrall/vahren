@@ -47,6 +47,39 @@ public struct SanctuaryRootView: View {
             }
             .blur(radius: shouldObscureForCapture ? 22 : 0)
 
+            // Cold Phone Mode: live radio/network alarm if Wi-Fi, Cellular, or Ethernet is active
+            if store.coldSanctuaryMode && store.radioMonitor.isNetworkActive && store.isUnlocked {
+                VStack {
+                    HStack(spacing: 12) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.title3)
+                            .foregroundStyle(.white)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Radio Detected (\(store.radioMonitor.summaryLabel))")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(.white)
+                            Text("Cold Phone Mode expects Airplane Mode with Wi-Fi and Bluetooth off.")
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.92))
+                        }
+                        Spacer(minLength: 4)
+                        Button("Lock") {
+                            Task { await store.lock() }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.black.opacity(0.45))
+                        .controlSize(.small)
+                    }
+                    .padding(12)
+                    .background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(radius: 10)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    Spacer()
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+
             // Assume-Spyware per-note Mac Key physical approval card (visible over any tab)
             if let req = store.pendingPresenceApproval, store.isUnlocked {
                 VStack {
@@ -140,6 +173,7 @@ public struct SanctuaryRootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: store.pendingPresenceApproval?.id)
         .task {
+            store.radioMonitor.start()
             await store.refreshInitialization()
         }
         .onChange(of: scenePhase) { _, newPhase in

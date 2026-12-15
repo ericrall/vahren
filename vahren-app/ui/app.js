@@ -1372,6 +1372,7 @@ function renderJournalSplit() {
          ${pbeeCheckboxHtml}
        </div>
        <div class="toolbar-right" style="display:flex;gap:8px;align-items:center;">
+         ${state.selectedId && !isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnNoteOpticalQr">Optical QR</button>` : ""}
          ${state.selectedId && !isDecoy ? `<button type="button" class="btn btn-sm" id="btnShareCounsel">Share with Counsel…</button>` : ""}
          ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Move to Trash</button>` : ""}
        </div>`;
@@ -1492,7 +1493,10 @@ function renderJournalSplit() {
         <div class="list-header">
           <div class="list-header-top">
             <h2>${esc(heading)}</h2>
-            <button type="button" class="btn btn-sm btn-primary" id="btnNewEntry">+ New</button>
+            <div style="display:flex;gap:6px;align-items:center;">
+              ${!isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnScanOpticalSidebar" title="Scan Optical QR from Cold Phone">Scan QR</button>` : ""}
+              <button type="button" class="btn btn-sm btn-primary" id="btnNewEntry">+ New</button>
+            </div>
           </div>
           ${weeklyBtnHtml}
           <div class="sub-tabs" role="tablist">
@@ -1956,11 +1960,15 @@ function renderSettingsPanel() {
                      </div>
                    </div>
                  </div>`
-              : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+              : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
                    <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time backup passphrase (8+ chars) to seal optical QR" style="flex:1;min-width:240px;" required />
                    <button type="submit" class="btn btn-primary btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Encoding Fountain Frames…" : "Play Animated Optical QR"}</button>
                  </form>`
           }
+          <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalSettings">Scan Optical QR with Mac Camera…</button>
+            <span style="font-size:12px;color:var(--text-muted);">Receive encrypted notes (<code>VHRNNT01</code>) or backups (<code>VHRNBK01</code>) back from a Cold iPhone with zero Wi-Fi, Bluetooth, or USB.</span>
+          </div>
         </div>
       </div>
 
@@ -2092,6 +2100,8 @@ function openModal(modalObj) {
 }
 
 function closeModal() {
+  stopOpticalCamera();
+  stopNoteQrTimer();
   state.modal = null;
   renderModal();
   if (state.lastFocusEl && typeof state.lastFocusEl.focus === "function") {
@@ -2664,6 +2674,128 @@ function renderModal() {
         </div>
       </div>
     `;
+  } else if (state.modal.type === "note_optical_qr") {
+    const stream = state.modal.stream;
+    const len = stream.svg_frames.length;
+    const idx = (state.modal.frameIdx || 0) % len;
+    const paused = Boolean(state.modal.paused);
+    const fps = state.modal.fps || 4;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:520px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Send Note via Zero-Radio Optical QR</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
+          </div>
+          <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
+            <strong>"${esc(state.modal.title)}"</strong> is encrypted under your shared vault root (<code>VHRNNT01</code>, zero extra password). On your Airplane-Mode Cold iPhone, open <strong>My Vault &rarr; Scan QR</strong> and point the camera here.
+          </p>
+          <div style="display:flex;justify-content:center;margin-bottom:12px;">
+            <div id="noteOpticalQrHost" style="width:280px;height:280px;padding:12px;background:#ffffff;border-radius:14px;">
+              ${stream.svg_frames[idx]}
+            </div>
+          </div>
+          <div class="mono-box" style="margin-bottom:12px;font-size:12px;text-align:center;">
+            <span id="noteOpticalCounter">Frame ${idx + 1} / ${len}</span> · K=${stream.part_count} blocks · ${stream.total_bytes} B · BLAKE3 ${esc(stream.digest_hex)}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
+            <button type="button" class="btn btn-sm" id="btnNoteQrPause">${paused ? "Resume" : "Pause"}</button>
+            <button type="button" class="btn btn-sm" id="btnNoteQrSpeed">${fps === 2 ? "Speed: 2 fps (Switch to 4 fps)" : "Speed: 4 fps (Switch to 2 fps)"}</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnNoteQrPause")?.addEventListener("click", () => {
+      state.modal.paused = !state.modal.paused;
+      if (state.modal.paused) stopNoteQrTimer();
+      else startNoteQrTimer();
+      renderModal();
+    });
+    document.getElementById("btnNoteQrSpeed")?.addEventListener("click", () => {
+      state.modal.fps = state.modal.fps === 2 ? 4 : 2;
+      if (!state.modal.paused) startNoteQrTimer();
+      renderModal();
+    });
+    if (!paused && len > 1) {
+      startNoteQrTimer();
+    }
+  } else if (state.modal.type === "optical_scanner") {
+    const waitingBackup = Boolean(state.modal.awaitingBackupPass);
+    const resolved = state.modal.resolvedParts || 0;
+    const total = state.modal.totalParts || 0;
+    const pct = total > 0 ? Math.min(100, Math.round((resolved / total) * 100)) : 0;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:560px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Scan Optical QR from Cold Phone</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
+          </div>
+          ${
+            waitingBackup
+              ? `<div class="card" style="margin:0 0 12px;border-color:rgba(16,185,129,0.45);">
+                   <strong style="display:block;margin-bottom:6px;">Encrypted Optical Backup Captured (VHRNBK01)</strong>
+                   <p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
+                     Enter the one-time backup passphrase you chose on your Cold Phone to decrypt and import its notes into My Vault.
+                   </p>
+                   <form id="opticalBackupPassForm" style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <input id="opticalBackupPassInput" class="input" type="password" placeholder="Backup passphrase" style="flex:1;min-width:220px;" required />
+                     <button type="submit" class="btn btn-gold btn-sm">Decrypt &amp; Import Notes</button>
+                   </form>
+                 </div>`
+              : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
+                   Hold your Cold Phone's animated <code>VUR1</code> QR code steadily in front of your Mac webcam. Single notes (<code>VHRNNT01</code>) decrypt automatically with zero password; full backups (<code>VHRNBK01</code>) prompt for your backup passphrase.
+                 </p>
+                 <div style="position:relative;border-radius:14px;overflow:hidden;background:#0a0b0d;margin-bottom:10px;min-height:240px;display:flex;align-items:center;justify-content:center;">
+                   <video id="opticalCamVideo" autoplay playsinline muted style="width:100%;max-height:300px;object-fit:cover;display:block;"></video>
+                   <canvas id="opticalCamCanvas" width="400" height="300" style="display:none;"></canvas>
+                 </div>
+                 <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
+                   <div id="opticalScanStatus">${esc(state.modal.statusText || "Starting Mac camera…")}</div>
+                   <div class="strength-track" style="margin-top:6px;"><div class="strength-fill" id="opticalScanFill" style="width:${pct}%;background:var(--gold);"></div></div>
+                 </div>`
+          }
+          ${state.modal.error ? `<div class="auth-error" id="opticalScanErr">${esc(state.modal.error)}</div>` : `<div class="auth-error" id="opticalScanErr" style="display:none;"></div>`}
+          <details style="margin-top:10px;">
+            <summary style="font-size:12.5px;color:var(--text-muted);cursor:pointer;">Camera unavailable? Paste raw VUR1 frames manually</summary>
+            <form id="opticalPasteForm" style="margin-top:8px;">
+              <textarea id="opticalPasteInput" class="input" rows="3" placeholder="Paste one or more VUR1/... lines here" style="font-family:var(--font-mono);font-size:11.5px;width:100%;"></textarea>
+              <button type="submit" class="btn btn-sm" style="margin-top:6px;">Decode Pasted Frames</button>
+            </form>
+          </details>
+        </div>
+      </div>
+    `;
+    document.getElementById("opticalBackupPassForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("opticalBackupPassInput")?.value || "";
+      if (!pw) return;
+      try {
+        const importedCount = await invoke("import_completed_optical_backup", { passphrase: pw });
+        closeModal();
+        await loadActiveChamber();
+        render();
+        showToast(`Imported ${importedCount} encrypted note(s) via zero-radio Optical QR.`, "success");
+      } catch (err) {
+        state.modal.error = String(err);
+        renderModal();
+      }
+    });
+    document.getElementById("opticalPasteForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const raw = document.getElementById("opticalPasteInput")?.value || "";
+      if (!raw.trim()) return;
+      try {
+        const res = await invoke("scan_optical_text_frame", { frame: raw });
+        await handleOpticalScanOutcome(res);
+      } catch (err) {
+        state.modal.error = String(err);
+        renderModal();
+      }
+    });
+    if (!waitingBackup) {
+      startOpticalCameraLoop();
+    }
   }
 
   document.getElementById("btnCloseModal")?.addEventListener("click", closeModal);
@@ -2957,6 +3089,33 @@ function bindWorkspaceEvents() {
     if (!state.selectedId) return;
     openModal({ type: "counsel", id: state.selectedId, title: state.draftTitle || "Untitled note" });
   });
+  document.getElementById("btnNoteOpticalQr")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    if (!state.selectedId) return;
+    try {
+      state.busy = true;
+      render();
+      const stream = await invoke("generate_note_airgap_qr", {
+        chamber: state.activeTab,
+        recordId: state.selectedId,
+      });
+      openModal({
+        type: "note_optical_qr",
+        title: state.draftTitle || "Untitled note",
+        stream,
+        frameIdx: 0,
+        paused: false,
+        fps: 4,
+      });
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+  document.getElementById("btnScanOpticalSidebar")?.addEventListener("click", openOpticalScannerModal);
+  document.getElementById("btnScanOpticalSettings")?.addEventListener("click", openOpticalScannerModal);
   document.getElementById("memoryDetails")?.addEventListener("toggle", (e) => {
     state.memoryDrawerOpen = e.target.open;
   });
@@ -3978,6 +4137,8 @@ function scrubAllSensitiveUiState() {
   state.authError = "";
   state.openingRecordId = null;
   stopAirgapTimer();
+  stopNoteQrTimer();
+  stopOpticalCamera();
   state.airgapStream = null;
   state.airgapFrameIdx = 0;
 }
@@ -4199,6 +4360,192 @@ document.addEventListener("keydown", (e) => {
     }
   }
 });
+
+let noteQrTimer = null;
+function stopNoteQrTimer() {
+  if (noteQrTimer) {
+    clearInterval(noteQrTimer);
+    noteQrTimer = null;
+  }
+}
+function startNoteQrTimer() {
+  stopNoteQrTimer();
+  if (!state.modal || state.modal.type !== "note_optical_qr" || state.modal.paused) return;
+  const stream = state.modal.stream;
+  if (!stream || stream.svg_frames.length <= 1) return;
+  const intervalMs = Math.round(1000 / Math.max(1, state.modal.fps || 4));
+  noteQrTimer = setInterval(() => {
+    if (!state.modal || state.modal.type !== "note_optical_qr" || state.modal.paused) {
+      stopNoteQrTimer();
+      return;
+    }
+    const len = state.modal.stream.svg_frames.length;
+    state.modal.frameIdx = ((state.modal.frameIdx || 0) + 1) % len;
+    const host = document.getElementById("noteOpticalQrHost");
+    if (host) host.innerHTML = state.modal.stream.svg_frames[state.modal.frameIdx];
+    const counter = document.getElementById("noteOpticalCounter");
+    if (counter) counter.textContent = `Frame ${state.modal.frameIdx + 1} / ${len}`;
+  }, intervalMs);
+}
+
+let opticalCamStream = null;
+let opticalCamTimer = null;
+let opticalScanBusy = false;
+
+function stopOpticalCamera() {
+  if (opticalCamTimer) {
+    clearInterval(opticalCamTimer);
+    opticalCamTimer = null;
+  }
+  opticalScanBusy = false;
+  if (opticalCamStream) {
+    try {
+      opticalCamStream.getTracks().forEach((t) => t.stop());
+    } catch {}
+    opticalCamStream = null;
+  }
+}
+
+function bytesToBase64(bytes) {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+async function openOpticalScannerModal() {
+  await flushSaveSilent();
+  try {
+    await invoke("reset_optical_scanner");
+  } catch {}
+  openModal({
+    type: "optical_scanner",
+    statusText: "Requesting Mac camera access…",
+    resolvedParts: 0,
+    totalParts: 0,
+    awaitingBackupPass: false,
+    error: "",
+  });
+}
+
+async function handleOpticalScanOutcome(res) {
+  if (!state.modal || state.modal.type !== "optical_scanner") return;
+  state.modal.resolvedParts = res.resolved_parts || 0;
+  state.modal.totalParts = res.total_parts || 0;
+  const statusEl = document.getElementById("opticalScanStatus");
+  const fillEl = document.getElementById("opticalScanFill");
+  const errEl = document.getElementById("opticalScanErr");
+
+  if (res.error) {
+    state.modal.error = res.error;
+    if (errEl) {
+      errEl.textContent = res.error;
+      errEl.style.display = "block";
+    }
+  } else if (errEl) {
+    state.modal.error = "";
+    errEl.style.display = "none";
+  }
+
+  if (res.imported_note) {
+    stopOpticalCamera();
+    const rec = res.imported_note;
+    closeModal();
+    state.activeTab = "inner-hearth";
+    state.listSubView = "active";
+    await loadActiveChamber();
+    loadRecordIntoEditor(rec);
+    await loadRecordSideData();
+    render();
+    showToast(`Received "${rec.title}" via zero-radio Optical QR.`, "success");
+    return;
+  }
+
+  if (res.is_complete && res.payload_kind === "full_backup") {
+    stopOpticalCamera();
+    state.modal.awaitingBackupPass = true;
+    renderModal();
+    return;
+  }
+
+  const pct =
+    res.total_parts > 0 ? Math.min(100, Math.round((res.resolved_parts / res.total_parts) * 100)) : 0;
+  const txt =
+    res.total_parts > 0
+      ? `Captured ${res.resolved_parts} / ${res.total_parts} blocks (${res.received_frames} frames)`
+      : "Camera active: hold Cold Phone QR steady inside the frame…";
+  state.modal.statusText = txt;
+  if (statusEl) statusEl.textContent = txt;
+  if (fillEl) fillEl.style.width = `${pct}%`;
+}
+
+async function startOpticalCameraLoop() {
+  stopOpticalCamera();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (state.modal && state.modal.type === "optical_scanner") {
+      state.modal.statusText = "Webcam API unavailable. Paste VUR1 frames below.";
+      const el = document.getElementById("opticalScanStatus");
+      if (el) el.textContent = state.modal.statusText;
+    }
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false,
+    });
+    if (!state.modal || state.modal.type !== "optical_scanner") {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    opticalCamStream = stream;
+    const video = document.getElementById("opticalCamVideo");
+    const canvas = document.getElementById("opticalCamCanvas");
+    if (!video || !canvas) return;
+    video.srcObject = stream;
+    await video.play().catch(() => {});
+
+    state.modal.statusText = "Camera active: hold Cold Phone QR steady inside the frame…";
+    const statusEl = document.getElementById("opticalScanStatus");
+    if (statusEl) statusEl.textContent = state.modal.statusText;
+
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const luma = new Uint8Array(canvas.width * canvas.height);
+
+    opticalCamTimer = setInterval(async () => {
+      if (opticalScanBusy || !opticalCamStream || !state.modal || state.modal.type !== "optical_scanner") {
+        return;
+      }
+      if (video.readyState < 2) return;
+      opticalScanBusy = true;
+      try {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const rgba = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0, j = 0; i < luma.length; i++, j += 4) {
+          luma[i] = (rgba[j] * 77 + rgba[j + 1] * 150 + rgba[j + 2] * 29) >> 8;
+        }
+        const lumaB64 = bytesToBase64(luma);
+        const res = await invoke("scan_optical_luma_frame", {
+          width: canvas.width,
+          height: canvas.height,
+          lumaB64,
+        });
+        await handleOpticalScanOutcome(res);
+      } catch {
+        // Ignore transient decode errors while frame moves
+      } finally {
+        opticalScanBusy = false;
+      }
+    }, 260);
+  } catch (err) {
+    if (state.modal && state.modal.type === "optical_scanner") {
+      state.modal.error = `Could not open Mac camera (${err}). Check macOS Camera permissions or paste VUR1 frames below.`;
+      renderModal();
+    }
+  }
+}
 
 let airgapTimer = null;
 function stopAirgapTimer() {

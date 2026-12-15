@@ -44,7 +44,10 @@ use vahren_vault::transfer::{
     DeviceTransferOffer, DeviceTransferStatus, LocalTransferServerHandle,
     start_local_transfer_server,
 };
-use vahren_vault::ur_qr::AirGapQrStream;
+use vahren_vault::ur_qr::{
+    AirGapQrStream, AnimatedUrDecoder, OpticalPayloadKind, detect_optical_payload_kind,
+    extract_qr_strings_from_luma_b64,
+};
 use vahren_vault::store::{
     AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
     SearchHit,
@@ -81,6 +84,19 @@ struct AppState {
     touchid_epoch: Arc<AtomicU64>,
     picked_shard_paths: Arc<Mutex<HashMap<String, PathBuf>>>,
     active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>>,
+    optical_decoder: Arc<Mutex<AnimatedUrDecoder>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct OpticalScanStatus {
+    detected_qr: bool,
+    resolved_parts: usize,
+    total_parts: usize,
+    received_frames: usize,
+    is_complete: bool,
+    payload_kind: Option<OpticalPayloadKind>,
+    imported_note: Option<JournalRecord>,
+    error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -491,6 +507,9 @@ fn lock_sanctuary(
     {
         handle.stop();
     }
+    if let Ok(mut dec) = state.optical_decoder.lock() {
+        dec.reset();
+    }
     let lockdown_err = if constitutional_lockdown.unwrap_or(false) {
         let account = touchid_account_for(&state.vault);
         purge_touchid_keychain(&state.vault, &account).err()
@@ -810,6 +829,232 @@ async fn generate_airgap_qr_frames(
     })
     .await
     .map_err(|e| format!("Optical QR generation task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn generate_note_airgap_qr(
+    state: State<'_, AppState>,
+    chamber: String,
+    record_id: String,
+) -> Result<AirGapQrStream, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.generate_single_note_airgap_qr(&chamber, &record_id, 10)
+    })
+    .await
+    .map_err(|e| format!("Optical note QR generation failed: {e}"))?
+}
+
+#[tauri::command]
+fn reset_optical_scanner(state: State<'_, AppState>) -> Result<(), String> {
+    let mut dec = state
+        .optical_decoder
+        .lock()
+        .map_err(|_| "Optical scanner lock poisoned".to_string())?;
+    dec.reset();
+    Ok(())
+}
+
+fn process_optical_frame_strings(
+    vault: &Arc<Mutex<SanctuaryVault>>,
+    optical_decoder: &Arc<Mutex<AnimatedUrDecoder>>,
+    qr_strings: Vec<String>,
+) -> Result<OpticalScanStatus, String> {
+    let mut detected_qr = false;
+    let mut last_err: Option<String> = None;
+
+    for raw in qr_strings {
+        let trimmed = raw.trim();
+        if !trimmed.to_ascii_uppercase().starts_with("VUR1/") {
+            continue;
+        }
+        detected_qr = true;
+        let maybe_complete_payload = {
+            let mut dec = optical_decoder
+                .lock()
+                .map_err(|_| "Optical scanner lock poisoned".to_string())?;
+            match dec.receive_frame(trimmed) {
+                Ok(prog) => {
+                    if prog.is_complete {
+                        dec.reconstructed_payload().map(|b| b.to_vec())
+                    } else {
+                        None
+                    }
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                    None
+                }
+            }
+        };
+
+        if let Some(payload) = maybe_complete_payload {
+            let kind = detect_optical_payload_kind(&payload);
+            match kind {
+                OpticalPayloadKind::SingleNote => {
+                    let imported = {
+                        let guard = vault
+                            .lock()
+                            .map_err(|_| "Vault lock poisoned".to_string())?;
+                        guard.import_optical_note_payload(&payload)
+                    };
+                    if let Ok(mut dec) = optical_decoder.lock() {
+                        dec.reset();
+                    }
+                    match imported {
+                        Ok(rec) => {
+                            return Ok(OpticalScanStatus {
+                                detected_qr: true,
+                                resolved_parts: 1,
+                                total_parts: 1,
+                                received_frames: 1,
+                                is_complete: true,
+                                payload_kind: Some(OpticalPayloadKind::SingleNote),
+                                imported_note: Some(rec),
+                                error: None,
+                            });
+                        }
+                        Err(e) => {
+                            return Ok(OpticalScanStatus {
+                                detected_qr: true,
+                                resolved_parts: 0,
+                                total_parts: 0,
+                                received_frames: 0,
+                                is_complete: false,
+                                payload_kind: Some(OpticalPayloadKind::SingleNote),
+                                imported_note: None,
+                                error: Some(e),
+                            });
+                        }
+                    }
+                }
+                OpticalPayloadKind::FullBackup => {
+                    let p = optical_decoder
+                        .lock()
+                        .map(|d| d.progress())
+                        .unwrap_or(vahren_vault::ur_qr::AnimatedUrProgress {
+                            resolved_parts: 1,
+                            total_parts: 1,
+                            received_frames: 1,
+                            is_complete: true,
+                        });
+                    return Ok(OpticalScanStatus {
+                        detected_qr: true,
+                        resolved_parts: p.resolved_parts,
+                        total_parts: p.total_parts,
+                        received_frames: p.received_frames,
+                        is_complete: true,
+                        payload_kind: Some(OpticalPayloadKind::FullBackup),
+                        imported_note: None,
+                        error: None,
+                    });
+                }
+                OpticalPayloadKind::Unknown => {
+                    if let Ok(mut dec) = optical_decoder.lock() {
+                        dec.reset();
+                    }
+                    return Ok(OpticalScanStatus {
+                        detected_qr: true,
+                        resolved_parts: 0,
+                        total_parts: 0,
+                        received_frames: 0,
+                        is_complete: false,
+                        payload_kind: Some(OpticalPayloadKind::Unknown),
+                        imported_note: None,
+                        error: Some(
+                            "Scanned optical payload is neither a Vahren note (VHRNNT01) nor a backup (VHRNBK01)."
+                                .into(),
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    let p = optical_decoder
+        .lock()
+        .map_err(|_| "Optical scanner lock poisoned".to_string())?
+        .progress();
+    Ok(OpticalScanStatus {
+        detected_qr,
+        resolved_parts: p.resolved_parts,
+        total_parts: p.total_parts,
+        received_frames: p.received_frames,
+        is_complete: p.is_complete,
+        payload_kind: None,
+        imported_note: None,
+        error: last_err,
+    })
+}
+
+#[tauri::command]
+async fn scan_optical_luma_frame(
+    state: State<'_, AppState>,
+    width: usize,
+    height: usize,
+    luma_b64: String,
+) -> Result<OpticalScanStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let vault = state.vault.clone();
+    let decoder = state.optical_decoder.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let strings = extract_qr_strings_from_luma_b64(width, height, &luma_b64);
+        process_optical_frame_strings(&vault, &decoder, strings)
+    })
+    .await
+    .map_err(|e| format!("Webcam QR scan worker failed: {e}"))?
+}
+
+#[tauri::command]
+fn scan_optical_text_frame(
+    state: State<'_, AppState>,
+    frame: String,
+) -> Result<OpticalScanStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let lines: Vec<String> = frame
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    process_optical_frame_strings(&state.vault, &state.optical_decoder, lines)
+}
+
+#[tauri::command]
+async fn import_completed_optical_backup(
+    state: State<'_, AppState>,
+    passphrase: String,
+) -> Result<usize, String> {
+    require_real_unlocked(&state.vault)?;
+    let passphrase = Zeroizing::new(passphrase);
+    let payload = {
+        let dec = state
+            .optical_decoder
+            .lock()
+            .map_err(|_| "Optical scanner lock poisoned".to_string())?;
+        dec.reconstructed_payload()
+            .map(|b| b.to_vec())
+            .ok_or_else(|| "No completed optical backup is waiting to be decrypted.".to_string())?
+    };
+    let vault = state.vault.clone();
+    let decoder = state.optical_decoder.clone();
+    let count = tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let res = guard.import_optical_backup_payload(&payload, &passphrase);
+        if res.is_ok()
+            && let Ok(mut dec) = decoder.lock()
+        {
+            dec.reset();
+        }
+        res
+    })
+    .await
+    .map_err(|e| format!("Optical backup import failed: {e}"))??;
+    Ok(count)
 }
 
 #[tauri::command]
@@ -1262,6 +1507,9 @@ fn stop_managed_local_ai(state: State<'_, AppState>) -> Result<LocalRuntimeStatu
     {
         handle.stop();
     }
+    if let Ok(mut dec) = state.optical_decoder.lock() {
+        dec.reset();
+    }
     local_models_status(state)
 }
 
@@ -1683,6 +1931,9 @@ async fn switch_vault_dialog(
     {
         handle.stop();
     }
+    if let Ok(mut dec) = state.optical_decoder.lock() {
+        dec.reset();
+    }
     if let Ok(mut map) = state.picked_shard_paths.lock() {
         map.clear();
     }
@@ -1842,6 +2093,7 @@ fn main() {
         touchid_epoch: Arc::new(AtomicU64::new(0)),
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
         active_transfer: Arc::new(Mutex::new(None)),
+        optical_decoder: Arc::new(Mutex::new(AnimatedUrDecoder::new())),
     };
 
     tauri::Builder::default()
@@ -1872,6 +2124,11 @@ fn main() {
             stop_device_transfer,
             device_transfer_status,
             generate_airgap_qr_frames,
+            generate_note_airgap_qr,
+            reset_optical_scanner,
+            scan_optical_luma_frame,
+            scan_optical_text_frame,
+            import_completed_optical_backup,
             detach_token_dir,
             list_chamber,
             open_record,

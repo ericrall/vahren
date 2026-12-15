@@ -2,6 +2,16 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.6.0] (macOS) / 1.3.0 Build 5 (iOS TestFlight) - 2026-12-14
+### Added
+- **iOS Cold Phone Mode (Offline Kernel Separation):**
+  - Added `RadioSafetyMonitor` (`NWPathMonitor`) with a live top red **Radio Detected** alarm banner and quick **Lock** button whenever Wi-Fi, Cellular, or Ethernet is active in Cold Phone Mode.
+  - Hard-blocked all network paths (`Mac Key`, Home Box sync, Wi-Fi QR transfer, and Home Box recovery) when Cold Phone Mode is enabled, with an offline emerald banner and quick **Scan QR** action in My Vault.
+- **Bidirectional Single-Note & Backup Optical QR (`Mac <-> Cold iPhone`, `VHRNNT01` + `VHRNBK01` + `VUR1`):**
+  - Added vault-root-authenticated single-note optical envelopes (`VHRNNT01`, `XChaCha20-Poly1305` keyed via `BLAKE3_keyed(primary_root, "VAHREN-OPTICAL-NOTE-KEY-v1")`) wire-compatible between Swift and Rust for instant 2-second single-note optical exchange with zero password prompts.
+  - Added Mac webcam `VUR1` optical QR scanner inside `Vahren.app` powered by pure-Rust `rqrr` (`forbid(unsafe_code)`, zero RSA, Hardened Runtime `com.apple.security.device.camera` + `NSCameraUsageDescription`) supporting both `VHRNNT01` single notes and `VHRNBK01` backups plus a manual paste fallback.
+  - Added 1-click **Optical QR** toolbar actions on both macOS and iOS note editors (`Send via Optical QR` / `Scan QR`).
+
 ## [v0.5.0] (macOS) / 1.2.0 Build 4 (iOS TestFlight) - 2026-12-14
 ### Added
 - **Assume-Spyware Mode (Tier 1 Blast-Radius Containment):**

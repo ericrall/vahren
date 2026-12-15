@@ -1,10 +1,13 @@
 import Foundation
+import Security
 
 public enum AnimatedURError: Error, LocalizedError, Sendable {
     case emptyPayload
     case payloadTooLarge
     case invalidFrame
     case checksumMismatch
+    case invalidOpticalNoteEnvelope
+    case opticalNoteAuthFailed
 
     public var errorDescription: String? {
         switch self {
@@ -12,7 +15,80 @@ public enum AnimatedURError: Error, LocalizedError, Sendable {
         case .payloadTooLarge: return "Payload exceeds the 2 MiB optical air-gap QR limit."
         case .invalidFrame: return "Scanned QR code is not a valid Vahren optical air-gap frame."
         case .checksumMismatch: return "Reconstructed air-gap payload failed BLAKE3 integrity verification."
+        case .invalidOpticalNoteEnvelope: return "Scanned QR payload is not a valid Vahren encrypted note (VHRNNT01)."
+        case .opticalNoteAuthFailed: return "Encrypted note QR did not match this vault's root key. Link devices onto the same vault first."
         }
+    }
+}
+
+public enum OpticalPayloadKind: Sendable, Equatable {
+    case singleNote
+    case fullBackup
+    case unknown
+
+    public static func detect(_ data: Data) -> OpticalPayloadKind {
+        if data.starts(with: Data("VHRNNT01".utf8)) { return .singleNote }
+        if data.starts(with: Data("VHRNBK01".utf8)) { return .fullBackup }
+        return .unknown
+    }
+}
+
+/// Vault-root-authenticated single-note optical envelope (`VHRNNT01`) wire-compatible with
+/// Rust `vahren-vault::ur_qr`. Allows instant zero-password `Mac <-> Cold Phone` single-note
+/// transfers once both devices share the same 256-bit `primary_root`.
+public enum OpticalNoteEnvelope {
+    private static let magic = Data("VHRNNT01".utf8)
+    private static let aad = Data("VAHREN-OPTICAL-NOTE-v1".utf8)
+
+    public static func deriveKey(primaryRoot: Data) -> Data {
+        Blake3.keyedHash(key: primaryRoot, data: Data("VAHREN-OPTICAL-NOTE-KEY-v1".utf8))
+    }
+
+    public static func seal(entry: JournalEntry, primaryRoot: Data) throws -> Data {
+        guard primaryRoot.count == 32 else { throw AnimatedURError.opticalNoteAuthFailed }
+        var nonceBytes = [UInt8](repeating: 0, count: 24)
+        let st = SecRandomCopyBytes(kSecRandomDefault, 24, &nonceBytes)
+        precondition(st == errSecSuccess, "CSPRNG unavailable")
+        let nonce = Data(nonceBytes)
+        let key = deriveKey(primaryRoot: primaryRoot)
+        let plaintext = try JSONEncoder().encode(TransferredEntry(from: entry))
+        let ct = try XChaCha20Poly1305Cipher.seal(
+            plaintext: plaintext,
+            key: key,
+            nonce24: nonce,
+            authenticating: aad
+        )
+        var out = Data(capacity: magic.count + 24 + ct.count)
+        out.append(magic)
+        out.append(nonce)
+        out.append(ct)
+        return out
+    }
+
+    public static func open(data: Data, primaryRoot: Data) throws -> JournalEntry {
+        guard primaryRoot.count == 32,
+              data.count > magic.count + 24 + 16,
+              data.prefix(magic.count) == magic else {
+            throw AnimatedURError.invalidOpticalNoteEnvelope
+        }
+        let nonce = data.subdata(in: magic.count..<(magic.count + 24))
+        let ct = data.subdata(in: (magic.count + 24)..<data.count)
+        let key = deriveKey(primaryRoot: primaryRoot)
+        let plain: Data
+        do {
+            plain = try XChaCha20Poly1305Cipher.open(
+                ciphertextWithTag: ct,
+                key: key,
+                nonce24: nonce,
+                authenticating: aad
+            )
+        } catch {
+            throw AnimatedURError.opticalNoteAuthFailed
+        }
+        guard let decoded = try? JSONDecoder().decode(TransferredEntry.self, from: plain) else {
+            throw AnimatedURError.invalidOpticalNoteEnvelope
+        }
+        return decoded.toJournalEntry()
     }
 }
 

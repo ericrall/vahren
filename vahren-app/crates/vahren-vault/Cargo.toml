@@ -12,6 +12,7 @@ blake3 = "1.8.9"
 chacha20poly1305 = "0.10.1"
 hex = "0.4.3"
 qrcode = { version = "0.14", default-features = false }
+rqrr = "0.11"
 rand = "0.8.5"
 rand_core = { version = "0.6.4", features = ["getrandom"] }
 rusqlite = { version = "0.38.0", features = ["bundled"] }

@@ -900,6 +900,77 @@ impl SanctuaryVault {
         crate::ur_qr::build_airgap_qr_stream(&bundle, passphrase, extra_fountain_frames)
     }
 
+    /// Seals 1 single Real `Inner Hearth` note under `primary_root` (`VHRNNT01`) into a looping
+    /// `VUR1` optical QR stream for instant zero-password `Mac <-> Cold Phone` transfer.
+    pub fn generate_single_note_airgap_qr(
+        &self,
+        chamber: &str,
+        record_id: &str,
+        extra_fountain_frames: usize,
+    ) -> Result<crate::ur_qr::AirGapQrStream, String> {
+        let keys = self.require_real_keys()?;
+        if chamber != CHAMBER_INNER_HEARTH {
+            return Err("Single-note optical QR is only available for My Vault notes.".into());
+        }
+        let rec = self
+            .store
+            .load_single_record(keys, chamber, record_id)?
+            .ok_or_else(|| "Note not found.".to_string())?;
+        let entry = crate::transfer::TransferredEntry {
+            id: rec.id,
+            title: rec.title,
+            body: rec.body,
+            tags: rec.tags,
+            created_at: rec.created_at,
+            updated_at: rec.updated_at,
+        };
+        crate::ur_qr::build_single_note_airgap_qr_stream(
+            &entry,
+            &keys.primary_root,
+            extra_fountain_frames,
+        )
+    }
+
+    /// Decrypts a `VHRNNT01` single-note optical payload under `primary_root` and saves or updates
+    /// that note inside `Inner Hearth`.
+    pub fn import_optical_note_payload(&self, payload: &[u8]) -> Result<JournalRecord, String> {
+        let keys = self.require_real_keys()?;
+        let entry = crate::ur_qr::open_vhrnnt01_note(payload, &keys.primary_root)?;
+        self.save_entry_full(
+            CHAMBER_INNER_HEARTH,
+            Some(&entry.id),
+            entry.title,
+            entry.body,
+            false,
+            Some(entry.tags),
+            Some(entry.created_at),
+        )
+    }
+
+    /// Opens a passphrase-encrypted `VHRNBK01` optical backup payload and imports its notes into
+    /// `Inner Hearth` (without replacing the current Mac vault file or Travel Decoy).
+    pub fn import_optical_backup_payload(
+        &self,
+        payload: &[u8],
+        passphrase: &str,
+    ) -> Result<usize, String> {
+        let _ = self.require_real_keys()?;
+        let bundle = crate::ur_qr::open_vhrnbk01_archive(payload, passphrase)?;
+        let count = bundle.entries.len();
+        for entry in bundle.entries {
+            self.save_entry_full(
+                CHAMBER_INNER_HEARTH,
+                Some(&entry.id),
+                entry.title,
+                entry.body,
+                false,
+                Some(entry.tags),
+                Some(entry.created_at),
+            )?;
+        }
+        Ok(count)
+    }
+
     /// Runs a scoped closure with borrowed active `UnlockedKeys` strictly inside Rust RAM
     /// (used by `vahren-sync` without ever exposing raw key bytes over IPC).
     pub fn with_unlocked_keys<F, R>(&self, f: F) -> Result<R, String>

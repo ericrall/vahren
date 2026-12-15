@@ -78,6 +78,23 @@ public struct SettingsView: View {
                         }
                     }
 
+                    Section {
+                        Toggle(isOn: $store.coldSanctuaryMode) {
+                            Label("Cold Phone Mode (Offline Kernel)", systemImage: "airplane.circle.fill")
+                        }
+                        .tint(SanctuaryTheme.familySage)
+
+                        LabeledContent("Radio Status") {
+                            Text(store.radioMonitor.summaryLabel)
+                                .foregroundStyle(store.radioMonitor.isNetworkActive ? .red : SanctuaryTheme.familySage)
+                                .font(.footnote.weight(.medium))
+                        }
+                    } header: {
+                        Text("Cold Phone Air-Gap")
+                    } footer: {
+                        Text("Turn a spare iPhone in permanent Airplane Mode into a separate offline kernel. Cold Phone Mode hard-blocks Wi-Fi sync, Mac Key, and local network transfers, alerts immediately if any radio turns on, and exchanges notes strictly over camera Optical QR (VUR1).")
+                    }
+
                     Section("Travel Defense") {
                         Button("Configure Travel Decoy Passphrase", systemImage: "suitcase.fill") {
                             if store.hasPassphrase {

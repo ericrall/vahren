@@ -33,6 +33,18 @@ public final class SanctuaryStore {
     /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
     /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
     public var requirePerNoteApproval = true
+    /// Cold Phone Mode (dedicated permanently offline device): blocks all network sockets/sync
+    /// and warns prominently whenever Wi-Fi, Cellular, or Ethernet is active.
+    public var coldSanctuaryMode: Bool {
+        didSet {
+            UserDefaults.standard.set(coldSanctuaryMode, forKey: "vahren.coldSanctuaryMode")
+            if coldSanctuaryMode {
+                stopMacPresenceBridge()
+                stopLocalDeviceTransfer()
+            }
+        }
+    }
+    public let radioMonitor = RadioSafetyMonitor()
     public private(set) var pendingPresenceApproval: PendingPresenceApproval?
     private var pendingApprovalContinuation: CheckedContinuation<PresenceApprovalDecision, Never>?
     private var pendingApprovalTimeoutTask: Task<Void, Never>?
@@ -65,6 +77,7 @@ public final class SanctuaryStore {
         self.keychain = keychain
         self.relayClient = relayClient
         self.presenceServer = LocalPresenceServer(engine: engine)
+        self.coldSanctuaryMode = UserDefaults.standard.bool(forKey: "vahren.coldSanctuaryMode")
         self.isFaceIdEnabled = keychain.isEnabled()
     }
 
@@ -330,6 +343,10 @@ public final class SanctuaryStore {
     }
 
     public func startMacPresenceBridge(port: UInt16 = 18771) async {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Keep all radios off and use Optical QR only."
+            return
+        }
         guard isUnlocked, activeMode == .real else {
             errorMessage = "Unlock your main vault before starting the Mac Presence Key."
             return
@@ -414,6 +431,10 @@ public final class SanctuaryStore {
     }
 
     public func probeConfiguredRelay() async {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Keep all radios off and use Optical QR only."
+            return
+        }
         errorMessage = nil
         isProbingRelay = true
         defer { isProbingRelay = false }
@@ -432,6 +453,10 @@ public final class SanctuaryStore {
     /// byte-for-byte wire-compatible 4 KiB-padded `XChaCha20-Poly1305` `UniformSyncFrame`s.
     /// Travel Decoy vaults are structurally barred from syncing.
     public func syncWithHomeBox() async {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Keep all radios off and use Optical QR only."
+            return
+        }
         guard isUnlocked, activeMode == .real else {
             errorMessage = "Unlock your main vault to sync with your Home Box."
             return
@@ -558,6 +583,31 @@ public final class SanctuaryStore {
         return try EncryptedBackupArchive.seal(bundle: bundle, passphrase: passphrase)
     }
 
+    /// Seals 1 single Real-vault note under `primary_root` (`VHRNNT01`) for instant zero-radio
+    /// `Cold iPhone <-> Mac` optical QR transfer (zero extra password prompt).
+    public func exportSingleNoteOpticalData(_ entry: JournalEntry) async throws -> Data {
+        guard isUnlocked, activeMode == .real else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let rootKey = try await engine.exportRealRootKey()
+        return try OpticalNoteEnvelope.seal(entry: entry, primaryRoot: rootKey)
+    }
+
+    /// Decrypts and saves 1 incoming single-note optical QR (`VHRNNT01`) authenticated under this
+    /// vault's `primary_root` (zero Wi-Fi, Bluetooth, or USB).
+    @discardableResult
+    public func importSingleNoteOpticalData(_ data: Data) async throws -> JournalEntry {
+        guard isUnlocked, activeMode == .real else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let rootKey = try await engine.exportRealRootKey()
+        let entry = try OpticalNoteEnvelope.open(data: data, primaryRoot: rootKey)
+        _ = try await engine.saveEntry(entry)
+        await reloadChambers()
+        statusMessage = "Imported \"\(entry.title)\" via zero-radio optical QR."
+        return entry
+    }
+
     /// Imports an encrypted `.vahren-backup` file, preserving its `primary_root` + Home Box URL
     /// so ongoing sync works immediately on the new iPhone.
     public func importEncryptedBackupData(
@@ -596,6 +646,10 @@ public final class SanctuaryStore {
     /// Starts a single-use 120-second local Wi-Fi transfer offer (QR code + copyable URI) to move
     /// or link this Real vault onto a new iPhone or Mac.
     public func startLocalDeviceTransfer() async {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Use Optical Air-Gap QR instead of local Wi-Fi."
+            return
+        }
         guard isUnlocked, activeMode == .real else {
             errorMessage = "Unlock your main vault before starting a device transfer."
             return
@@ -630,6 +684,10 @@ public final class SanctuaryStore {
 
     /// Claims a single-use local Wi-Fi transfer from an existing iPhone or Mac `Vahren.app`.
     public func claimLocalDeviceTransfer(uri: String, enableBiometrics: Bool = true) async -> Bool {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Use Optical Air-Gap QR instead of local Wi-Fi."
+            return false
+        }
         errorMessage = nil
         statusMessage = nil
         isAuthenticating = true
@@ -662,6 +720,9 @@ public final class SanctuaryStore {
     /// capsule to the user's Home Box (`vahren-node`), and syncs all notes so a lost phone can
     /// be recovered cleanly without the old device.
     public func createHomeBoxRecoveryKey() async throws -> [String] {
+        guard !coldSanctuaryMode else {
+            throw VaultTransferError.transferRejected("Blocked in Cold Sanctuary Mode. Keep radios off and use Optical QR.")
+        }
         guard isUnlocked, activeMode == .real else {
             throw VaultEngineError.decoyRestricted
         }
@@ -686,6 +747,10 @@ public final class SanctuaryStore {
         relayURL rawRelayURL: String,
         enableBiometrics: Bool = true
     ) async -> Bool {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Turn off Cold Phone Mode or restore via Optical Air-Gap QR."
+            return false
+        }
         errorMessage = nil
         statusMessage = nil
         isAuthenticating = true

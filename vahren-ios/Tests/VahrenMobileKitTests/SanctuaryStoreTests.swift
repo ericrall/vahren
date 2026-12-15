@@ -781,5 +781,113 @@ struct SanctuaryStoreTests {
         }
         let swiftOut = dir.appending(path: "swift_to_rust_vur1.txt")
         try outFrames.joined(separator: "\n").write(to: swiftOut, atomically: true, encoding: .utf8)
+
+        // Verify Rust -> Swift single-note VHRNNT01 + emit Swift -> Rust single-note VHRNNT01
+        let sharedRoot = Data(repeating: 0x5A, count: 32)
+        let rustNoteIn = dir.appending(path: "rust_to_swift_note_vur1.txt")
+        if FileManager.default.fileExists(atPath: rustNoteIn.path) {
+            let lines = try String(contentsOf: rustNoteIn, encoding: .utf8)
+                .split(separator: "\n")
+                .map(String.init)
+            var dec = AnimatedURDecoder()
+            for frame in lines {
+                let p = try dec.receiveFrame(frame)
+                if p.isComplete { break }
+            }
+            let payload = try #require(dec.reconstructedPayload)
+            #expect(OpticalPayloadKind.detect(payload) == .singleNote)
+            let note = try OpticalNoteEnvelope.open(data: payload, primaryRoot: sharedRoot)
+            #expect(note.id == "rust-cold-note-1")
+            #expect(note.title == "Rust Single-Note Optical")
+        }
+
+        let swiftColdNote = JournalEntry(
+            id: "swift-cold-note-1",
+            chamber: .myJournal,
+            title: "Swift Cold Phone Edit",
+            body: "Edited on an offline Cold iPhone kernel and returned to Mac via VHRNNT01 + VUR1!",
+            tags: ["coldphone", "verified"]
+        )
+        let sealedSwiftNote = try OpticalNoteEnvelope.seal(entry: swiftColdNote, primaryRoot: sharedRoot)
+        var noteEnc = try AnimatedUREncoder(payload: sealedSwiftNote, maxChunkBytes: 120)
+        var noteFrames: [String] = []
+        for seq in 1...(noteEnc.partCount + 8) {
+            let f = noteEnc.nextFrame()
+            if seq != 1 || noteEnc.partCount == 1 {
+                noteFrames.append(f)
+            }
+        }
+        try noteFrames.joined(separator: "\n").write(
+            to: dir.appending(path: "swift_to_rust_note_vur1.txt"),
+            atomically: true,
+            encoding: .utf8
+        )
+    }
+
+    @Test("Cold Phone Mode blocks all network paths, flags active radios, and round-trips VHRNNT01 optical notes")
+    func coldPhoneModeAndSingleNoteOpticalEnvelope() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-coldphone-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let engineA = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "cold.vhrn"), kdfIterations: 2_000)
+        try await engineA.createSanctuary(passphrase: "cold-phone-pass-2026")
+        let sharedRoot = try await engineA.exportRealRootKey()
+
+        // Second device linked to the exact same primary_root
+        let engineB = CryptoKitVaultEngine(fileURL: tempDir.appending(path: "mac.vhrn"), kdfIterations: 2_000)
+        try await engineB.importVault(rootKey: sharedRoot, entries: [], relayURL: nil, passphrase: "cold-phone-pass-2026")
+
+        let storeA = SanctuaryStore(engine: engineA)
+        defer { storeA.coldSanctuaryMode = false }
+        await storeA.unlock(passphrase: "cold-phone-pass-2026")
+        storeA.coldSanctuaryMode = true
+        storeA.radioMonitor.setSimulatedStateForTests(isActive: true, interfaces: ["Wi-Fi"])
+        #expect(storeA.radioMonitor.isNetworkActive == true)
+        #expect(storeA.radioMonitor.summaryLabel == "Wi-Fi")
+
+        // All network actions must be blocked cleanly in Cold Phone Mode
+        await storeA.startMacPresenceBridge(port: 0)
+        #expect(storeA.isMacBridgeRunning == false)
+        #expect(storeA.errorMessage?.contains("Cold Sanctuary Mode") == true)
+
+        await storeA.startLocalDeviceTransfer()
+        #expect(storeA.activeTransferOffer == nil)
+        #expect(storeA.errorMessage?.contains("Cold Sanctuary Mode") == true)
+
+        // Single-note optical QR (VHRNNT01) seals under primary_root and survives dropped VUR1 frames
+        let note = JournalEntry(
+            id: "cold-note-42",
+            chamber: .myJournal,
+            title: "Edited Strictly Offline",
+            body: "Written on a permanently offline iPhone kernel with zero radios.",
+            tags: ["cold", "airgap"]
+        )
+        let sealed = try await storeA.exportSingleNoteOpticalData(note)
+        #expect(OpticalPayloadKind.detect(sealed) == .singleNote)
+
+        // Wrong root key MUST reject VHRNNT01 envelope
+        let wrongRoot = Data(repeating: 0xFF, count: 32)
+        #expect(throws: AnimatedURError.opticalNoteAuthFailed) {
+            _ = try OpticalNoteEnvelope.open(data: sealed, primaryRoot: wrongRoot)
+        }
+
+        // Transmit over VUR1 fountain frames, drop frame #1, decode and import onto linked device B
+        var enc = try AnimatedUREncoder(payload: sealed, maxChunkBytes: 80)
+        var dec = AnimatedURDecoder()
+        for seq in 1...(enc.partCount + 12) {
+            let f = enc.nextFrame()
+            if seq == 1 && enc.partCount > 1 { continue }
+            let p = try dec.receiveFrame(f)
+            if p.isComplete { break }
+        }
+        let reconstructed = try #require(dec.reconstructedPayload)
+        let storeB = SanctuaryStore(engine: engineB)
+        await storeB.unlock(passphrase: "cold-phone-pass-2026")
+        let imported = try await storeB.importSingleNoteOpticalData(reconstructed)
+        #expect(imported.id == "cold-note-42")
+        #expect(imported.title == "Edited Strictly Offline")
+        #expect(storeB.journalEntries.count == 1)
     }
 }

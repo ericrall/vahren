@@ -56,6 +56,7 @@ public struct QuickCaptureJournalView: View {
     @State private var activeStarter: VaultStarterTemplate?
     @State private var showBackupPassphraseSheet = false
     @State private var dismissedSafetyBanner = false
+    @State private var showScanOpticalNote = false
 
     public init(store: SanctuaryStore) {
         self.store = store
@@ -64,6 +65,30 @@ public struct QuickCaptureJournalView: View {
     public var body: some View {
         NavigationStack {
             List {
+                if store.activeMode == .real && store.coldSanctuaryMode && !store.radioMonitor.isNetworkActive {
+                    Section {
+                        HStack(spacing: 10) {
+                            Image(systemName: "airplane.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(SanctuaryTheme.familySage)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Cold Phone Mode · Offline Kernel")
+                                    .font(.subheadline.weight(.semibold))
+                                Text("All network radios off. Exchange notes strictly via Optical QR.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Scan QR") {
+                                showScanOpticalNote = true
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
                 if store.activeMode == .real
                     && !store.hasPassphrase
                     && !store.journalEntries.isEmpty
@@ -176,7 +201,12 @@ public struct QuickCaptureJournalView: View {
             .searchable(text: $store.searchQuery, prompt: "Search encrypted notes")
             .navigationTitle("My Vault")
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    if store.activeMode == .real {
+                        Button("Scan Optical Note QR", systemImage: "qrcode.viewfinder") {
+                            showScanOpticalNote = true
+                        }
+                    }
                     Button("New Note", systemImage: "square.and.pencil") {
                         isComposing = true
                     }
@@ -185,6 +215,11 @@ public struct QuickCaptureJournalView: View {
                     Button("Lock", systemImage: "lock.fill") {
                         Task { await store.lock() }
                     }
+                }
+            }
+            .sheet(isPresented: $showScanOpticalNote) {
+                ScanOpticalNoteSheet(store: store) {
+                    showScanOpticalNote = false
                 }
             }
             .sheet(isPresented: $isComposing) {

@@ -816,6 +816,8 @@ public struct ExportEncryptedBackupSheet: View {
 
 public struct AnimatedOpticalQRPlayerSheet: View {
     private let payload: Data
+    private let title: String
+    private let subtitle: String
     private let onDismiss: () -> Void
 
     @State private var currentFrame = ""
@@ -824,17 +826,24 @@ public struct AnimatedOpticalQRPlayerSheet: View {
     @State private var slowMode = false
     @State private var isPaused = false
 
-    public init(payload: Data, onDismiss: @escaping () -> Void) {
+    public init(
+        payload: Data,
+        title: String = "Zero-Radio Optical Air-Gap Transfer",
+        subtitle: String = "Scan this animated fountain-code QR stream with Vahren on an offline iPhone or Mac. Dropped frames recover automatically.",
+        onDismiss: @escaping () -> Void
+    ) {
         self.payload = payload
+        self.title = title
+        self.subtitle = subtitle
         self.onDismiss = onDismiss
     }
 
     public var body: some View {
         NavigationStack {
             VStack(spacing: 18) {
-                Text("Zero-Radio Optical Air-Gap Transfer")
+                Text(title)
                     .font(.headline)
-                Text("Scan this animated fountain-code QR stream with Vahren on an offline iPhone or Mac. Dropped frames recover automatically.")
+                Text(subtitle)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -1012,6 +1021,139 @@ public struct HomeBoxRecoveryKeySheet: View {
                     Button("Done") { onDismiss() }
                 }
             }
+        }
+    }
+}
+
+// MARK: - 5. Zero-Radio Single-Note Optical QR Scanner (Mac <-> Cold Phone)
+
+public struct ScanOpticalNoteSheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onDismiss: () -> Void
+
+    @State private var decoder = AnimatedURDecoder()
+    @State private var progressText = "Point camera at a Vahren Optical Note QR stream..."
+    @State private var resolvedParts = 0
+    @State private var totalParts = 0
+    @State private var localError: String?
+    @State private var importedTitle: String?
+    @State private var isImporting = false
+
+    public init(store: SanctuaryStore, onDismiss: @escaping () -> Void) {
+        self.store = store
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ZStack {
+                if let importedTitle {
+                    VStack(spacing: 16) {
+                        Image(systemName: "checkmark.shield.fill")
+                            .font(.system(size: 52))
+                            .foregroundStyle(SanctuaryTheme.familySage)
+                        Text("Encrypted Note Imported")
+                            .font(.title2.weight(.semibold))
+                        Text("\"\(importedTitle)\" decrypted strictly on this offline kernel with zero Wi-Fi, Bluetooth, or USB.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        Button("Open Vault") { onDismiss() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SanctuaryTheme.vaultGold)
+                    }
+                    .padding()
+                } else {
+                    #if os(iOS)
+                    CameraQRScannerView(
+                        continuous: true,
+                        onScanned: { frame in
+                            handleFrame(frame)
+                        },
+                        onError: { errMsg in
+                            localError = errMsg
+                        }
+                    )
+                    .ignoresSafeArea()
+                    #else
+                    VStack(spacing: 12) {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.largeTitle)
+                        Text("Camera scanning is available on iPhone.")
+                            .foregroundStyle(.secondary)
+                    }
+                    #endif
+
+                    VStack {
+                        Spacer()
+                        VStack(spacing: 8) {
+                            Text(progressText)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                            if totalParts > 0 {
+                                ProgressView(value: Double(resolvedParts), total: Double(totalParts))
+                                    .tint(SanctuaryTheme.vaultGold)
+                            }
+                            if let localError {
+                                Text(localError)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                    .multilineTextAlignment(.center)
+                            }
+                        }
+                        .padding(14)
+                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 28)
+                    }
+                }
+            }
+            .navigationTitle("Scan Optical Note QR")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { onDismiss() }
+                }
+            }
+        }
+    }
+
+    private func handleFrame(_ raw: String) {
+        guard !isImporting, importedTitle == nil else { return }
+        guard raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("VUR1/") else {
+            return
+        }
+        do {
+            let prog = try decoder.receiveFrame(raw)
+            resolvedParts = prog.resolvedParts
+            totalParts = prog.totalParts
+            progressText = "Captured \(prog.resolvedParts) / \(prog.totalParts) blocks (\(prog.receivedFrames) frames)"
+            localError = nil
+            if prog.isComplete, let payload = decoder.reconstructedPayload {
+                isImporting = true
+                Task {
+                    defer { isImporting = false }
+                    do {
+                        let kind = OpticalPayloadKind.detect(payload)
+                        guard kind == .singleNote else {
+                            localError = "That QR is a full vault backup (VHRNBK01). Use Settings -> Link With Existing Mac / Phone -> Backup File -> Scan Animated Optical QR."
+                            decoder.reset()
+                            return
+                        }
+                        let imported = try await store.importSingleNoteOpticalData(payload)
+                        importedTitle = imported.title
+                    } catch {
+                        localError = error.localizedDescription
+                        decoder.reset()
+                    }
+                }
+            }
+        } catch {
+            localError = error.localizedDescription
         }
     }
 }
