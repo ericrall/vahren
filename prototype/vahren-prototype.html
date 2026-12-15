@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Vahren OS — Interactive Digital Sanctuary Prototype</title>
+  <title>Vahren: Interactive Digital Sanctuary Preview</title>
   <style>
     :root {
       --bg-base: #0a0b0d;
@@ -598,7 +598,7 @@
     .tag.blue { color: #93c5fd; border-color: rgba(79, 143, 247, 0.44); background: rgba(79, 143, 247, 0.12); }
     .tag.rose { color: #fda4af; border-color: rgba(225, 29, 72, 0.44); background: rgba(225, 29, 72, 0.12); }
 
-    /* Center Screens (Onboarding & Calm Lockdown) */
+    /* Center Screens (Onboarding & Clean Lockdown) */
     .center-wrap {
       min-height: calc(100dvh - 53px);
       display: flex;
@@ -817,7 +817,7 @@
         decoyTab: 'notes',             // 'notes' | 'packing' | 'recipes' (Zero-Tell Decoy!)
         activeScenario: 'ritual',
         directorOpen: false,           // Collapsed by default so Vahren OS breathes full-bleed
-        proofMode: false,              // Human Calm by default; true = Cryptographic Proof Mode (⌘I)
+        proofMode: false,              // Everyday mode by default; true = Cryptographic Proof Mode (⌘I)
         showRoadmapNav: false,         // Keeps v0.1 wedge uncluttered until expanded
 
         // Hardware & PBEE Presence state
@@ -870,7 +870,7 @@
         forensicInspect: false,
         circleMessages: [
           { id: 'm1', sender: 'Maya', me: false, time: '18:04', text: 'Uploaded the Kyoto film scans to our shared folder. Also confirmed my Family Recovery piece is green.', mac: 'PQXDH-MAC:7a91e4c2 (Repudiable)' },
-          { id: 'm2', sender: 'You', me: true, time: '18:06', text: 'Got them — synced directly between our devices at home.', mac: 'PQXDH-MAC:3d08b51f (Repudiable)' }
+          { id: 'm2', sender: 'You', me: true, time: '18:06', text: 'Got them: synced directly between our devices at home.', mac: 'PQXDH-MAC:3d08b51f (Repudiable)' }
         ],
 
         // Chamber 5: Privileged Chambers (Kovel)
@@ -945,8 +945,8 @@
               proofMode: Boolean(action.enabled),
               showRoadmapNav: action.enabled ? true : s.showRoadmapNav,
               lastChangeSummary: action.enabled
-                ? 'Switched to Cryptographic Proof Mode (PBEE shares, SLH-DSA canary, Zero-RSA PQ-KVAC, VahrenEngine telemetry visible).'
-                : 'Switched to Human Calm Mode (plain language, zero cryptographic clutter).'
+                ? 'Switched to Cryptographic Proof Mode (PBEE shares, SLH-DSA canary, RFC 9576 Blinded Tokens, VahrenEngine telemetry visible).'
+                : 'Switched to Everyday Mode (plain language, zero cryptographic clutter).'
             };
 
           case 'TOGGLE_ROADMAP_NAV':
@@ -965,7 +965,7 @@
               aiTier: action.pairHome ? 'home' : 'local',
               lastChangeSummary: action.pairHome
                 ? 'Unlocked with Face/Touch ID + paired Home Box via 0.4m UWB (256-bit PSK + Tier-0 PBEE active).'
-                : 'Unlocked locally via Face/Touch ID (WebAuthn PRF) — zero email, phone, or cloud account created.'
+                : 'Unlocked locally via Face/Touch ID (WebAuthn PRF): zero email, phone, or cloud account created.'
             });
 
           case 'PAIR_HOME_LATER':
@@ -975,7 +975,7 @@
               nfcCardPaired: true,
               distanceMeters: 0.4,
               aiTier: 'home',
-              lastChangeSummary: 'Paired Home Box via 0.4m UWB proximity — Tier-0 PBEE presence splitting active.'
+              lastChangeSummary: 'Paired Home Box via 0.4m UWB proximity: Tier-0 PBEE presence splitting active.'
             });
 
           case 'SET_TAB':
@@ -1028,7 +1028,7 @@
             const reflectionMap = {
               local: 'Quiet reflection (This Device, offline): Stored on your device only. Zero bytes left your hardware.',
               home: 'Quiet reflection (Home Box): Indexed privately at home and split immediately back into uniform noise when you step away.',
-              cloud: 'Private Cloud Boost (OHTTP + Attested GPU): Identifiers stripped locally, 1 Zero-RSA PQ-KVAC token redeemed, enclave memory wiped.'
+              cloud: 'Private Cloud Boost (OHTTP + Attested GPU): Identifiers stripped locally, 1 RFC 9576 blinded token redeemed, enclave memory wiped.'
             };
             const newEntry = {
               id: 'e' + Date.now(),
@@ -1144,7 +1144,7 @@
             return {
               ...s,
               shards,
-              lastChangeSummary: count < 3 ? `${count}/3 recovery pieces gathered (still 0 bits revealed).` : `${count}/5 pieces gathered — family recovery ready.`
+              lastChangeSummary: count < 3 ? `${count}/3 recovery pieces collected (still 0 bits revealed).` : `${count}/5 pieces collected: family recovery ready.`
             };
           }
 
@@ -1156,7 +1156,7 @@
               ...s,
               hsmLivenessStatus: 'aborted',
               shards: s.shards.map((sh) => (sh.kind === 'hsm' ? { ...sh, collected: false } : sh)),
-              lastChangeSummary: 'Owner tapped "I\'m Here — Cancel"! Check-in permanently aborted.'
+              lastChangeSummary: 'Owner tapped "I\'m Here: Cancel"! Check-in permanently aborted.'
             };
 
           case 'COMPLETE_ESTATE_HANDOFF': {
@@ -1194,7 +1194,7 @@
                 rail: action.rail || 'Apple Pay (Visa •••• 4242)',
                 pbcKnows: `US PBC attested opaque ML-KEM-1024 envelope in Epoch #42 (ZERO commitment, ZERO vault ID).`,
                 blindedRequest: `SLH-DSA signed -> Lexicographically shuffled in Swiss Epoch #42 Merkle batch.`,
-                swissRedemption: `Zero-RSA PQ-KVAC (BLAKE3 MAC + SLH-DSA Merkle Proof) redeemed over OHTTP -> Nullifier 0x${hex(Date.now() + 991, 16)}...`,
+                swissRedemption: `RFC 9576 Blinded Token (BLAKE3 MAC + SLH-DSA Merkle Proof) redeemed over OHTTP -> Nullifier 0x${hex(Date.now() + 991, 16)}...`,
                 tokensGranted: tokenGrant
               },
               lastChangeSummary: `Upgraded to ${plan.toUpperCase()} via Zero-RSA Post-Quantum RFC 9576 Split KVAC.`
@@ -1256,7 +1256,7 @@
   </script>
 
   <!-- ===================================================================== -->
-  <!-- VAHREN OS UI SHELL (HUMAN CALM DEFAULT + PROOF MODE ON DEMAND)        -->
+  <!-- VAHREN UI SHELL (EVERYDAY DEFAULT + PROOF MODE ON DEMAND)            -->
   <!-- ===================================================================== -->
   <script>
     let state = VahrenEngine.createInitialState();
@@ -1301,7 +1301,7 @@
     // Real 1-Click Sovereign Markdown Blob Download
     function downloadSovereignExport() {
       const lines = [
-        '# Vahren Sanctuary — Open-Format Sovereign Export',
+        '# Vahren Sanctuary: Open-Format Sovereign Export',
         `Exported: ${new Date().toISOString()}`,
         'Format: Standard Markdown (zero vendor lock-in)',
         '',
@@ -1329,7 +1329,7 @@
       showToast('Downloaded vahren-sanctuary-export.md (open Markdown)');
     }
 
-    // Breath-Calm Offline Voice Memo Simulator
+    // Offline Voice Memo Simulator
     function toggleOfflineVoice() {
       dispatch({ type: 'TOGGLE_VOICE' });
       if (state.voiceRecording) {
@@ -1360,8 +1360,8 @@
       if (valEl) valEl.textContent = `${meters.toFixed(1)} m`;
       if (statusEl) {
         statusEl.textContent = state.pbeeMaterialized
-          ? 'Inside 2.0m boundary — Facts Materialized in Locked RAM'
-          : 'Beyond 2.0m boundary — RAM Zeroized (Pure Uniform Noise, I = 0)';
+          ? 'Inside 2.0m boundary: Facts Materialized in Locked RAM'
+          : 'Beyond 2.0m boundary: RAM Zeroized (Pure Uniform Noise, I = 0)';
         statusEl.style.color = state.pbeeMaterialized ? '#fde68a' : '#6ee7b7';
       }
       if (sramEl) {
@@ -1373,7 +1373,7 @@
         ringEl.setAttribute('fill', state.pbeeMaterialized ? '#d9ab54' : '#10b981');
       }
       if (wasMaterialized !== state.pbeeMaterialized) {
-        showToast(state.pbeeMaterialized ? 'Co-presence restored (PBEE materialized)' : 'Stepped away — volatile SRAM zeroized');
+        showToast(state.pbeeMaterialized ? 'Co-presence restored (PBEE materialized)' : 'Stepped away: volatile SRAM zeroized');
       }
     }
 
@@ -1446,7 +1446,7 @@
             </div>
             <div class="row" style="gap:8px;">
               ${state.screen === 'workspace' && !state.decoyMode ? `
-                <button type="button" class="proto-btn danger" onclick="dispatch({type:'ENGAGE_LOCKDOWN'}, 'Locked — volatile memory wiped')">
+                <button type="button" class="proto-btn danger" onclick="dispatch({type:'ENGAGE_LOCKDOWN'}, 'Locked: volatile memory wiped')">
                   ${ICONS.lock} <span>Lock</span>
                 </button>
               ` : state.screen !== 'workspace' ? `
@@ -1523,7 +1523,7 @@
       </main>
     `;
 
-    // Calm, Zero-Tell Lock Screen (no screaming crypto banners to alert a border officer)
+    // Clean, Zero-Tell Lock Screen (no screaming crypto banners to alert a border officer)
     const renderLockdown = () => `
       <main id="main-workspace" class="lock-wrap">
         <section class="lock-card" aria-labelledby="lock-title">
@@ -1633,7 +1633,7 @@
             <p class="page-desc">
               ${p
                 ? 'Split via pure XOR across Home Box and carried Token (I = 0 at rest). Step >2m away and locked volatile SRAM zeroizes.'
-                : 'A calm, offline space for unguarded thoughts. Saved only on your hardware — and kept private forever.'}
+                : 'A private, offline space for unguarded writing. Saved only on your hardware and kept private forever.'}
             </p>
           </div>
           <div class="row">
@@ -1698,7 +1698,7 @@
                 <div class="mono-box mb-12" style="border-color:rgba(79,143,247,0.4);">
                   [1/3] SLH-DSA Log Match: ${state.lastAttestationHash}<br/>
                   [2/3] Hardware Quote: Intel TDX + NVIDIA CC Verified<br/>
-                  [3/3] OHTTP Relay Active · Zero-RSA PQ-KVAC Tokens: ${state.privacyPassTokens}
+                  [3/3] OHTTP Relay Active · RFC 9576 Blinded Tokens: ${state.privacyPassTokens}
                 </div>
               ` : ''}
             ` : ''}
@@ -1709,7 +1709,7 @@
             </div>
             <div class="field">
               <div class="between">
-                <label for="entryBody">${p ? 'Reflection (Splits to S_node XOR S_token)' : 'Write freely — stays private forever'}</label>
+                <label for="entryBody">${p ? 'Reflection (Splits to S_node XOR S_token)' : 'Write freely: stays private forever'}</label>
                 <button type="button" class="btn" style="min-height:44px;padding:0 12px;font-size:13px;" onclick="toggleOfflineVoice()">
                   ${state.voiceRecording
                     ? `<span class="voice-bars" aria-hidden="true"><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span><span class="voice-bar"></span></span> Listening offline...`
@@ -1730,7 +1730,7 @@
 
           <div class="card">
             <h3 class="card-title">${ICONS.heart} Recent Reflections</h3>
-            <p class="card-sub">${showNoise ? 'Raw disk shares — indistinguishable from uniform noise (I = 0).' : 'Private to you · Never leaves your hardware.'}</p>
+            <p class="card-sub">${showNoise ? 'Raw disk shares: indistinguishable from uniform noise (I = 0).' : 'Private to you · Never leaves your hardware.'}</p>
 
             <div class="entry-list">
               ${state.entries.map((en, idx) => showNoise ? `
@@ -1778,7 +1778,7 @@
           <div>
             <div class="page-eyebrow">${p ? 'Chamber 2 · Local SQLite + Tier-1 AEAD · Posthumous: BEQUEATH' : 'Family Vault · Passes to Maya'}</div>
             <h2 class="page-title">Family Vault &amp; Emergency Records</h2>
-            <p class="page-desc">Health labs, household finances, passports, and emergency documents stored privately on your own hardware — always exportable in one click.</p>
+            <p class="page-desc">Health labs, household finances, passports, and emergency documents stored privately on your own hardware, always exportable in one click.</p>
           </div>
           <div class="row">
             <button type="button" class="btn ${state.importedBigTech ? 'btn-emerald' : ''}" onclick="dispatch({type:'IMPORT_BIGTECH'}, 'Imported archives 100% locally')">
@@ -1839,9 +1839,9 @@
         <div class="page-head">
           <div>
             <div class="page-eyebrow">${p ? 'Layer 4 · 3-of-5 GF(256) Shamir · Swiss HSM Gate' : 'Family Continuity · 3-of-5 Envelopes'}</div>
-            <h2 class="page-title">Ready for loved ones — without giving up your privacy.</h2>
+            <h2 class="page-title">Ready for loved ones, without giving up your privacy.</h2>
             <p class="page-desc">
-              Your personal journal stays strictly yours forever — while household records, family photos, and milestone letters unlock cleanly for the people you love when needed.
+              Your personal journal stays strictly yours forever, while household records, family photos, and milestone letters unlock cleanly for the people you love when needed.
             </p>
           </div>
           <div class="row">
@@ -1855,7 +1855,7 @@
         <div class="grid-split">
           <div class="card">
             <h3 class="card-title">${ICONS.flame} Choose What Survives</h3>
-            <p class="card-sub">Enforced automatically by separate keys — no company or human ever decides for you.</p>
+            <p class="card-sub">Enforced automatically by separate keys; no company or human ever decides for you.</p>
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div class="card-elevated" style="border-color:${state.estateTriggered ? 'rgba(225,29,72,0.6)' : 'var(--border)'};">
                 <div class="between">
@@ -1864,8 +1864,8 @@
                 </div>
                 <p style="margin:6px 0 0;font-size:13.5px;color:var(--text-secondary);">
                   ${state.estateTriggered
-                    ? 'Permanently unreachable. Even with every family recovery piece, your unguarded private thoughts stay strictly yours.'
-                    : 'Strictly for your eyes only — stays cryptographically separated even when family envelopes are combined.'}
+                    ? 'Permanently unreachable. Even with every family recovery piece, your unguarded private writing stays strictly yours.'
+                    : 'Strictly for your eyes only: stays cryptographically separated even when family envelopes are combined.'}
                 </p>
               </div>
               <div class="card-elevated" style="border-color:${state.estateTriggered ? 'rgba(16,185,129,0.6)' : 'var(--border)'};">
@@ -1900,7 +1900,7 @@
               <h3 class="card-title">${ICONS.key} Family Recovery (Any 3 of 5)</h3>
               <span class="tag ${unlocked ? 'emerald' : 'gold'} num">${collected} / 5 ${unlocked ? 'Ready' : '(0 bits leaked)'}</span>
             </div>
-            <p class="card-sub">No single person — and not even Vahren — can open your vault alone. Tap pieces below to test.</p>
+            <p class="card-sub">No single person, and not even Vahren, can open your vault alone. Tap pieces below to test.</p>
 
             <div style="display:flex;flex-direction:column;gap:10px;">
               ${state.shards.map((sh) => `
@@ -1915,8 +1915,8 @@
                         Test 30-Day Check-In
                       </button>
                     ` : state.hsmLivenessStatus === 'countdown' ? `
-                      <button type="button" class="btn btn-danger" style="font-size:13px;" onclick="dispatch({type:'ABORT_HSM_LIVENESS'}, 'Check-in cancelled — owner is alive!')">
-                        I’m Here — Cancel
+                      <button type="button" class="btn btn-danger" style="font-size:13px;" onclick="dispatch({type:'ABORT_HSM_LIVENESS'}, 'Check-in cancelled: owner is alive!')">
+                        I’m Here: Cancel
                       </button>
                     ` : `<span class="tag emerald">Released</span>`}
                   ` : `
@@ -1931,7 +1931,7 @@
             ${state.hsmLivenessStatus === 'countdown' ? `
               <div class="card-elevated mt-12" style="border-color:rgba(225,29,72,0.45);background:rgba(225,29,72,0.1);">
                 <div class="between">
-                  <div style="font-size:13px;"><strong>30-Day Check-In Running</strong> — Tap <em>I'm Here — Cancel</em> to block premature access, or simulate 30 days passing.</div>
+                  <div style="font-size:13px;"><strong>30-Day Check-In Running:</strong> Tap <em>I'm Here: Cancel</em> to block premature access, or simulate 30 days passing.</div>
                   <button type="button" class="btn btn-gold" onclick="dispatch({type:'COMPLETE_ESTATE_HANDOFF'})">Simulate 30 Days &rarr;</button>
                 </div>
               </div>
@@ -1946,7 +1946,7 @@
         <div>
           <div class="page-eyebrow">${state.proofMode ? 'Roadmap v0.2 · Tier-1 XChaCha20-Poly1305' : 'Preview Roadmap (v0.2) · Photos & Writing'}</div>
           <h2 class="page-title">Memory Archive</h2>
-          <p class="page-desc">Protected family photos, videos, and long-form writing searchable offline — passing smoothly to family.</p>
+          <p class="page-desc">Protected family photos, videos, and long-form writing searchable offline, passing smoothly to family.</p>
         </div>
       </div>
       <div class="grid-3">
@@ -1970,7 +1970,7 @@
         <div>
           <div class="page-eyebrow">${state.proofMode ? 'Roadmap v0.3 · Signal PQXDH + SPQR · Repudiable Truth' : 'Preview Roadmap (v0.3) · Intimate Circle'}</div>
           <h2 class="page-title">Intimate Circle</h2>
-          <p class="page-desc">Private messaging with your closest people — authentic in the moment, never weaponizable as permanent third-party proof.</p>
+          <p class="page-desc">Private messaging with your closest people: authentic in the moment, never weaponizable as permanent third-party proof.</p>
         </div>
         ${state.proofMode ? `
           <button type="button" class="btn ${state.forensicInspect ? 'btn-gold' : ''}" onclick="dispatch({type:'TOGGLE_FORENSIC'})">
@@ -2007,7 +2007,7 @@
       <div class="grid-2">
         <div class="card">
           <h3 class="card-title">${ICONS.scale} 1. Professional Co-Signature</h3>
-          <p class="card-sub">AI assistance stays locked until ${esc(state.attorneyName)} co-signs this room — preventing accidental privilege waiver.</p>
+          <p class="card-sub">AI assistance stays locked until ${esc(state.attorneyName)} co-signs this room, preventing accidental privilege waiver.</p>
           <button type="button" class="btn ${state.kovelCoSigned ? 'btn-emerald' : 'btn-gold'}" onclick="dispatch({type:'COSIGN_KOVEL'}, 'Attorney co-signed isolated chamber')">
             ${state.kovelCoSigned ? `${ICONS.check} Co-Signed by Counsel` : `${ICONS.scale} Co-Sign Engagement`}
           </button>
@@ -2042,12 +2042,12 @@
         <div class="grid-3 mb-12">
           <div class="card">
             <span class="tag emerald mb-12">Forever Free</span>
-            <h3 class="card-title">Offline Sanctuary — $0</h3>
+            <h3 class="card-title">Offline Sanctuary · $0</h3>
             <p class="card-sub">Full v0.1 Inner Hearth journal, Heirloom plan, offline AI, Home Box app, 1-click export.</p>
           </div>
           <div class="card" style="border-color:rgba(217,171,84,0.38);">
             <span class="tag gold mb-12">Optional Backup</span>
-            <h3 class="card-title">Private Backup — $7/mo</h3>
+            <h3 class="card-title">Private Backup · $7/mo</h3>
             <p class="card-sub">Encrypted Swiss backups + 30-Day Check-In Vault. Anonymous billing.</p>
             <button type="button" class="btn btn-primary" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'sync', rail:'Apple Pay'}, 'Anonymous tokens issued')">
               ${ICONS.credit} Enable Backup
@@ -2055,9 +2055,9 @@
           </div>
           <div class="card" style="border-color:rgba(79,143,247,0.42);">
             <span class="tag blue mb-12">Optional Boost</span>
-            <h3 class="card-title">Private Cloud Boost — $18/mo</h3>
+            <h3 class="card-title">Private Cloud Boost · $18/mo</h3>
             <p class="card-sub">Includes Backup + attested private cloud AI burst with zero RSA.</p>
-            <button type="button" class="btn btn-gold" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'ai', rail:'Apple Pay / Cash Voucher'}, '50 Zero-RSA PQ-KVAC tokens minted')">
+            <button type="button" class="btn btn-gold" style="width:100%;" onclick="dispatch({type:'UPGRADE_PATRON', plan:'ai', rail:'Apple Pay / Cash Voucher'}, '50 RFC 9576 blinded tokens minted')">
               ${ICONS.spark} Upgrade via Post-Quantum KVAC
             </button>
           </div>
@@ -2090,7 +2090,7 @@
                 <div>
                   <h3 id="modal-title" class="page-title" style="font-size:22px;">Presence &amp; Hardware Proof</h3>
                   <div id="uwbLiveStatus" style="font-size:13.5px;margin-top:4px;color:${state.pbeeMaterialized ? '#fde68a' : '#6ee7b7'};">
-                    ${state.pbeeMaterialized ? 'Inside 2.0m boundary — Facts Materialized in Locked RAM' : 'Beyond 2.0m boundary — RAM Zeroized (Pure Uniform Noise, I = 0)'}
+                    ${state.pbeeMaterialized ? 'Inside 2.0m boundary: Facts Materialized in Locked RAM' : 'Beyond 2.0m boundary: RAM Zeroized (Pure Uniform Noise, I = 0)'}
                   </div>
                 </div>
                 <button type="button" class="modal-close" aria-label="Close" onclick="dispatch({type:'SET_MODAL', modal:null})">${ICONS.x}</button>
@@ -2147,7 +2147,7 @@
                 </div>
                 <div class="card-elevated" style="border-color:rgba(225,29,72,0.45);">
                   <strong style="color:#fda4af;">Completely Absent (Never Accessible)</strong>
-                  <p style="margin:6px 0 0;font-size:14px;color:var(--text-secondary);">Your <strong>Inner Hearth</strong> private journals do not even appear in Maya's handoff bundle — their separate root key was never part of the Estate shards.</p>
+                  <p style="margin:6px 0 0;font-size:14px;color:var(--text-secondary);">Your <strong>Inner Hearth</strong> private journals do not even appear in Maya's handoff bundle; their separate root key was never part of the Estate shards.</p>
                 </div>
               </div>
               <div class="row mt-18">
@@ -2246,7 +2246,7 @@
                 <button type="button" class="nav-item" onclick="dispatch({type:'SET_MODAL', modal:'export'})"><span class="nav-item-left">${ICONS.download}<span>Export Everything (Markdown)</span></span></button>
                 <button type="button" class="nav-item" onclick="dispatch({type:'SET_TAB', tab:'memory'})"><span class="nav-item-left">${ICONS.image}<span>Memory Archive (v0.2)</span></span></button>
                 <button type="button" class="nav-item" onclick="dispatch({type:'SET_TAB', tab:'privileged'})"><span class="nav-item-left">${ICONS.scale}<span>Privileged Chambers (v0.4)</span></span></button>
-                <button type="button" class="nav-item" onclick="dispatch({type:'SET_TAB', tab:'patron'})"><span class="nav-item-left">${ICONS.credit}<span>Patron Membership (PQ-KVAC)</span></span></button>
+                <button type="button" class="nav-item" onclick="dispatch({type:'SET_TAB', tab:'patron'})"><span class="nav-item-left">${ICONS.credit}<span>Patron Membership (RFC 9576)</span></span></button>
               </div>
             </div>
           </div>
@@ -2267,7 +2267,7 @@
           <div class="state-grid">
             <div class="metric"><div class="metric-label">Sanctuary Aura</div><div class="metric-val">${esc(aura.proofLabel)}</div></div>
             <div class="metric"><div class="metric-label">Volatile SRAM</div><div class="metric-val">${state.pbeeMaterialized ? '18.4 MB (mlock)' : '0 B (I = 0)'}</div></div>
-            <div class="metric"><div class="metric-label">Zero-RSA Stack</div><div class="metric-val">SLH-DSA · X-Wing · PQ-KVAC</div></div>
+            <div class="metric"><div class="metric-label">Zero-RSA Stack</div><div class="metric-val">SLH-DSA · X-Wing · RFC 9576</div></div>
             <div class="metric"><div class="metric-label">Mission Lock</div><div class="metric-val">Swiss Stiftung + WY PPT</div></div>
           </div>
         </section>
@@ -2288,7 +2288,7 @@
         { id: 'memory', label: 'Memory Archive', icon: ICONS.image, pill: 'v0.2' },
         { id: 'circle', label: 'Intimate Circle', icon: ICONS.users, pill: p ? 'PQXDH' : 'v0.3' },
         { id: 'privileged', label: 'Privileged Rooms', icon: ICONS.scale, pill: p ? 'Kovel' : 'v0.4' },
-        { id: 'patron', label: 'Patron Membership', icon: ICONS.credit, pill: p ? 'PQ-KVAC' : '' }
+        { id: 'patron', label: 'Patron Membership', icon: ICONS.credit, pill: p ? 'RFC 9576' : '' }
       ];
 
       const views = {
@@ -2360,7 +2360,7 @@
               <div class="row" style="gap:10px;">
                 ${p ? `<span class="tag emerald num">SLH-DSA Canary Fresh · ${state.distanceMeters.toFixed(1)}m</span>` : ''}
                 <div class="mode-switch" role="group" aria-label="Interface Mode">
-                  <button type="button" class="mode-btn ${!p ? 'active' : ''}" aria-pressed="${!p}" onclick="dispatch({type:'SET_PROOF_MODE', enabled:false})">Calm</button>
+                  <button type="button" class="mode-btn ${!p ? 'active' : ''}" aria-pressed="${!p}" onclick="dispatch({type:'SET_PROOF_MODE', enabled:false})">Everyday</button>
                   <button type="button" class="mode-btn proof ${p ? 'active' : ''}" aria-pressed="${p}" onclick="dispatch({type:'SET_PROOF_MODE', enabled:true})">Proof</button>
                 </div>
               </div>

@@ -78,3 +78,11 @@ jobs:
                   print(" -", e)
               raise SystemExit(1)
           PY
+
+  site-sync:
+    name: Site Sync & Zero-Tracker Verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify site/ matches latest Mac & iOS versions and copy guardrails
+        run: python3 scripts/check-site-sync.py

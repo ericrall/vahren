@@ -4,15 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Vahren: Your Digital Home, With Real Walls.</title>
-  <meta name="description" content="Keep your writing, records, voice notes, and a private on-device AI inside one native macOS sanctuary that opens in a second to your Touch ID. Quantum-resistant 256-bit encryption on your Mac alone, plus zero-dongle two-half splitting via your Home Box or iPhone." />
+  <meta name="description" content="Keep your writing, records, voice notes, and a private on-device AI inside one native Mac and iPhone sanctuary that opens in a second to Touch ID or Face ID. Pick Everyday, Paired Phone, or Offline Phone protection with one universal camera Scan button." />
   <link rel="canonical" href="https://vahren.rall.digital/" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
   <meta property="og:title" content="Vahren: Your Digital Home, With Real Walls." />
-  <meta property="og:description" content="Keep your writing, records, voice notes, and a private on-device AI wholly on your Mac. Quantum-resistant 256-bit Rust encryption with zero dongles required, plus optional two-half splitting across your Home Box or iPhone." />
+  <meta property="og:description" content="Keep your writing, records, voice notes, and a private on-device AI wholly on your Mac and iPhone. Post-quantum 256-bit Rust encryption with 3 protection levels: Everyday, Paired Phone, and camera-only Offline Phone." />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Vahren: Your Digital Home, With Real Walls." />
-  <meta name="twitter:description" content="Your digital home, with real walls. Zero dongles required: quantum-resistant Rust encryption on your Mac, hardware Touch ID, and optional Home Box or iPhone two-half splitting." />
+  <meta name="twitter:description" content="Your digital home, with real walls. Mac and iPhone post-quantum Rust sanctuary with 3 protection levels: Everyday, Paired Phone 1-note approval, and Offline Phone camera-only QR." />
   <style>
     :root {
       --bg-base: #0a0b0d;
@@ -196,7 +196,7 @@
     body[data-mode="proof"] .proof-only { display: inline-flex; }
     body[data-mode="proof"] .proof-block { display: block; }
     .proof-block { display: none; }
-    body[data-mode="proof"] .calm-only { display: none; }
+    body[data-mode="proof"] .everyday-only { display: none; }
 
     /* Hero */
     .hero { padding: 72px 0 58px; text-align: center; }
@@ -531,7 +531,7 @@
     svg.ic { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   </style>
 </head>
-<body data-mode="calm">
+<body data-mode="everyday">
   <a href="#main-content" class="skip-link">Skip to main content</a>
 
   <header class="topbar">
@@ -544,12 +544,12 @@
       </a>
       <nav class="nav-links" aria-label="Primary">
         <a class="nav-link hide-md" href="#use-cases">Inside</a>
+        <a class="nav-link hide-md" href="#protection">Protection</a>
         <a class="nav-link hide-md" href="#walls">Why the Walls Hold</a>
-        <a class="nav-link hide-md" href="#why-vahren">50-Year Craft</a>
         <a class="nav-link hide-md" href="./guide/">Privacy Guide</a>
         <a class="nav-link hide-md" href="#pricing">Pricing</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
-          <button type="button" class="mode-btn" data-set="calm" aria-pressed="true" onclick="setMode('calm')">Everyday</button>
+          <button type="button" class="mode-btn" data-set="everyday" aria-pressed="true" onclick="setMode('everyday')">Everyday</button>
           <button type="button" class="mode-btn" data-set="proof" aria-pressed="false" onclick="setMode('proof')">Technical</button>
         </div>
         <a class="btn btn-gold btn-nav" href="#download">Get Vahren</a>
@@ -558,8 +558,8 @@
     <nav class="mobile-jump" aria-label="Page sections">
       <div class="mobile-jump-inner">
         <a class="jump-chip" href="#use-cases">Inside</a>
+        <a class="jump-chip" href="#protection">Protection</a>
         <a class="jump-chip" href="#walls">Why the Walls Hold</a>
-        <a class="jump-chip" href="#why-vahren">50-Year Craft</a>
         <a class="jump-chip" href="./guide/">Privacy Guide</a>
         <a class="jump-chip" href="#download">Download</a>
       </div>
@@ -569,18 +569,18 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="calm-only">Private Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
-        <span class="proof-only">v0.7.0 · Open-Source Rust · NIST FIPS 203 / 205 · 3-Level Protection &amp; Universal Camera QR · Mac + iOS</span>
+        <span class="everyday-only">Private Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
+        <span class="proof-only">Mac v0.7.0 · iOS v1.4.0 · Open-Source Rust · NIST FIPS 203 / 205 · 3 Protection Levels &amp; Camera QR</span>
       </div>
       <h1>
-        <span class="calm-only">Your digital home,<br/>with real walls.</span>
+        <span class="everyday-only">Your digital home,<br/>with real walls.</span>
         <span class="proof-block">Your digital home, built in Rust.<br/>NIST FIPS 203 &amp; 205. Wholly local.</span>
       </h1>
-      <p class="calm-only">
-        Keep your writing, records, voice notes, and a private on-device AI inside one native macOS sanctuary that opens in a second to your Touch ID. Quantum-resistant 256-bit Rust encryption protects your Mac with zero dongles required, plus optional zero-dongle two-half splitting across your Home Box or iPhone so a stolen laptop holds mathematically 0 bits.
+      <p class="everyday-only">
+        Keep your writing, records, voice notes, and a private on-device AI inside one native sanctuary for Mac and iPhone that opens in a second to Touch ID or Face ID. Pick your protection level in one tap: Everyday encryption on one device, Paired Phone approval for one note at a time, or Offline Phone mode moving notes strictly through your camera with zero Wi-Fi and zero cloud.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), zero-dongle two-half <code>OsRng</code> XOR splitting over your own <code>vahren-node</code> Home Box (or open <code>vahren-ios</code> iPhone SDK / optional USB), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) in a signed, Apple-notarized macOS app.
+        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), three protection levels (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval over <code>OsRng</code> XOR splitting, and Offline Phone with live Airplane Mode verification + bidirectional rateless <code>VUR1</code> fountain QR over your camera), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) across signed, Apple-notarized macOS and native SwiftUI iOS apps.
       </p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.7.0/Vahren-v0.7.0-macos-arm64.dmg">
@@ -596,24 +596,24 @@
           Try in Browser
         </a>
       </div>
-      <p style="margin:10px auto 0;max-width:720px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app in Apple Review · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
+      <p style="margin:10px auto 0;max-width:740px;font-size:12.5px;color:var(--text-muted);text-align:center;">
+        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app (<code>v1.0.0</code> in Apple Review, <code>v1.4.0</code> on TestFlight) · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
       </p>
       <div class="trust-strip">
         <span>Apple-notarized Mac app</span>
         <span>·</span>
-        <span>Native iPhone Mac Key</span>
+        <span>Native iPhone app</span>
         <span>·</span>
-        <span>Zero dongles required</span>
+        <span>3 protection levels</span>
+        <span>·</span>
+        <span>Camera-only offline QR</span>
         <span>·</span>
         <span>NIST Category 5 Rust (<a class="inline-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>)</span>
-        <span>·</span>
-        <span>1-second Touch ID &amp; Face ID</span>
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (v0.7.0 · Apache-2.0 Open Source):</strong>
-        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, submitted to the Apple App Store) build with zero legacy RSA crates, zero Clippy warnings, Assume-Spyware Mode (1-note-at-a-time RAM isolation + per-note iPhone tap approval), Cold Phone Mode (dedicated permanently offline iPhone with live radio detection), bidirectional Mac webcam &amp; iPhone rateless fountain-coded <code>VUR1</code> optical QR transfer (single notes <code>VHRNNT01</code> &amp; full backups <code>VHRNBK01</code>), 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
+        <strong>Verifiable Engineering Status (Mac v0.7.0 · iOS v1.4.0 · Apache-2.0 Open Source):</strong>
+        All 9 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, <code>v1.0.0</code> in Apple App Store Review and <code>v1.4.0</code> Build 6 on TestFlight) build with zero legacy RSA crates, zero Clippy warnings, one 3-level Protection picker (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval, Offline Phone with live radio detection), one universal Scan button for Wi-Fi or bidirectional Mac webcam &amp; iPhone rateless <code>VUR1</code> fountain QR (<code>VHRNNT01</code> single notes &amp; <code>VHRNBK01</code> full vaults), 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
 
@@ -651,12 +651,57 @@
           </article>
 
           <article class="card">
-            <span class="tag gold">04 · Quiet Composure, Wherever You Go</span>
-            <h3>Zero-dongle two-half splitting, Travel Decoy &amp; instant ⌘⇧L</h3>
+            <span class="tag gold">04 · Quiet Composure, Anywhere You Go</span>
+            <h3>3 protection levels, camera-only QR, Travel Decoy &amp; instant ⌘⇧L</h3>
             <p>
-              Your Mac alone already runs quantum-resistant 256-bit encryption. For an extra mathematical wall with nothing extra in your pocket, keep the second half of chosen records on your own <code>vahren-node</code> Home Box over private LAN or Tailscale (or via our open <code>vahren-ios</code> iPhone proximity SDK, or an optional USB drive). Toggle off your tunnel before boarding and your laptop holds mathematically 0 bits of those entries. Travel Decoy opens an ordinary notebook on the road, and <code>⌘⇧L</code> wipes active memory and Touch ID wrapping immediately.
+              Start in Everyday mode with zero accessories. Step up to <strong>Paired Phone</strong> so your iPhone approves split notes one tap at a time (or pair your own <code>vahren-node</code> Home Box), or turn a spare iPhone into a permanently <strong>Offline Phone</strong> that moves notes strictly through your camera. Travel Decoy opens an ordinary notebook on the road, and <code>⌘⇧L</code> wipes active memory and Touch ID wrapping immediately.
             </p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="protection">
+      <div class="container">
+        <div class="sec-eyebrow">Three Simple Levels · Zero Jargon</div>
+        <h2 class="sec-title">Pick how high to build the walls. Change anytime.</h2>
+        <p class="sec-sub">
+          Open <strong>Settings &rarr; Protection</strong> on Mac or iPhone and choose the level that fits your life today. No crypto acronyms, no hardware dongles, and one universal <strong>Scan</strong> button across both devices.
+        </p>
+
+        <div class="grid-3">
+          <article class="card">
+            <span class="tag gold">Level 1 · Everyday</span>
+            <h3>One device, 1-second open</h3>
+            <p>
+              Everything stays encrypted right on your Mac or iPhone, invisible to Spotlight, behind 1-second Touch ID or Face ID. Ideal for daily journaling, health records, voice memos, and on-device AI with zero extra steps.
+            </p>
+            <div class="proof-block proof-detail">512B/4KiB uniform <code>XChaCha20-Poly1305</code> + <code>Argon2id</code> (64 MiB), Apple Data Protection Keychain <code>.biometryCurrentSet</code> random-KEK wrap, opaque <code>BLAKE3</code> tags, volatile RAM search, and <code>127.0.0.1</code> local AI.</div>
+          </article>
+
+          <article class="card" style="border-color:rgba(16,185,129,0.34);">
+            <span class="tag emerald">Level 2 · Paired Phone</span>
+            <h3>1 note at a time, tapped on your iPhone</h3>
+            <p>
+              Your iPhone holds the second half of split entries over local Wi-Fi (or your own <code>vahren-node</code> Home Box). Even if spyware sits on your Mac, only the single note you physically tap to approve enters memory, and a stolen laptop alone holds mathematically <strong>0 bits</strong>.
+            </p>
+            <div class="proof-block proof-detail">Assume-Spyware Mode: 2-of-2 <code>OsRng</code> XOR split over <code>/v1/pbee/{slot_hex}</code> + 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, 1-note-at-a-time RAM isolation, per-note iPhone tap approval, and instant <code>ZeroizeOnDrop</code>.</div>
+          </article>
+
+          <article class="card" style="border-color:rgba(217,171,84,0.38);">
+            <span class="tag blue">Level 3 · Offline Phone</span>
+            <h3>Permanently offline, camera-only QR</h3>
+            <p>
+              Keep a spare iPhone permanently in Airplane Mode with live Wi-Fi and Bluetooth alerts. Tap <strong>Scan</strong> or <strong>Send (QR)</strong> to move single notes or your entire vault between Mac and iPhone strictly through the camera, with zero networks and zero cables.
+            </p>
+            <div class="proof-block proof-detail">Cold Phone Mode (<code>RadioSafetyMonitor</code> live radio warning + screen-capture blur) paired with bidirectional rateless Luby/XOR fountain <code>VUR1</code> QR (<code>VHRNNT01</code> single notes &amp; <code>VHRNBK01</code> whole vaults) decoded in pure Rust via <code>rqrr</code>.</div>
+          </article>
+        </div>
+
+        <div class="breakin-shortcut" style="margin-top:20px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">
+          <div>
+            <strong>One Universal Scan &amp; Clean Exit:</strong> Tap <strong>Scan</strong> on Mac or iPhone to auto-detect a same-Wi-Fi link, a single-note QR, or a whole-vault camera transfer. Export to plain Markdown, print your 1-page Backup Key, or seal a <code>.vahren-counsel</code> letter anytime.
+          </div>
         </div>
       </div>
     </section>
@@ -710,7 +755,7 @@
               </div>
               <div class="wall-step holds">
                 <span class="wall-label">Why the walls hold</span>
-                <strong>Quantum-resistant Mac encryption, plus optional zero-dongle two-half splitting.</strong> With zero accessories, every note, voice memo, and PDF sits inside one padded 256-bit <code>XChaCha20-Poly1305</code> + <code>Argon2id</code> file invisible to Spotlight (already post-quantum resistant at rest). Add zero-dongle two-half splitting with your own <code>vahren-node</code> Home Box (or iPhone proximity SDK / optional USB), and toggling off your tunnel leaves mathematically 0 bits on your Mac alone. Press <code>⌘⇧L</code> to remove Touch ID wrapping immediately, or open Travel Decoy.
+                <strong>Quantum-resistant local encryption, plus Paired Phone or Offline Phone protection.</strong> Even in Everyday mode, every note, voice memo, and PDF sits inside one padded 256-bit <code>XChaCha20-Poly1305</code> + <code>Argon2id</code> file invisible to Spotlight. Switch to <strong>Paired Phone</strong> (or a <code>vahren-node</code> Home Box) and leaving your phone or tunnel disconnected leaves mathematically 0 bits of split entries on your Mac alone. Press <code>⌘⇧L</code> to remove Touch ID wrapping immediately, or open Travel Decoy.
               </div>
             </div>
           </article>
@@ -749,9 +794,9 @@
               <p>Even with your raw <code>vault.db</code> file copied onto a cracking rig, every note, voice memo, and PDF sits in uniform encrypted blocks invisible to Spotlight. Touch ID uses Apple's <code>.biometryCurrentSet</code> key (wiped immediately on <code>⌘⇧L</code>), and guessing a 4-word passphrase through memory-hard Argon2id (<code>64 MiB</code> per try) defeats brute-force rigs.</p>
             </div>
             <div class="breakin-item">
-              <span class="breakin-num">Step 03 · Zero-Dongle Second Half</span>
-              <strong>Reach your Home Box or iPhone too (when two-half split is on)</strong>
-              <p>For split entries, stealing your Mac alone gets them nowhere, with no USB stick to carry or lose. Keep the second half on your own <code>vahren-node</code> Home Box over private LAN/Tailscale (or via our open iPhone Companion SDK, or an optional USB drive). Disconnected, your laptop half is a one-time pad: mathematically impossible to decode even with infinite compute.</p>
+              <span class="breakin-num">Step 03 · Second Device Required</span>
+              <strong>Reach your Paired Phone, Home Box, or Offline Phone too</strong>
+              <p>For split entries, stealing your Mac alone gets them nowhere, with no USB stick to carry or lose. In <strong>Paired Phone</strong> mode your iPhone (or <code>vahren-node</code> Home Box) holds the second half and approves only one note at a time; disconnected, your laptop half is a one-time pad that is mathematically impossible to decode even with infinite compute.</p>
             </div>
             <div class="breakin-item">
               <span class="breakin-num">Step 04 · Spot the Real Room</span>
@@ -760,7 +805,7 @@
             </div>
           </div>
           <div class="breakin-shortcut">
-            <strong>The one real shortcut, and how you close it:</strong> live spyware already running inside macOS while your vault sits unlocked, or someone watching your screen over your shoulder. Keep macOS updated, leave auto-lock on, and store your printed 24-word Backup Key in a safe place.
+            <strong>What if your everyday Mac already has spyware?</strong> Standard encryption opens your entire vault the moment you unlock it. Vahren lets you close that gap directly: <strong>Paired Phone</strong> holds only 1 note in Mac memory at a time and demands a physical tap on your iPhone per split note (stopping silent bulk theft), while <strong>Offline Phone</strong> moves your deepest archive onto a permanently offline spare iPhone that talks to your Mac only through your camera. Whatever single note is on an infected screen right now can still be seen, so keep your OS updated, leave auto-lock on, and store your printed 24-word Backup Key safely.
           </div>
         </div>
 
@@ -789,18 +834,18 @@
           </article>
 
           <article class="card">
-            <span class="tag emerald">Zero-Dongle Two-Half Presence</span>
+            <span class="tag emerald">Paired Phone &amp; Offline Air Gap</span>
             <h3>Mathematically Impossible to Decode From One Device Alone</h3>
             <p>
-              Optional 2-of-2 one-time-pad splitting divides chosen entries across your Mac and your own <code>vahren-node</code> Home Box over private LAN/Tailscale, our open <code>vahren-ios</code> iPhone proximity SDK, or an optional USB folder (<code>OsRng</code> XOR). Disconnected, your laptop half is statistically identical to pure random noise, leaking mathematically <strong>0 bits</strong> even against infinite future compute.
+              Optional 2-of-2 one-time-pad splitting divides chosen entries across your Mac and your <strong>Paired Phone</strong> (native Vahren for iPhone), your own <code>vahren-node</code> Home Box, or an optional USB drive (<code>OsRng</code> XOR). Disconnected, your laptop half is pure random noise, leaking mathematically <strong>0 bits</strong> even against infinite future compute. Or run a dedicated <strong>Offline Phone</strong> and exchange notes strictly through your camera.
             </p>
           </article>
 
           <article class="card">
             <span class="tag blue">Keyed to Your Hand Alone</span>
-            <h3>1-Second Touch ID &amp; Quiet Composure</h3>
+            <h3>1-Second Touch ID, Face ID &amp; Quiet Composure</h3>
             <p>
-              Opens in 1 second via Apple's Data Protection Keychain (<code>.biometryCurrentSet</code> wrapping a random 32-byte key so your raw passphrase stays off disk). Keep an ordinary <strong>Travel Decoy</strong> room for the road, or press <code>⌘⇧L</code> to remove Touch ID wrapping and clear active memory immediately.
+              Opens in 1 second via Apple's Data Protection Keychain (<code>.biometryCurrentSet</code> wrapping a random 32-byte key so your raw passphrase stays off disk), with automatic screen-capture blur on iPhone. Keep an ordinary <strong>Travel Decoy</strong> room for the road, or press <code>⌘⇧L</code> on Mac to remove Touch ID wrapping and clear active memory immediately.
             </p>
           </article>
 
@@ -843,6 +888,12 @@
                 <td data-label="Vahren" class="num">Yes (FIPS 203/205 + Home Box / iPhone)</td>
               </tr>
               <tr>
+                <td data-label="What Matters"><strong>Assume-Spyware &amp; Offline Camera Air Gap</strong></td>
+                <td data-label="Cloud Apps">All notes exposed if OS infected</td>
+                <td data-label="DIY">Manual air-gap / multi-OS setup</td>
+                <td data-label="Vahren" class="num">Yes (Paired 1-Note RAM + Offline Camera QR)</td>
+              </tr>
+              <tr>
                 <td data-label="What Matters"><strong>Indoors AI, Sealed Letters &amp; Open Source</strong></td>
                 <td data-label="Cloud Apps">Cloud GPUs / lock-in</td>
                 <td data-label="DIY">Fragmented setup</td>
@@ -854,65 +905,26 @@
       </div>
     </section>
 
-    <section id="how">
-      <div class="container">
-        <div class="sec-eyebrow">Quiet On The Surface · Solid Underneath</div>
-        <h2 class="sec-title">Three layers of masonry. One quiet home.</h2>
-        <p class="sec-sub">
-          Everything you need for private writing, vital records, voice memos, and on-device AI, wholly on your Mac and ready the moment you open the door.
-        </p>
-
-        <div class="grid-3">
-          <article class="card">
-            <span class="tag gold">Layer 1 · Uniform Encrypted Stone</span>
-            <h3>One Quiet Local Archive</h3>
-            <p>
-              Writing, PDFs, photos, and spoken memos live in one encrypted SQLite sanctuary (<code>Argon2id</code> + <code>XChaCha20-Poly1305</code>) padded into uniform 512-byte and 4-KiB buckets so even entry sizes stay smooth on disk.
-            </p>
-            <div class="proof-block proof-detail">512B/4KiB bucketed <code>XChaCha20-Poly1305</code>, opaque <code>BLAKE3</code> tags, volatile in-RAM BM25 memory (zero disk search index), and loopback <code>127.0.0.1</code> local AI streaming.</div>
-          </article>
-
-          <article class="card">
-            <span class="tag emerald">Layer 2 · Zero-Dongle Presence</span>
-            <h3>Home Box, iPhone SDK, Travel Decoy &amp; ⌘⇧L</h3>
-            <p>
-              Keep your second half on your own <code>vahren-node</code> Home Box over LAN or Tailscale (zero dongle in your pocket), via our open iPhone Companion SDK, or on an optional USB drive. Keep an ordinary <strong>Travel Decoy</strong> notebook for trips, or press <code>⌘⇧L</code> to close the door and remove Touch ID wrapping on the spot.
-            </p>
-            <div class="proof-block proof-detail">Uniform 3-slot Argon2id/XChaCha20 headers (Real, Travel Decoy, 24-word Recovery), zero-dongle <code>/v1/pbee/{slot_hex}</code> 2-of-2 <code>OsRng</code> XOR splitting + <code>ZeroizeOnDrop</code>, and Data Protection Keychain <code>.biometryCurrentSet</code> random-KEK wrap (<code>SecItemDelete</code> on <code>⌘⇧L</code>).</div>
-          </article>
-
-          <article class="card">
-            <span class="tag blue">Layer 3 · Open Code &amp; Sealed Letters</span>
-            <h3>Inspectable Craft &amp; Clean Exit</h3>
-            <p>
-              Every line is Apache-2.0 open source with a standalone CLI (<code>vahren-cli</code>), 1-page printable Backup Key, Re-Key &amp; Compact crypto-shredding, sealed letters for your doctor or lawyer (<code>.vahren-counsel</code>), and 1-click Markdown export anytime.
-            </p>
-            <div class="proof-block proof-detail">Root rotation re-encrypts surviving entries under fresh 256-bit keys and invalidates old keys; self-hosted <code>vahren-node</code> Home Box &amp; <code>VACUUM INTO</code> encrypted snapshots keep you independent forever.</div>
-          </article>
-        </div>
-      </div>
-    </section>
-
     <section id="pricing">
       <div class="container">
         <div class="sec-eyebrow">Honest, Non-Coercive Economics</div>
-        <h2 class="sec-title">Free forever on your computer. Optional sync later.</h2>
+        <h2 class="sec-title">Free forever on your devices. Optional sync later.</h2>
         <p class="sec-sub">
-          Core privacy should never be behind a paywall. Everything runs locally on your Mac for $0 forever, and you can even self-host your own <code>vahren-node</code> Home Box for free today.
+          Core privacy should never be behind a paywall. Everything runs locally on your Mac and iPhone for $0 forever, and you can move between devices over Wi-Fi or camera-only QR or self-host your own <code>vahren-node</code> Home Box for free today.
         </p>
 
         <div class="grid-2">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
             <span class="tag gold">Available Today</span>
             <div class="price-big">$0 forever</div>
-            <div class="price-sub">Vahren Free · Local Sanctuary</div>
+            <div class="price-sub">Vahren Free · Local Sanctuary (Mac + iPhone)</div>
             <ul>
               <li>Unlimited encrypted notes, PDFs, photos &amp; offline voice notes</li>
-              <li>Uniform 512B/4KiB <code>XChaCha20-Poly1305</code> vault + hardware-gated Touch ID</li>
-              <li>Optional zero-dongle 2-of-2 Presence Splitting (Home Box, iPhone SDK, or USB) &amp; Travel Decoy</li>
+              <li>3 Protection levels: <strong>Everyday</strong>, <strong>Paired Phone</strong> (1-note RAM + iPhone tap), and <strong>Offline Phone</strong> (camera-only QR)</li>
+              <li>Universal <strong>Scan</strong> &amp; <strong>Move to Another Device</strong> (Same Wi-Fi or Camera Only) + self-hosted <code>vahren-node</code> Home Box</li>
+              <li>Hardware-gated Touch ID / Face ID, Travel Decoy, and instant <code>⌘⇧L</code> lockdown</li>
               <li>Built-in Guided Reflection, volatile in-RAM Life Memory &amp; 1-click on-device AI</li>
-              <li>Sealed letters for your doctor or lawyer (<code>.vahren-counsel</code>) &amp; self-hosted <code>vahren-node</code> Home Box</li>
-              <li>1-page printable Backup Key, 1-click Markdown export &amp; Re-Key crypto-shredding</li>
+              <li>Sealed letters (<code>.vahren-counsel</code>), 1-page printable Backup Key, 1-click Markdown export &amp; Re-Key crypto-shredding</li>
             </ul>
           </div>
 
@@ -1004,8 +1016,8 @@
             <p>Everything stays on your computer by default. Use <em>Settings &rarr; Back Up Everything</em> occasionally (or sync to your own <code>vahren-node</code> Home Box) so a lost or damaged laptop never erases your archive.</p>
           </div>
           <div class="card">
-            <h3>3. Keep Your Computer Itself Healthy</h3>
-            <p>Vahren locks your data tightly while closed, and auto-locks when you step away. Like any encryption tool, it relies on your operating system not already running spyware while unlocked.</p>
+            <h3>3. Match Your Protection Level to Your Threat</h3>
+            <p>Everyday mode locks your data tightly while closed and auto-locks when you step away. If you assume your Mac could be infected, switch to <strong>Paired Phone</strong> (1 note in RAM + physical iPhone tap) or move critical records onto a permanently <strong>Offline Phone</strong> over camera-only QR. Keep your OS updated, since whatever single note is visible on an infected screen can still be seen.</p>
           </div>
           <div class="card">
             <h3>4. Open Source: Inspect &amp; Verify Directly</h3>
@@ -1038,7 +1050,13 @@
                 <td data-label="Vahren Component"><strong>2-of-2 Zero-Dongle Split + Tier-1 AEAD</strong></td>
                 <td data-label="Verified Primitive">XOR Split (<code>OsRng</code>) + <code>/v1/pbee/{slot_hex}</code> + <code>XChaCha20</code></td>
                 <td data-label="Latency" class="num">124.96 ms</td>
-                <td data-label="Verified Property">Isolated device leaks 0 bits (Home Box over LAN/Tailscale, iPhone SDK, or optional USB)</td>
+                <td data-label="Verified Property">Isolated device leaks 0 bits (Paired Phone with per-note tap, Home Box over LAN/Tailscale, or optional USB)</td>
+              </tr>
+              <tr>
+                <td data-label="Vahren Component"><strong>Bidirectional Optical Air-Gap QR</strong></td>
+                <td data-label="Verified Primitive">Rateless <code>VUR1</code> Luby/XOR Fountain + <code>XChaCha20</code> + pure-Rust <code>rqrr</code></td>
+                <td data-label="Latency" class="num">Zero network</td>
+                <td data-label="Verified Property">Moves single notes (<code>VHRNNT01</code>) or full vaults (<code>VHRNBK01</code>) between Mac webcam &amp; Offline Phone camera with zero Wi-Fi/BT/USB</td>
               </tr>
               <tr>
                 <td data-label="Vahren Component"><strong>Hash-Only Root &amp; Merkle Log</strong></td>
@@ -1091,8 +1109,8 @@
     document.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'i') {
         e.preventDefault();
-        const cur = document.body.getAttribute('data-mode') || 'calm';
-        setMode(cur === 'calm' ? 'proof' : 'calm');
+        const cur = document.body.getAttribute('data-mode') || 'everyday';
+        setMode(cur === 'everyday' ? 'proof' : 'everyday');
       }
     });
 

@@ -778,7 +778,7 @@
         <a class="toc-pill" href="#shift-1">1. Front-door lock vs. safe</a>
         <a class="toc-pill" href="#shift-2">2. Cloud AI &amp; 2026 court rules</a>
         <a class="toc-pill" href="#shift-3">3. "Save Now, Read Later"</a>
-        <a class="toc-pill" href="#shift-4">4. Two-drive physical split</a>
+        <a class="toc-pill" href="#shift-4">4. Two-device &amp; offline split</a>
         <a class="toc-pill" href="#shift-5">5. 4-question app checkup</a>
         <a class="toc-pill" href="#limits">Honest limits</a>
       </nav>
@@ -915,7 +915,7 @@
           Even strong local encryption usually has one physical weakness: <strong>all the encrypted pieces live on a single device.</strong> If your laptop is stolen, seized, or inspected at a border crossing while you're asked to unlock it, everything sits right there on one drive.
         </p>
         <p>
-          Modern personal privacy solves this cleanly without carrying clunky dongles: first, 256-bit local encryption (<code>XChaCha20-Poly1305</code> + memory-hard <code>Argon2id</code>) already protects your laptop against brute force and future quantum computers on its own. Second, for an extra mathematical wall, you can <strong>split chosen records across your Mac and your own Home Box or iPhone</strong> (so neither device alone reveals a single bit), and keep a plausible-deniability <strong>Travel Decoy</strong> notebook for ordinary trips.
+          Modern personal privacy solves this cleanly without carrying clunky dongles: first, 256-bit local encryption (<code>XChaCha20-Poly1305</code> + memory-hard <code>Argon2id</code>) already protects your Mac or iPhone against brute force and future quantum computers on its own. Second, for stronger protection, you can pair your iPhone (holding only 1 note in Mac memory at a time with a tap on your phone for each split note) or run a permanently <strong>Offline Phone</strong> that moves notes strictly through your camera, alongside a plausible-deniability <strong>Travel Decoy</strong> notebook for ordinary trips.
         </p>
 
         <div class="widget" aria-label="Interactive Zero-Dongle 2-of-2 Split Simulator">
@@ -973,7 +973,7 @@
           <div class="widget-head">
             <div>
               <div class="widget-kicker">Interactive Check #3</div>
-              <h3 class="widget-title">Check Where Your Thoughts Live Today</h3>
+              <h3 class="widget-title">Check Where Your Private Notes Live Today</h3>
             </div>
           </div>
           <p class="widget-sub">Select a tool below to see what it does well, and how it answers the four privacy questions.</p>
@@ -1014,9 +1014,9 @@
           </article>
           <article class="card">
             <span class="badge neutral">Habit 2</span>
-            <h3>Keep your computer or phone healthy</h3>
+            <h3>Keep your devices healthy (or assume spyware)</h3>
             <p>
-              Encryption protects your files while they are locked. If a laptop already has spyware installed, or you leave it unlocked at a coffee shop, any app open on your screen can be seen. Keep automatic system updates turned on and use a short auto-lock timer.
+              Standard encryption protects your files while they are locked. If an everyday laptop already has spyware installed, anything visible on screen can be seen. Keep automatic system updates on and use a short auto-lock timer, or step up to a <strong>Paired Phone</strong> (1 note at a time with phone tap approval) or a permanently <strong>Offline Phone</strong> that connects only through your camera.
             </p>
           </article>
           <article class="card">
@@ -1040,7 +1040,7 @@
           <div class="widget-kicker">One Open-Source Example Built Around These Rules</div>
           <h2>Meet Vahren: your digital home, with real walls.</h2>
           <p>
-            We wrote this guide because everyone deserves plain-English clarity, whether you ever try our software or not. If you <em>would</em> like a free, open-source macOS sanctuary built to hold for the next fifty years (wholly on your Mac with zero dongles required, keyed to your Touch ID, with NIST Category 5 post-quantum Rust, zero-dongle Home Box / iPhone two-half splitting, Travel Decoy, and on-device AI), you can explore Vahren below.
+            We wrote this guide because everyone deserves plain-English clarity, whether you ever try our software or not. If you <em>would</em> like a free, open-source sanctuary for Mac (<code>v0.7.0</code>) and iPhone (<code>v1.4.0</code>) built to hold for the next fifty years (with 1-second Touch ID / Face ID, NIST Category 5 post-quantum Rust, 3 simple protection levels including Paired Phone and camera-only Offline Phone, Travel Decoy, and on-device AI), you can explore Vahren below.
           </p>
           <div class="cta-row">
             <a class="btn btn-gold" href="../">Explore Vahren &rarr;</a>
@@ -1048,7 +1048,7 @@
             <button type="button" class="btn no-print" onclick="window.print()">Print Guide</button>
           </div>
           <p class="alpha-note">
-            <strong>Open Source (Apache-2.0):</strong> Apple-notarized Mac app · Quiet software · Inspect every line of Rust and our <a href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener" style="text-decoration:underline;">Internal Review</a> directly on GitHub.
+            <strong>Open Source (Apache-2.0):</strong> Apple-notarized Mac app + native SwiftUI iPhone app · Quiet software · Inspect every line of Rust and our <a href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener" style="text-decoration:underline;">Internal Review</a> directly on GitHub.
           </p>
         </div>
       </div>
@@ -1135,7 +1135,7 @@
           { who: 'Court subpoena or buyout', level: 'good', badge: 'No third-party holder', detail: 'No company possesses your vault or key, and open formats prevent lock-in.' },
           { who: 'Future breach ("Save Now, Read Later")', level: 'good', badge: 'Never uploaded', detail: 'What never leaves your computer cannot be harvested off someone else\'s server.' },
           { who: 'Someone at your unlocked laptop', level: 'good', badge: 'Auto-locks separately', detail: 'Stays scrambled on disk, excluded from Spotlight, and auto-locks when you step away.' },
-          { who: 'Laptop stolen or border inspection', level: 'good', badge: 'USB Split + Travel Decoy', detail: 'Unplugging a 2-of-2 USB key leaves 0 readable bits on the laptop, while a Travel Decoy opens a normal notebook.' }
+          { who: 'Laptop stolen or border inspection', level: 'good', badge: 'Paired / Offline Phone + Decoy', detail: 'Disconnecting a Paired Phone or Home Box leaves 0 readable bits of split entries on the laptop, while a Travel Decoy opens a normal notebook.' }
         ],
         takeaway: 'Takeaway: This is what "truly secure" looks like in 2026: your own encrypted safe at home, zero cloud copy, and physical-split defense.'
       }
@@ -1289,12 +1289,12 @@
         ]
       },
       vahren: {
-        credit: 'Open-Source Built for This: Vahren is a free, Apache-2.0 post-quantum local vault for macOS built specifically around all four answers below.',
+        credit: 'Open-Source Built for This: Vahren is a free, Apache-2.0 post-quantum local sanctuary for Mac and iPhone built specifically around all four answers below.',
         qs: [
-          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (on your Mac)', desc: 'Zero cloud account, zero vendor servers. Uniform-padded SQLite vault locked with Argon2id + hardware-gated Touch ID key.' },
-          { q: '2. Can a company subpoena or buyout expose notes?', level: 'good', badge: 'No third-party copy', desc: '100% offline by default (and Apache-2.0 open source with 1-click Markdown export). Optional sync uses your own Home Box or blind relay.' },
+          { q: '1. Who holds the encryption key?', level: 'good', badge: 'Only you (Mac & iPhone)', desc: 'Zero cloud account, zero vendor servers. Uniform-padded SQLite vault locked with Argon2id + hardware-gated Touch ID or Face ID key.' },
+          { q: '2. Can a company subpoena or buyout expose notes?', level: 'good', badge: 'No third-party copy', desc: '100% offline by default (and Apache-2.0 open source with 1-click Markdown export). Move notes over same Wi-Fi, camera-only QR, or your own Home Box.' },
           { q: '3. If you use AI on it, do words leave your device?', level: 'good', badge: 'Never (100% on-device)', desc: 'Built-in offline Guided Prompts, volatile in-RAM Life Memory, plus 1-click local AI & Whisper voice-to-text running strictly on 127.0.0.1.' },
-          { q: '4. Does it defend against single-device seizure or travel coercion?', level: 'good', badge: 'USB Split + Decoy + ⌘⇧L', desc: 'Optional 2-of-2 USB physical splitting (0-bit isolated leak), plausible-deniability Travel Decoy, and instant ⌘⇧L Touch ID wipe.' }
+          { q: '4. Does it defend against single-device seizure, spyware, or travel coercion?', level: 'good', badge: '3 Levels + Decoy + ⌘⇧L', desc: 'Pick Everyday, Paired Phone (1-note RAM + per-note iPhone tap, 0-bit isolated leak), or Offline Phone (camera-only QR), plus Travel Decoy and instant ⌘⇧L wipe.' }
         ]
       }
     };

@@ -3,6 +3,7 @@ name: Deploy Zero-Tracker Site & Prototype to GitHub Pages
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -22,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify site/ is synced with latest Mac & iOS releases
+        run: python3 scripts/check-site-sync.py
       - name: Assemble static bundle (zero trackers, zero build)
         run: |
           mkdir -p _site/prototype _site/guide _site/privacy

@@ -91,17 +91,22 @@
       If you turn on Face ID or Touch ID quick-unlock, Vahren stores a random 256-bit key-encryption key inside Apple's system Keychain gated by <code>.biometryCurrentSet</code>. Biometric matching is handled entirely by Apple's Secure Enclave; Vahren never receives biometric templates and never stores your memorized password in Keychain.
     </p>
 
-    <h2>3. Optional Local Network &amp; Self-Hosted Home Box</h2>
+    <h2>3. Camera Access (Local QR Scanning)</h2>
     <p>
-      By default, Vahren makes zero network connections. If you explicitly turn on <strong>Mac Key</strong> on iOS or configure your own self-hosted <code>vahren-node</code> Home Box URL, Vahren communicates strictly over your local Wi-Fi or private tunnel to exchange opaque encrypted second-half shares or encrypted sync frames. No data is routed through RALL DIGITAL LLC servers.
+      If you tap <strong>Scan</strong> on macOS or iOS to pair devices or move encrypted notes and backups by camera, Vahren inspects live camera frames strictly in volatile memory on your device to decode QR codes. Frames are never recorded, saved to disk, or sent over any network.
     </p>
 
-    <h2>4. Open-Source Verification</h2>
+    <h2>4. Optional Local Network, Offline Phone Mode &amp; Self-Hosted Home Box</h2>
+    <p>
+      By default, Vahren makes zero network connections. If you explicitly choose <strong>Paired Phone</strong>, use <strong>Same Wi-Fi</strong> device transfer, or configure your own self-hosted <code>vahren-node</code> Home Box URL, Vahren communicates strictly over your local Wi-Fi or private tunnel to exchange opaque encrypted second-half shares or encrypted transfer payloads. In <strong>Offline Phone</strong> mode, Vahren checks local iOS radio availability strictly on-device to warn if Wi-Fi or Cellular is still enabled. No data is routed through RALL DIGITAL LLC servers.
+    </p>
+
+    <h2>5. Open-Source Verification</h2>
     <p>
       Vahren is 100% open-source under the Apache-2.0 license. You can inspect every line of code at <a href="https://github.com/ericrall/vahren">github.com/ericrall/vahren</a>.
     </p>
 
-    <h2>5. Contact</h2>
+    <h2>6. Contact</h2>
     <p>
       Questions about privacy or security can be submitted through our repository issue tracker at <a href="https://github.com/ericrall/vahren/issues">github.com/ericrall/vahren/issues</a> or via <a href="https://vahren.rall.digital/">vahren.rall.digital</a>.
     </p>
