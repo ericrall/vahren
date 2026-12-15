@@ -31,12 +31,12 @@ public struct MacPresenceView: View {
                                     .font(.title2)
                                     .foregroundStyle(store.isMacBridgeRunning ? SanctuaryTheme.familySage : SanctuaryTheme.vaultGold)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(store.isMacBridgeRunning ? "Mac Presence Key Active" : "Zero-Dongle Mac Key")
+                                    Text(store.isMacBridgeRunning ? "Ready for Your Mac" : "Use iPhone as Mac Key")
                                         .font(.headline)
                                     Text(
                                         store.isMacBridgeRunning
-                                            ? "Serving encrypted second-half shares over local Wi-Fi."
-                                            : "Hold the second half (S_token) for your MacBook with no USB stick."
+                                            ? "Listening on local Wi-Fi. Each protected note on Mac waits for your tap here."
+                                            : "Keep one half of your private Mac notes on this iPhone, with no USB stick."
                                     )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -76,9 +76,9 @@ public struct MacPresenceView: View {
 
                             Toggle(isOn: $store.requirePerNoteApproval) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Require Tap Per Note (Assume-Spyware)")
+                                    Text("Tap to Approve Every Note")
                                         .font(.subheadline.weight(.medium))
-                                    Text("Each split note opened on Mac needs 1 tap here so Mac malware cannot silently dump your vault.")
+                                    Text("Every protected note opened on Mac requires 1 tap on your iPhone first.")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -117,9 +117,9 @@ public struct MacPresenceView: View {
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("How to connect from Mac:")
                                     .font(.caption.weight(.semibold))
-                                Text("1. Open Vahren on your Mac on the same Wi-Fi network.")
-                                Text("2. Open Settings → Advanced Protection → Two-Half Presence Splitting.")
-                                Text("3. Paste the local address above and click Pair Home Box / Companion.")
+                                Text("1. Open Vahren on your Mac on the same Wi-Fi.")
+                                Text("2. Open Settings -> Protection -> Paired Phone.")
+                                Text("3. Click Find Nearby iPhone (or paste the address above).")
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)

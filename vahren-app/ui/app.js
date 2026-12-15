@@ -79,6 +79,8 @@ const state = {
   airgapPaused: false,
   airgapFps: 4,
   airgapBusy: false,
+  protectionTab: null, // null -> auto ("paired" if high_isolation_mode else "everyday") | "everyday" | "paired" | "offline"
+  moveVaultMode: "wifi", // "wifi" | "camera"
   guardianNames: [
     "Home Fireproof Safe",
     "Partner / Spouse",
@@ -1164,7 +1166,7 @@ function buildEntryListInnerHtml() {
         .map((t) => `<span class="tag-chip">#${esc(t)}</span>`)
         .join(" ");
       const previewText =
-        highIsolation && !r.body ? "Body sealed until clicked (Assume-Spyware Mode)" : r.body || "Empty note";
+        highIsolation && !r.body ? "Click to open (1 note at a time)" : r.body || "Empty note";
       return `
         <button type="button" class="entry-card ${active}" data-entry-id="${esc(r.id)}">
           <div class="entry-card-title">${esc(r.title)}</div>
@@ -1189,9 +1191,9 @@ function buildEntryListInnerHtml() {
             canOpenPbeeOnDemand
               ? `
           <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
-            <strong>${isRemotePresence ? "Split Note · Click to Request 1 iPhone Tap" : "Split Note · Click to Open from USB"}</strong>
+            <strong>${isRemotePresence ? "Protected Note · Click to Approve on iPhone" : "Protected Note · Click to Open"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">
-              ${state.openingRecordId === stub.id ? "Waiting for approval on your iPhone Mac Key…" : "Stays sealed until you explicitly click this single note."}
+              ${state.openingRecordId === stub.id ? "Tap Approve on your iPhone…" : "Stays locked until you click this note."}
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </button>
@@ -1372,7 +1374,7 @@ function renderJournalSplit() {
          ${pbeeCheckboxHtml}
        </div>
        <div class="toolbar-right" style="display:flex;gap:8px;align-items:center;">
-         ${state.selectedId && !isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnNoteOpticalQr">Optical QR</button>` : ""}
+         ${state.selectedId && !isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnNoteOpticalQr">Send (QR)</button>` : ""}
          ${state.selectedId && !isDecoy ? `<button type="button" class="btn btn-sm" id="btnShareCounsel">Share with Counsel…</button>` : ""}
          ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Move to Trash</button>` : ""}
        </div>`;
@@ -1494,7 +1496,7 @@ function renderJournalSplit() {
           <div class="list-header-top">
             <h2>${esc(heading)}</h2>
             <div style="display:flex;gap:6px;align-items:center;">
-              ${!isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnScanOpticalSidebar" title="Scan Optical QR from Cold Phone">Scan QR</button>` : ""}
+              ${!isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnScanOpticalSidebar" title="Scan QR from another device">Scan</button>` : ""}
               <button type="button" class="btn btn-sm btn-primary" id="btnNewEntry">+ New</button>
             </div>
           </div>
@@ -1525,11 +1527,11 @@ function renderJournalSplit() {
         ${
           state.openingRecordId
             ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(212,175,55,0.5);">
-                 <strong>Waiting for 1 note approval…</strong> If this is a split note, tap <strong>Approve 1 Note</strong> on your iPhone Mac Key.
+                 <strong>Waiting for your tap…</strong> Tap <strong>Approve 1 Note</strong> on your iPhone to open this note.
                </div>`
             : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
               ? `<div class="mono-box" style="margin-bottom:12px;">
-                   <strong>Assume-Spyware Mode active:</strong> No note body is decrypted in memory until you click a single note on the left.
+                   <strong>Paired Phone protection is on:</strong> Click any note on the left to open it one at a time.
                  </div>`
               : ""
         }
@@ -1723,7 +1725,144 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
-        <h3>1. Lock &amp; Backup Key</h3>
+        <h3>Protection</h3>
+        <div class="mode-switch" role="group" aria-label="Protection level" style="margin-bottom:12px;display:inline-flex;">
+          <button type="button" class="mode-btn" data-prot-level="everyday" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "everyday"}">Everyday</button>
+          <button type="button" class="mode-btn" data-prot-level="paired" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "paired"}">Paired Phone</button>
+          <button type="button" class="mode-btn" data-prot-level="offline" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "offline"}">Offline Phone</button>
+        </div>
+        ${(() => {
+          const level = state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday");
+          if (level === "paired") {
+            return `
+              <p style="margin:0 0 10px;">
+                Opens <strong>1 note at a time</strong> when you click it, clears the screen when you switch windows, and asks your paired iPhone for <strong>1 physical tap</strong> per protected note.
+              </p>
+              <div class="mono-box" style="margin-bottom:10px;">
+                iPhone status: <strong>${
+                  s.paired_token_dir
+                    ? s.token_dir_connected
+                      ? `Connected (${esc(s.paired_token_dir)})`
+                      : `Disconnected (${esc(s.paired_token_dir)})`
+                    : "Not paired yet"
+                }</strong>
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
+                <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>
+                  ${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}
+                </button>
+                ${s.paired_token_dir ? `<button type="button" class="btn btn-sm" id="btnDetachTokenTop">Unpair</button>` : ""}
+              </div>
+              ${
+                state.discoveredCompanions.length
+                  ? `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
+                      ${state.discoveredCompanions
+                        .map(
+                          (c) => `
+                        <div class="mono-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;">
+                          <div><strong>${esc(c.name)}</strong> <span style="opacity:.75;">(${esc(c.service_kind)})</span></div>
+                          <button type="button" class="btn btn-gold btn-sm" data-pair-companion-url="${esc(c.endpoint_url)}" ${state.busy ? "disabled" : ""}>Connect</button>
+                        </div>`
+                        )
+                        .join("")}
+                    </div>`
+                  : state.scannedCompanionsOnce && !state.scanningCompanions
+                    ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Open Vahren on your iPhone -> Mac Key -> Activate, then try again.</div>`
+                    : ""
+              }
+              <p style="margin:0;font-size:12px;color:var(--text-muted);">
+                Honest note: on newer macOS, built-in screen recording can still capture whatever single note is currently open on screen.
+              </p>
+            `;
+          }
+          if (level === "offline") {
+            return `
+              <p style="margin:0 0 12px;">
+                Keep your most sensitive notes on a spare iPhone in permanent <strong>Airplane Mode</strong>. Move notes back and forth strictly through your camera, with zero Wi-Fi, Bluetooth, or cables.
+              </p>
+              <div style="display:flex;flex-wrap:wrap;gap:10px;">
+                <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalProtection">Scan from Offline Phone</button>
+                <button type="button" class="btn btn-sm" id="btnGoCameraTransfer">Move Whole Vault via Camera</button>
+              </div>
+            `;
+          }
+          return `
+            <p style="margin:0;">
+              Encrypted privately on this Mac with 1-second Touch ID. Zero cloud, zero accounts, and zero extra setup.
+            </p>
+          `;
+        })()}
+      </div>
+
+      <div class="card">
+        <h3>Move to Another Device</h3>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px;">
+          <div class="mode-switch" role="group" aria-label="Transfer method">
+            <button type="button" class="mode-btn" data-move-mode="wifi" aria-pressed="${state.moveVaultMode !== "camera"}">Same Wi-Fi</button>
+            <button type="button" class="mode-btn" data-move-mode="camera" aria-pressed="${state.moveVaultMode === "camera"}">Camera Only (No Wi-Fi)</button>
+          </div>
+          <button type="button" class="btn btn-sm" id="btnScanOpticalSettings">Scan from Other Device</button>
+        </div>
+        ${
+          state.moveVaultMode === "camera"
+            ? `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
+                 Pick a one-time passphrase (8+ characters) to move your vault to an Airplane-Mode phone strictly through the camera.
+               </p>
+               ${
+                 state.airgapStream
+                   ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                        <div id="airgapQrHost" style="width:250px;height:250px;padding:12px;background:#ffffff;border-radius:14px;flex-shrink:0;">
+                          ${state.airgapStream.svg_frames[state.airgapFrameIdx % state.airgapStream.svg_frames.length]}
+                        </div>
+                        <div style="flex:1;min-width:220px;">
+                          <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
+                            <span id="airgapFrameCounter">Part ${(state.airgapFrameIdx % Math.max(1, state.airgapStream.part_count)) + 1} of ${state.airgapStream.part_count} · Keep pointing until finished</span>
+                            <span class="proof-only"><br/>Frame ${(state.airgapFrameIdx % state.airgapStream.svg_frames.length) + 1}/${state.airgapStream.svg_frames.length} · ${state.airgapStream.total_bytes} B · BLAKE3 ${esc(state.airgapStream.digest_hex)}</span>
+                          </div>
+                          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                            <button type="button" class="btn btn-sm" id="btnAirgapPause">${state.airgapPaused ? "Resume" : "Pause"}</button>
+                            <button type="button" class="btn btn-sm" id="btnAirgapSpeed">${state.airgapFps === 2 ? "Faster" : "Slower"}</button>
+                            <button type="button" class="btn btn-danger btn-sm" id="btnAirgapStop">Stop</button>
+                          </div>
+                        </div>
+                      </div>`
+                   : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                        <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time passphrase (8+ characters)" style="flex:1;min-width:240px;" required />
+                        <button type="submit" class="btn btn-gold btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Preparing QR…" : "Show Camera QR"}</button>
+                      </form>`
+               }`
+            : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
+                 Tap <strong>Scan</strong> on your iPhone on the same Wi-Fi to move your vault in 3 seconds. Travel Decoy is never included.
+               </p>
+               ${
+                 state.transferClaimed
+                   ? `<div class="mono-box" style="margin-bottom:10px;border-color:rgba(16,185,129,0.45);"><strong>Done.</strong> Your iPhone now shares this Mac's private vault.</div>`
+                   : ""
+               }
+               ${
+                 state.transferOffer
+                   ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                        <div style="width:210px;height:210px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;">
+                          ${state.transferOffer.qr_svg}
+                        </div>
+                        <div style="flex:1;min-width:220px;">
+                          <div class="mono-box" style="margin-bottom:10px;word-break:break-all;font-size:11.5px;">
+                            <strong>Single-use code (2 min)</strong> · ${state.transferOffer.entry_count} notes
+                            <span class="proof-only"><br/>${esc(state.transferOffer.uri)}</span>
+                          </div>
+                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                            <button type="button" class="btn btn-sm" id="btnCopyTransferUri">Copy Pairing Code</button>
+                            <button type="button" class="btn btn-danger btn-sm" id="btnStopTransfer">Stop</button>
+                          </div>
+                        </div>
+                      </div>`
+                   : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Wi-Fi QR for iPhone</button>`
+               }`
+        }
+      </div>
+
+      <div class="card">
+        <h3>Lock &amp; Backup Key</h3>
         <div class="field">
           <label for="idleLockSelect">Lock automatically after inactivity</label>
           <select id="idleLockSelect" class="select">
@@ -1779,7 +1918,7 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
-        <h3>2. Backups, Export &amp; Import</h3>
+        <h3>Backups, Export &amp; Import</h3>
         <p>
           Keep a safe backup copy on an external drive or cloud folder (already locked with your password), export a readable copy anytime, or bring in older notes.
         </p>
@@ -1795,7 +1934,7 @@ function renderSettingsPanel() {
       </div>
 
       <div class="card">
-        <h3>3. Private On-Device AI &amp; Offline Voice-to-Text</h3>
+        <h3>Private On-Device AI &amp; Offline Voice</h3>
         <p>
           ${
             ai && ai.available
@@ -1861,119 +2000,40 @@ function renderSettingsPanel() {
         <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
       </div>
 
-      <div class="card">
-        <h3>Sync &amp; Off-Device Encrypted Backup <span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span></h3>
-        <p>
-          Keep Vahren 100% offline, or connect to your own <strong>Home Sanctuary Box</strong> (<code>vahren-node</code>) or blind relay to sync across Mac &amp; iPhone and store an encrypted backup snapshot (so your Family Envelopes still work even if your laptop is lost). Travel Decoy is structurally barred from syncing.
-        </p>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-          <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:240px;"
-                 placeholder="http://127.0.0.1:18770 (Home Sanctuary Box / Blind Relay URL)"
-                 value="${esc(state.syncRelayDraft || (state.syncConfig && state.syncConfig.relay_url) || "")}" />
-          <button type="button" class="btn btn-sm" id="btnProbeRelay" ${state.syncBusy ? "disabled" : ""}>Test Connection</button>
-        </div>
-        ${
-          state.syncHealth
-            ? `<div class="mono-box" style="margin-bottom:10px;">Connected: <strong>${esc(state.syncHealth.service)} v${esc(state.syncHealth.version)}</strong> · Streams: ${state.syncHealth.streams_count} · Encrypted Frames: ${state.syncHealth.frames_count} · Backups: ${state.syncHealth.backups_count}</div>`
-            : ""
-        }
-        ${
-          state.syncConfig
-            ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
-                 Synced Frames · Vault: ${state.syncConfig.inner_seq} · Shared Folder: ${state.syncConfig.family_seq}
-                 ${state.syncConfig.last_backup_utc ? ` · Last Backup: ${esc(state.syncConfig.last_backup_utc)}` : ""}
-                 ${state.syncConfig.estate_backup_id_hex ? `<br/>Family Backup ID: <code>${esc(state.syncConfig.estate_backup_id_hex.slice(0, 20))}…</code>` : ""}
-               </div>`
-            : ""
-        }
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" class="btn btn-primary btn-sm" id="btnRunLiveSync" ${state.syncBusy ? "disabled" : ""}>${state.syncBusy ? "Syncing…" : "Sync Devices Now"}</button>
-          <button type="button" class="btn btn-gold btn-sm" id="btnUploadBackupRelay" ${state.syncBusy ? "disabled" : ""}>Upload Encrypted Backup Snapshot</button>
-          <button type="button" class="btn btn-sm" id="btnRefreshSyncConfig">Load Saved Sync Status</button>
-        </div>
-      </div>
+      <details class="adv-details">
+        <summary>Advanced Protection (Home Box Sync, Manual Pairing, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
-      <div class="card">
-        <h3>Assume-Spyware Mode (Blast-Radius Containment) ${s.high_isolation_mode ? `<span class="nav-tag emerald" style="margin-left:6px;">Active</span>` : `<span class="nav-tag" style="margin-left:6px;">Off</span>`}</h3>
-        <p>
-          Designed for hostile-endpoint assumptions: keeps at most <strong>1 note body in UI memory at a time</strong>, defers all two-half split notes until you click a single note (triggering strictly 1 physical <strong>Approve 1 Note</strong> tap on your iPhone Mac Key), clears the editor when you switch notes or leave the window, pauses bulk memory indexing, and sets OS window capture protection.
-        </p>
-        <p style="font-size:12px;color:var(--text-muted);margin-top:-4px;">
-          <strong>Honest limit:</strong> On macOS 15+, ScreenCaptureKit bypasses app-level screen capture flags, and no software can stop a kernel-level keylogger on the same Mac. Combine Assume-Spyware Mode with iPhone Mac Key per-note approval to contain a compromised Mac to 1 note at a time.
-        </p>
-        <button type="button" class="btn ${s.high_isolation_mode ? "btn-sm" : "btn-gold btn-sm"}" id="btnToggleHighIsolation" ${state.busy ? "disabled" : ""}>
-          ${s.high_isolation_mode ? "Turn Off Assume-Spyware Mode" : "Turn On Assume-Spyware Mode"}
-        </button>
-      </div>
-
-      <div class="card">
-        <h3>Link iPhone / Transfer Vault (Local QR &amp; Optical Air-Gap) <span class="nav-tag gold" style="margin-left:6px;">Zero Cloud</span></h3>
-        <p>
-          Scan a single-use QR code from Vahren on your iPhone (same Wi-Fi) to transfer your encrypted vault and link both devices onto the same root key so Home Box sync works automatically. Encrypted end-to-end with <code>XChaCha20-Poly1305</code>; Travel Decoy is never included.
-        </p>
-        ${
-          state.transferClaimed
-            ? `<div class="mono-box" style="margin-bottom:10px;border-color:rgba(16,185,129,0.45);"><strong>Transfer complete.</strong> Your iPhone now shares this Mac's encrypted vault root.</div>`
-            : ""
-        }
-        ${
-          state.transferOffer
-            ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:12px;">
-                 <div style="width:210px;height:210px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;">
-                   ${state.transferOffer.qr_svg}
-                 </div>
-                 <div style="flex:1;min-width:220px;">
-                   <div class="mono-box" style="margin-bottom:10px;word-break:break-all;font-size:11.5px;">
-                     <strong>Single-use local session (120s)</strong> · ${state.transferOffer.entry_count} notes<br/>
-                     ${esc(state.transferOffer.uri)}
-                   </div>
-                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                     <button type="button" class="btn btn-sm" id="btnCopyTransferUri">Copy Pairing Code</button>
-                     <button type="button" class="btn btn-danger btn-sm" id="btnStopTransfer">Stop Session</button>
-                   </div>
-                 </div>
-               </div>`
-            : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Local Wi-Fi Transfer QR</button>`
-        }
-
-        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-          <strong style="display:block;margin-bottom:6px;">Zero-Radio Optical Air-Gap QR (No Wi-Fi, Bluetooth, or USB)</strong>
-          <p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
-            Seals your Real vault into a passphrase-encrypted <code>VHRNBK01</code> archive and plays a rateless fountain-coded animated QR stream (<code>VUR1</code>) that an Airplane-Mode iPhone can capture strictly through its camera (<em>Restore &rarr; Backup File &rarr; Scan Animated Optical QR</em>).
+        <div class="card">
+          <h3>Home Box Sync &amp; Off-Device Encrypted Backup <span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span></h3>
+          <p>
+            Keep Vahren 100% offline, or connect to your own <strong>Home Box</strong> (<code>vahren-node</code>) or blind relay to sync across Mac &amp; iPhone and store an encrypted backup snapshot. Travel Decoy is structurally barred from syncing.
           </p>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:240px;"
+                   placeholder="http://127.0.0.1:18770 (Home Box URL)"
+                   value="${esc(state.syncRelayDraft || (state.syncConfig && state.syncConfig.relay_url) || "")}" />
+            <button type="button" class="btn btn-sm" id="btnProbeRelay" ${state.syncBusy ? "disabled" : ""}>Test Connection</button>
+          </div>
           ${
-            state.airgapStream
-              ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
-                   <div id="airgapQrHost" style="width:260px;height:260px;padding:12px;background:#ffffff;border-radius:14px;flex-shrink:0;">
-                     ${state.airgapStream.svg_frames[state.airgapFrameIdx % state.airgapStream.svg_frames.length]}
-                   </div>
-                   <div style="flex:1;min-width:220px;">
-                     <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
-                       <strong>Optical Fountain Stream Active</strong><br/>
-                       <span id="airgapFrameCounter">Frame ${(state.airgapFrameIdx % state.airgapStream.svg_frames.length) + 1} / ${state.airgapStream.svg_frames.length}</span>
-                       · K=${state.airgapStream.part_count} blocks · ${state.airgapStream.total_bytes} B · BLAKE3 ${esc(state.airgapStream.digest_hex)}
-                     </div>
-                     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                       <button type="button" class="btn btn-sm" id="btnAirgapPause">${state.airgapPaused ? "Resume" : "Pause"}</button>
-                       <button type="button" class="btn btn-sm" id="btnAirgapSpeed">${state.airgapFps === 2 ? "Speed: 2 fps (Switch to 4 fps)" : "Speed: 4 fps (Switch to 2 fps)"}</button>
-                       <button type="button" class="btn btn-danger btn-sm" id="btnAirgapStop">Stop Optical Stream</button>
-                     </div>
-                   </div>
-                 </div>`
-              : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
-                   <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time backup passphrase (8+ chars) to seal optical QR" style="flex:1;min-width:240px;" required />
-                   <button type="submit" class="btn btn-primary btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Encoding Fountain Frames…" : "Play Animated Optical QR"}</button>
-                 </form>`
+            state.syncHealth
+              ? `<div class="mono-box" style="margin-bottom:10px;">Connected: <strong>${esc(state.syncHealth.service)} v${esc(state.syncHealth.version)}</strong> · Streams: ${state.syncHealth.streams_count} · Encrypted Frames: ${state.syncHealth.frames_count} · Backups: ${state.syncHealth.backups_count}</div>`
+              : ""
           }
-          <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalSettings">Scan Optical QR with Mac Camera…</button>
-            <span style="font-size:12px;color:var(--text-muted);">Receive encrypted notes (<code>VHRNNT01</code>) or backups (<code>VHRNBK01</code>) back from a Cold iPhone with zero Wi-Fi, Bluetooth, or USB.</span>
+          ${
+            state.syncConfig
+              ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+                   Synced Frames · Vault: ${state.syncConfig.inner_seq} · Shared Folder: ${state.syncConfig.family_seq}
+                   ${state.syncConfig.last_backup_utc ? ` · Last Backup: ${esc(state.syncConfig.last_backup_utc)}` : ""}
+                   ${state.syncConfig.estate_backup_id_hex ? `<br/>Family Backup ID: <code>${esc(state.syncConfig.estate_backup_id_hex.slice(0, 20))}…</code>` : ""}
+                 </div>`
+              : ""
+          }
+          <div style="display:flex;flex-wrap:wrap;gap:10px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btnRunLiveSync" ${state.syncBusy ? "disabled" : ""}>${state.syncBusy ? "Syncing…" : "Sync Devices Now"}</button>
+            <button type="button" class="btn btn-gold btn-sm" id="btnUploadBackupRelay" ${state.syncBusy ? "disabled" : ""}>Upload Encrypted Backup Snapshot</button>
+            <button type="button" class="btn btn-sm" id="btnRefreshSyncConfig">Load Saved Sync Status</button>
           </div>
         </div>
-      </div>
-
-      <details class="adv-details">
-        <summary>Advanced Protection (Optional: Zero-Dongle Presence, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
 
         <div class="card">
           <h3>Two-Half Presence Splitting (Zero Dongle Required)</h3>
@@ -2684,11 +2744,11 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:520px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Send Note via Zero-Radio Optical QR</h2>
+            <h2 id="modalTitle">Send to Other Device</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
           <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
-            <strong>"${esc(state.modal.title)}"</strong> is encrypted under your shared vault root (<code>VHRNNT01</code>, zero extra password). On your Airplane-Mode Cold iPhone, open <strong>My Vault &rarr; Scan QR</strong> and point the camera here.
+            Point your iPhone camera here (tap <strong>Scan</strong> in My Vault) to open <strong>"${esc(state.modal.title)}"</strong>. No password or Wi-Fi needed.
           </p>
           <div style="display:flex;justify-content:center;margin-bottom:12px;">
             <div id="noteOpticalQrHost" style="width:280px;height:280px;padding:12px;background:#ffffff;border-radius:14px;">
@@ -2696,11 +2756,12 @@ function renderModal() {
             </div>
           </div>
           <div class="mono-box" style="margin-bottom:12px;font-size:12px;text-align:center;">
-            <span id="noteOpticalCounter">Frame ${idx + 1} / ${len}</span> · K=${stream.part_count} blocks · ${stream.total_bytes} B · BLAKE3 ${esc(stream.digest_hex)}
+            <span id="noteOpticalCounter">${stream.part_count <= 1 ? "Ready to scan" : `Part ${(idx % Math.max(1, stream.part_count)) + 1} of ${stream.part_count} · Keep pointing until finished`}</span>
+            <span class="proof-only"><br/>Frame ${idx + 1}/${len} · ${stream.total_bytes} B · BLAKE3 ${esc(stream.digest_hex)}</span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:center;">
             <button type="button" class="btn btn-sm" id="btnNoteQrPause">${paused ? "Resume" : "Pause"}</button>
-            <button type="button" class="btn btn-sm" id="btnNoteQrSpeed">${fps === 2 ? "Speed: 2 fps (Switch to 4 fps)" : "Speed: 4 fps (Switch to 2 fps)"}</button>
+            <button type="button" class="btn btn-sm" id="btnNoteQrSpeed">${fps === 2 ? "Faster" : "Slower"}</button>
           </div>
         </div>
       </div>
@@ -2728,23 +2789,23 @@ function renderModal() {
       <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <div class="modal-box" id="modalBox" style="max-width:560px;">
           <div class="modal-head">
-            <h2 id="modalTitle">Scan Optical QR from Cold Phone</h2>
+            <h2 id="modalTitle">Scan from Other Device</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
           </div>
           ${
             waitingBackup
               ? `<div class="card" style="margin:0 0 12px;border-color:rgba(16,185,129,0.45);">
-                   <strong style="display:block;margin-bottom:6px;">Encrypted Optical Backup Captured (VHRNBK01)</strong>
+                   <strong style="display:block;margin-bottom:6px;">Whole Vault Scanned</strong>
                    <p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
-                     Enter the one-time backup passphrase you chose on your Cold Phone to decrypt and import its notes into My Vault.
+                     Enter the one-time passphrase you chose on your phone to unlock and import your notes.
                    </p>
                    <form id="opticalBackupPassForm" style="display:flex;flex-wrap:wrap;gap:8px;">
-                     <input id="opticalBackupPassInput" class="input" type="password" placeholder="Backup passphrase" style="flex:1;min-width:220px;" required />
-                     <button type="submit" class="btn btn-gold btn-sm">Decrypt &amp; Import Notes</button>
+                     <input id="opticalBackupPassInput" class="input" type="password" placeholder="One-time passphrase" style="flex:1;min-width:220px;" required />
+                     <button type="submit" class="btn btn-gold btn-sm">Unlock &amp; Import</button>
                    </form>
                  </div>`
               : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
-                   Hold your Cold Phone's animated <code>VUR1</code> QR code steadily in front of your Mac webcam. Single notes (<code>VHRNNT01</code>) decrypt automatically with zero password; full backups (<code>VHRNBK01</code>) prompt for your backup passphrase.
+                   Hold your phone's QR screen steadily in front of your Mac camera. Individual notes open automatically with no password.
                  </p>
                  <div style="position:relative;border-radius:14px;overflow:hidden;background:#0a0b0d;margin-bottom:10px;min-height:240px;display:flex;align-items:center;justify-content:center;">
                    <video id="opticalCamVideo" autoplay playsinline muted style="width:100%;max-height:300px;object-fit:cover;display:block;"></video>
@@ -2756,8 +2817,8 @@ function renderModal() {
                  </div>`
           }
           ${state.modal.error ? `<div class="auth-error" id="opticalScanErr">${esc(state.modal.error)}</div>` : `<div class="auth-error" id="opticalScanErr" style="display:none;"></div>`}
-          <details style="margin-top:10px;">
-            <summary style="font-size:12.5px;color:var(--text-muted);cursor:pointer;">Camera unavailable? Paste raw VUR1 frames manually</summary>
+          <details class="proof-only" style="margin-top:10px;">
+            <summary style="font-size:12.5px;color:var(--text-muted);cursor:pointer;">Paste raw VUR1 frames manually</summary>
             <form id="opticalPasteForm" style="margin-top:8px;">
               <textarea id="opticalPasteInput" class="input" rows="3" placeholder="Paste one or more VUR1/... lines here" style="font-family:var(--font-mono);font-size:11.5px;width:100%;"></textarea>
               <button type="submit" class="btn btn-sm" style="margin-top:6px;">Decode Pasted Frames</button>
@@ -3260,30 +3321,83 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // Assume-Spyware High-Isolation Mode toggle
-  document.getElementById("btnToggleHighIsolation")?.addEventListener("click", async () => {
-    if (!state.status) return;
-    const nextEnabled = !state.status.high_isolation_mode;
-    try {
-      state.busy = true;
+  // Unified 3-level Protection Picker (Everyday / Paired Phone / Offline Phone)
+  document.querySelectorAll("[data-prot-level]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.status) return;
+      const level = btn.getAttribute("data-prot-level");
+      state.protectionTab = level;
+      const wantIsolation = level === "paired";
+      if (Boolean(state.status.high_isolation_mode) !== wantIsolation) {
+        try {
+          state.busy = true;
+          render();
+          state.status = await invoke("set_high_isolation_mode", { enabled: wantIsolation });
+          state.selectedId = null;
+          state.draftTitle = "";
+          state.draftBody = "";
+          state.memoryOverview = null;
+          state.relatedMemories = [];
+          showToast(
+            wantIsolation
+              ? "Paired Phone protection on: 1 note opens at a time."
+              : "Switched to Everyday protection.",
+            "success"
+          );
+        } catch (err) {
+          showToast(String(err), "error");
+        } finally {
+          state.busy = false;
+        }
+      }
       render();
-      state.status = await invoke("set_high_isolation_mode", { enabled: nextEnabled });
-      state.selectedId = null;
-      state.draftTitle = "";
-      state.draftBody = "";
-      state.memoryOverview = null;
-      state.relatedMemories = [];
-      showToast(
-        nextEnabled
-          ? "Assume-Spyware Mode enabled: only 1 note opens into memory on click."
-          : "Assume-Spyware Mode turned off.",
-        "success"
-      );
+    });
+  });
+
+  document.querySelectorAll("[data-move-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.moveVaultMode = btn.getAttribute("data-move-mode") === "camera" ? "camera" : "wifi";
+      render();
+    });
+  });
+
+  document.getElementById("btnScanOpticalProtection")?.addEventListener("click", openOpticalScannerModal);
+  document.getElementById("btnGoCameraTransfer")?.addEventListener("click", () => {
+    state.moveVaultMode = "camera";
+    render();
+    document.getElementById("airgapPassInput")?.focus();
+  });
+  document.getElementById("btnScanCompanionsTop")?.addEventListener("click", async () => {
+    try {
+      state.scanningCompanions = true;
+      render();
+      const found = await invoke("discover_presence_companions");
+      state.discoveredCompanions = Array.isArray(found) ? found : [];
+      state.scannedCompanionsOnce = true;
+      if (state.discoveredCompanions.length > 0) {
+        showToast(`Found ${state.discoveredCompanions.length} nearby iPhone(s).`, "success");
+      } else {
+        showToast("No nearby iPhone found on local Wi-Fi.", "info");
+      }
     } catch (err) {
       showToast(String(err), "error");
     } finally {
-      state.busy = false;
+      state.scanningCompanions = false;
       render();
+    }
+  });
+  document.getElementById("btnDetachTokenTop")?.addEventListener("click", async () => {
+    const count = state.status ? state.status.pbee_record_count : 0;
+    if (count > 0) {
+      openModal({ type: "unpair", count });
+      return;
+    }
+    try {
+      state.status = await invoke("detach_token_dir", { convertToStandardFirst: false });
+      showToast("iPhone unpaired.", "info");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
     }
   });
 
@@ -4141,6 +4255,7 @@ function scrubAllSensitiveUiState() {
   stopOpticalCamera();
   state.airgapStream = null;
   state.airgapFrameIdx = 0;
+  state.protectionTab = null;
 }
 
 async function switchVault(createNew) {
@@ -4384,7 +4499,10 @@ function startNoteQrTimer() {
     const host = document.getElementById("noteOpticalQrHost");
     if (host) host.innerHTML = state.modal.stream.svg_frames[state.modal.frameIdx];
     const counter = document.getElementById("noteOpticalCounter");
-    if (counter) counter.textContent = `Frame ${state.modal.frameIdx + 1} / ${len}`;
+    if (counter) {
+      const k = Math.max(1, state.modal.stream.part_count || 1);
+      counter.textContent = k <= 1 ? "Ready to scan" : `Part ${(state.modal.frameIdx % k) + 1} of ${k} · Keep pointing until finished`;
+    }
   }, intervalMs);
 }
 
@@ -4474,8 +4592,8 @@ async function handleOpticalScanOutcome(res) {
     res.total_parts > 0 ? Math.min(100, Math.round((res.resolved_parts / res.total_parts) * 100)) : 0;
   const txt =
     res.total_parts > 0
-      ? `Captured ${res.resolved_parts} / ${res.total_parts} blocks (${res.received_frames} frames)`
-      : "Camera active: hold Cold Phone QR steady inside the frame…";
+      ? `Scanning... ${res.resolved_parts} of ${res.total_parts}`
+      : "Camera on: hold your phone's QR steadily in front of the lens…";
   state.modal.statusText = txt;
   if (statusEl) statusEl.textContent = txt;
   if (fillEl) fillEl.style.width = `${pct}%`;
@@ -4573,7 +4691,8 @@ function startAirgapTimer() {
     }
     const counter = document.getElementById("airgapFrameCounter");
     if (counter) {
-      counter.textContent = `Frame ${state.airgapFrameIdx + 1} / ${len}`;
+      const k = Math.max(1, state.airgapStream.part_count || 1);
+      counter.textContent = `Part ${(state.airgapFrameIdx % k) + 1} of ${k} · Keep pointing until finished`;
     }
   }, intervalMs);
 }

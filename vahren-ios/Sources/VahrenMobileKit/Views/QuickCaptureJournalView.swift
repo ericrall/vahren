@@ -72,14 +72,14 @@ public struct QuickCaptureJournalView: View {
                                 .font(.title3)
                                 .foregroundStyle(SanctuaryTheme.familySage)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Cold Phone Mode · Offline Kernel")
+                                Text("Offline Phone · All Radios Off")
                                     .font(.subheadline.weight(.semibold))
-                                Text("All network radios off. Exchange notes strictly via Optical QR.")
+                                Text("Move notes cleanly through the camera.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            Button("Scan QR") {
+                            Button("Scan") {
                                 showScanOpticalNote = true
                             }
                             .buttonStyle(.bordered)
@@ -218,7 +218,7 @@ public struct QuickCaptureJournalView: View {
                 }
             }
             .sheet(isPresented: $showScanOpticalNote) {
-                ScanOpticalNoteSheet(store: store) {
+                UniversalQRScannerSheet(store: store) {
                     showScanOpticalNote = false
                 }
             }

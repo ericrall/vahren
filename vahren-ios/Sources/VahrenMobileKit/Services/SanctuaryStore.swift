@@ -1,6 +1,33 @@
 import Foundation
 import Observation
 
+public enum ProtectionLevel: String, CaseIterable, Identifiable, Sendable {
+    case everyday
+    case pairedPhone
+    case offlinePhone
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .everyday: return "Everyday"
+        case .pairedPhone: return "Paired Phone"
+        case .offlinePhone: return "Offline Phone"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .everyday:
+            return "Encrypted privately on this iPhone with Face ID. Zero cloud and zero extra setup."
+        case .pairedPhone:
+            return "Acts as a physical approval key for your Mac. Every protected note on Mac waits for 1 tap here."
+        case .offlinePhone:
+            return "Dedicated Airplane-Mode vault. Blocks all Wi-Fi and sync, alerts if a radio turns on, and moves notes strictly via camera."
+        }
+    }
+}
+
 public struct PendingPresenceApproval: Identifiable, Sendable, Equatable {
     public let id: UUID
     public let slotPrefix: String
@@ -33,6 +60,27 @@ public final class SanctuaryStore {
     /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
     /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
     public var requirePerNoteApproval = true
+    public var protectionLevel: ProtectionLevel {
+        get {
+            if coldSanctuaryMode { return .offlinePhone }
+            let stored = UserDefaults.standard.string(forKey: "vahren.protectionLevel")
+            if stored == ProtectionLevel.pairedPhone.rawValue { return .pairedPhone }
+            return .everyday
+        }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: "vahren.protectionLevel")
+            switch newValue {
+            case .everyday:
+                coldSanctuaryMode = false
+            case .pairedPhone:
+                coldSanctuaryMode = false
+                requirePerNoteApproval = true
+            case .offlinePhone:
+                coldSanctuaryMode = true
+            }
+        }
+    }
+
     /// Cold Phone Mode (dedicated permanently offline device): blocks all network sockets/sync
     /// and warns prominently whenever Wi-Fi, Cellular, or Ethernet is active.
     public var coldSanctuaryMode: Bool {

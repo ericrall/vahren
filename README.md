@@ -5,9 +5,9 @@ Keep your writing, records, voice notes, and private on-device AI inside one nat
 
 - **Site & Interactive Preview:** https://vahren.rall.digital *(or open [prototype/vahren-prototype.html](./prototype/vahren-prototype.html) locally)*
 - **Plain-English Privacy Guide (with live 2-of-2 key simulator):** https://vahren.rall.digital/guide/
-- **Download for macOS (`v0.6.0`, Apple Silicon, Developer ID-signed & Apple-notarized):** [Vahren-v0.6.0-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.6.0/Vahren-v0.6.0-macos-arm64.dmg) · [Release Notes & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.6.0)
+- **Download for macOS (`v0.7.0`, Apple Silicon, Developer ID-signed & Apple-notarized):** [Vahren-v0.7.0-macos-arm64.dmg](https://github.com/ericrall/vahren/releases/download/v0.7.0/Vahren-v0.7.0-macos-arm64.dmg) · [Release Notes & SHA-256 Checksums](https://github.com/ericrall/vahren/releases/tag/v0.7.0)
 - **Install via Homebrew:** `brew install --cask ericrall/vahren/vahren` *(CLI & Home Box: `brew install ericrall/vahren/vahren-cli ericrall/vahren/vahren-node`)*
-- **Native iOS App (`vahren-ios/`):** Swift 6.2 + SwiftUI (`1.0.0` in Apple App Review, `1.3.0` on Internal TestFlight, Data Not Collected) · [Privacy Policy](https://vahren.rall.digital/privacy/)
+- **Native iOS App (`vahren-ios/`):** Swift 6.2 + SwiftUI (`1.0.0` in Apple App Review, `1.4.0` on Internal TestFlight, Data Not Collected) · [Privacy Policy](https://vahren.rall.digital/privacy/)
 - **Open-Source Internal Review (16 Remediated Findings):** [security/INTERNAL-SECURITY-REVIEW.md](./security/INTERNAL-SECURITY-REVIEW.md) *(Apache-2.0: inspect every line and verify locally)*
 
 ---
@@ -35,12 +35,12 @@ When the door truly closes behind you, the internal censor steps off duty. Keep 
 
 ---
 
-## Built & Shipped Today (`v0.6.0` macOS / `1.3.0` iOS) vs. Roadmap
+## Built & Shipped Today (`v0.7.0` macOS / `1.4.0` iOS) vs. Roadmap
 
 | Capability | Status Today | Implementation & Honest Scope |
 | :--- | :--- | :--- |
-| **macOS Desktop Sanctuary (`Vahren.app`)** | **Shipped (`v0.6.0`, Apple-Notarized)** | Tauri v2 (`connect-src 'none'`), Argon2id + 256-bit `XChaCha20-Poly1305` (512B/4KiB bucket padding), Assume-Spyware 1-note RAM isolation, bidirectional `VUR1` optical QR player & webcam scanner (`rqrr`), zero-dongle iPhone/Home Box two-half splitting (plus optional USB), Travel Decoy, 24-word Backup Key, Re-Key & Compact crypto-shredding, Homebrew cask. |
-| **Native iOS App (`vahren-ios/`)** | **Shipped (`1.0.0` in App Review, `1.3.0` TestFlight)** | Pure Swift 6.2 + SwiftUI + Apple `CryptoKit`, 1-tap Face ID-first onboarding with `.biometryCurrentSet` Keychain wrapping, iCloud Backup exclusion (`isExcludedFromBackup = true`), **Cold Phone Mode** (live `NWPathMonitor` radio alarm + hard offline lock), `isSceneCaptured` blur curtain, Bonjour `_vahren-pbee._tcp` Mac Key with per-note physical approval & `HTTP 429` flood blocking, 19 automated Swift tests. |
+| **macOS Desktop Sanctuary (`Vahren.app`)** | **Shipped (`v0.7.0`, Apple-Notarized)** | Tauri v2 (`connect-src 'none'`), 3-level Protection picker (Everyday / Paired Phone / Offline Phone), single universal camera Scan button, Argon2id + 256-bit `XChaCha20-Poly1305` (512B/4KiB bucket padding), bidirectional `VUR1` optical QR player & webcam scanner (`rqrr`), zero-dongle iPhone/Home Box two-half splitting, Travel Decoy, 24-word Backup Key, Re-Key & Compact crypto-shredding, Homebrew cask. |
+| **Native iOS App (`vahren-ios/`)** | **Shipped (`1.0.0` in App Review, `1.4.0` TestFlight)** | Pure Swift 6.2 + SwiftUI + Apple `CryptoKit`, 1-tap Face ID-first onboarding with `.biometryCurrentSet` Keychain wrapping, iCloud Backup exclusion, 3-level Protection picker (Everyday / Paired Phone / Offline Phone with live Airplane Mode alert), one universal Scan sheet (auto-detects Wi-Fi link, single-note QR, or whole-vault QR), `isSceneCaptured` blur curtain, 19 automated Swift tests. |
 | **Zero-Cloud Transfer & Bidirectional Optical Air-Gap (`VUR1`)** | **Shipped & Interop-Verified** | Single-use 120s local Wi-Fi QR transfer (`XChaCha20-Poly1305`), offline passphrase-sealed `.vahren-backup` (`VHRNBK01`), 24-word Home Box disaster restore (`VHRNRC01`), and bidirectional wire-compatible Rust/Swift rateless Luby/XOR fountain-coded `VUR1` animated optical QR bridge for both single notes (`VHRNNT01`, zero password prompt) and full backups (zero Wi-Fi/Bluetooth/USB). |
 | **1-Second Hardware Biometrics** | **Shipped (macOS & iOS)** | In-process Apple Data Protection Keychain (`kSecUseDataProtectionKeychain` + `.biometryCurrentSet`) wrapping vault roots under a random 32B KEK. Raw passphrase stays off disk; disabled on unsigned builds rather than downgrading. |
 | **Indoors AI & Offline Voice** | **Shipped (`127.0.0.1` only)** | Managed `llama-server` / Ollama + `whisper-cli` model manager with fail-closed `.sha256` sidecars; wholly on-device. |

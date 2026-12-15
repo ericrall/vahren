@@ -65,7 +65,7 @@ public struct EntryEditorView: View {
         .toolbar {
             if store.activeMode == .real && chamber == .myJournal {
                 ToolbarItem(placement: .secondaryAction) {
-                    Button("Send via Optical QR", systemImage: "qrcode") {
+                    Button("Send to Other Device (QR)", systemImage: "qrcode") {
                         sendCurrentNoteViaOpticalQR()
                     }
                     .disabled(
@@ -91,8 +91,8 @@ public struct EntryEditorView: View {
             if let payload = opticalNotePayload {
                 AnimatedOpticalQRPlayerSheet(
                     payload: payload,
-                    title: "Single-Note Optical QR",
-                    subtitle: "Encrypted under your shared vault root (VHRNNT01). Point your Mac webcam or another linked Cold Phone here to receive with zero radios."
+                    title: "Send to Other Device",
+                    subtitle: "Point your Mac camera or other linked iPhone here. No password or Wi-Fi needed."
                 ) {
                     opticalNotePayload = nil
                 }

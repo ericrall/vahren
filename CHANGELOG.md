@@ -2,6 +2,12 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.7.0] (macOS) / 1.4.0 Build 6 (iOS TestFlight) - 2026-12-15
+### Changed
+- **3-Level Protection Picker (Both Mac & iOS):** Collapsed fragmented security toggles into one plain-English picker (**Everyday**, **Paired Phone**, and **Offline Phone**), tucking Home Box sync, manual URL pairing, Travel Decoy, and cryptographic inspection cleanly into Advanced / More Options.
+- **One Universal "Scan" Button:** Replaced 4 separate QR flows with a single auto-detecting scanner on iPhone (`UniversalQRScannerSheet`, also available right on first launch) and Mac (`Scan`) that handles Wi-Fi device links, zero-password single notes, and whole-vault camera transfers seamlessly.
+- **Unified "Move Whole Vault" Flow & Plain-English Copy:** Merged device transfer into a single 2-tab sheet (**Same Wi-Fi** vs **Camera Only**) and moved protocol codes (`VUR1`, `VHRNNT01`, `VHRNBK01`, `BLAKE3`, block counts) strictly into Proof Mode (`⌘I`).
+
 ## [v0.6.0] (macOS) / 1.3.0 Build 5 (iOS TestFlight) - 2026-12-14
 ### Added
 - **iOS Cold Phone Mode (Offline Kernel Separation):**

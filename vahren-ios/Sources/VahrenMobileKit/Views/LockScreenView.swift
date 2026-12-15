@@ -7,6 +7,7 @@ public struct LockScreenView: View {
     @State private var isRevealed = false
     @State private var showPassphraseCreate = false
     @State private var showPassphraseUnlock = false
+    @State private var showUniversalScan = false
     @State private var showTransferRestoreSheet = false
     @FocusState private var unlockFieldFocused: Bool
 
@@ -69,6 +70,11 @@ public struct LockScreenView: View {
                 .padding()
             }
             .background(SanctuaryTheme.paperBackground.ignoresSafeArea())
+            .sheet(isPresented: $showUniversalScan) {
+                UniversalQRScannerSheet(store: store) {
+                    showUniversalScan = false
+                }
+            }
             .sheet(isPresented: $showTransferRestoreSheet) {
                 RestoreAndTransferSheet(store: store) {
                     showTransferRestoreSheet = false
@@ -130,13 +136,22 @@ public struct LockScreenView: View {
                 .foregroundStyle(SanctuaryTheme.vaultGold)
                 .padding(.top, 4)
 
-                Button("Transfer or Restore Existing Vault") {
+                Button {
+                    store.errorMessage = nil
+                    showUniversalScan = true
+                } label: {
+                    Label("Scan QR to Move Existing Vault", systemImage: "qrcode.viewfinder")
+                        .font(.subheadline.weight(.medium))
+                }
+                .foregroundStyle(SanctuaryTheme.vaultGold)
+                .padding(.top, 2)
+
+                Button("Or restore from backup file / 24 words") {
                     store.errorMessage = nil
                     showTransferRestoreSheet = true
                 }
-                .font(.footnote.weight(.medium))
+                .font(.caption.weight(.medium))
                 .foregroundStyle(SanctuaryTheme.inkSecondary)
-                .padding(.top, 2)
             }
         } else {
             VStack(spacing: 12) {

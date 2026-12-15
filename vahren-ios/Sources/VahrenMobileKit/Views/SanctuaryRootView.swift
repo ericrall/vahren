@@ -55,10 +55,10 @@ public struct SanctuaryRootView: View {
                             .font(.title3)
                             .foregroundStyle(.white)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Radio Detected (\(store.radioMonitor.summaryLabel))")
+                            Text("Turn on Airplane Mode")
                                 .font(.subheadline.weight(.bold))
                                 .foregroundStyle(.white)
-                            Text("Cold Phone Mode expects Airplane Mode with Wi-Fi and Bluetooth off.")
+                            Text("\(store.radioMonitor.summaryLabel) is on. Keep Wi-Fi and Bluetooth off in Offline Phone mode.")
                                 .font(.caption)
                                 .foregroundStyle(.white.opacity(0.92))
                         }
@@ -81,7 +81,7 @@ public struct SanctuaryRootView: View {
             }
 
             // Assume-Spyware per-note Mac Key physical approval card (visible over any tab)
-            if let req = store.pendingPresenceApproval, store.isUnlocked {
+            if store.pendingPresenceApproval != nil, store.isUnlocked {
                 VStack {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 10) {
@@ -89,10 +89,10 @@ public struct SanctuaryRootView: View {
                                 .font(.title2)
                                 .foregroundStyle(SanctuaryTheme.vaultGold)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Mac Requested 1 Encrypted Note")
+                                Text("Mac Wants to Open 1 Note")
                                     .font(.headline)
                                     .foregroundStyle(.primary)
-                                Text("Share #\(req.slotPrefix)… · Approve only if you just opened a note on your Mac.")
+                                Text("Tap Approve only if you just clicked a protected note on your Mac.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

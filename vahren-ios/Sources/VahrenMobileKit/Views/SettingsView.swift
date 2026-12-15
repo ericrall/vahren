@@ -8,10 +8,12 @@ public struct SettingsView: View {
     @State private var backupPassphraseReason: String?
     @State private var showDecoySetup = false
     @State private var showLockdownConfirm = false
-    @State private var showSendTransfer = false
+    @State private var showMoveWholeVault = false
+    @State private var showUniversalScanner = false
     @State private var showReceiveTransfer = false
     @State private var showExportBackup = false
     @State private var showHomeBoxRecovery = false
+    @State private var showMoreOptions = false
 
     @State private var curPw = ""
     @State private var newPw = ""
@@ -46,17 +48,50 @@ public struct SettingsView: View {
                 }
 
                 if store.activeMode == .real {
-                    Section("Unlock & Hardware Keychain") {
+                    Section {
+                        Picker("Protection", selection: $store.protectionLevel) {
+                            ForEach(ProtectionLevel.allCases) { level in
+                                Text(level.title).tag(level)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+
+                        Text(store.protectionLevel.summary)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+
+                        if store.protectionLevel == .offlinePhone {
+                            LabeledContent("Airplane Mode") {
+                                Text(store.radioMonitor.isNetworkActive ? "Off (\(store.radioMonitor.summaryLabel) on)" : "On (All radios off)")
+                                    .foregroundStyle(store.radioMonitor.isNetworkActive ? .red : SanctuaryTheme.familySage)
+                                    .font(.footnote.weight(.medium))
+                            }
+                        }
+                    } header: {
+                        Text("Protection")
+                    }
+
+                    Section("Devices & Camera QR") {
+                        Button("Scan from Another Device", systemImage: "qrcode.viewfinder") {
+                            showUniversalScanner = true
+                        }
+
+                        Button("Move Whole Vault", systemImage: "qrcode") {
+                            showMoveWholeVault = true
+                        }
+                    }
+
+                    Section("Unlock & Passphrase") {
                         if store.isFaceIdEnabled {
-                            LabeledContent(authenticator.biometryLabel(), value: "Enabled (.biometryCurrentSet)")
+                            LabeledContent(authenticator.biometryLabel(), value: "On")
                             if store.hasPassphrase {
-                                Button("Remove \(authenticator.biometryLabel()) Quick-Unlock", role: .destructive) {
+                                Button("Turn Off \(authenticator.biometryLabel())", role: .destructive) {
                                     store.disableBiometrics()
                                 }
                             }
                         } else {
                             Button(
-                                "Enable \(authenticator.biometryLabel()) Quick-Unlock",
+                                "Turn On \(authenticator.biometryLabel())",
                                 systemImage: authenticator.biometryLabel() == "Touch ID" ? "touchid" : "faceid"
                             ) {
                                 Task { await store.enableBiometrics() }
@@ -79,71 +114,50 @@ public struct SettingsView: View {
                     }
 
                     Section {
-                        Toggle(isOn: $store.coldSanctuaryMode) {
-                            Label("Cold Phone Mode (Offline Kernel)", systemImage: "airplane.circle.fill")
-                        }
-                        .tint(SanctuaryTheme.familySage)
-
-                        LabeledContent("Radio Status") {
-                            Text(store.radioMonitor.summaryLabel)
-                                .foregroundStyle(store.radioMonitor.isNetworkActive ? .red : SanctuaryTheme.familySage)
-                                .font(.footnote.weight(.medium))
-                        }
-                    } header: {
-                        Text("Cold Phone Air-Gap")
-                    } footer: {
-                        Text("Turn a spare iPhone in permanent Airplane Mode into a separate offline kernel. Cold Phone Mode hard-blocks Wi-Fi sync, Mac Key, and local network transfers, alerts immediately if any radio turns on, and exchanges notes strictly over camera Optical QR (VUR1).")
-                    }
-
-                    Section("Travel Defense") {
-                        Button("Configure Travel Decoy Passphrase", systemImage: "suitcase.fill") {
-                            if store.hasPassphrase {
-                                decoyRealPw = ""
-                                decoyNewPw = ""
-                                showDecoySetup = true
-                            } else {
-                                backupPassphraseReason = "Add a Backup Passphrase first so your real vault stays distinct from your Travel Decoy."
-                                showAddBackupPassphrase = true
+                        DisclosureGroup("More Backup & Travel Options", isExpanded: $showMoreOptions) {
+                            Button("Export Backup File (.vahren-backup)", systemImage: "lock.doc.fill") {
+                                showExportBackup = true
+                            }
+                            Button("Restore from File or 24 Words", systemImage: "arrow.down.doc.fill") {
+                                showReceiveTransfer = true
+                            }
+                            Button("Create 24-Word Home Box Key", systemImage: "key.2.on.ring.fill") {
+                                showHomeBoxRecovery = true
+                            }
+                            Button("Travel Decoy Passphrase", systemImage: "suitcase.fill") {
+                                if store.hasPassphrase {
+                                    decoyRealPw = ""
+                                    decoyNewPw = ""
+                                    showDecoySetup = true
+                                } else {
+                                    backupPassphraseReason = "Add a Backup Passphrase first so your real vault stays separate from your Travel Decoy."
+                                    showAddBackupPassphrase = true
+                                }
+                            }
+                            Button("Emergency Lockdown Now", systemImage: "exclamationmark.shield.fill", role: .destructive) {
+                                if store.hasPassphrase {
+                                    showLockdownConfirm = true
+                                } else {
+                                    backupPassphraseReason = "Add a Backup Passphrase before running Emergency Lockdown so wiping biometrics cannot lock you out."
+                                    showAddBackupPassphrase = true
+                                }
+                            }
+                            ShareLink(
+                                item: store.markdownExportText(),
+                                subject: Text("Vahren Markdown Export")
+                            ) {
+                                Label("Export Plain Markdown", systemImage: "square.and.arrow.up")
                             }
                         }
-
-                        Button("Emergency Lockdown Now", systemImage: "exclamationmark.shield.fill", role: .destructive) {
-                            if store.hasPassphrase {
-                                showLockdownConfirm = true
-                            } else {
-                                backupPassphraseReason = "Add a Backup Passphrase before running Emergency Lockdown so wiping biometrics cannot lock you out."
-                                showAddBackupPassphrase = true
-                            }
-                        }
                     }
-                }
-
-                if store.activeMode == .real {
-                    Section("Transfer & Multi-Device Backup") {
-                        Button("Link / Transfer to New Device (QR)", systemImage: "qrcode") {
-                            showSendTransfer = true
+                } else {
+                    Section("Export") {
+                        ShareLink(
+                            item: store.markdownExportText(),
+                            subject: Text("Vahren Export")
+                        ) {
+                            Label("Export Notes as Markdown", systemImage: "square.and.arrow.up")
                         }
-
-                        Button("Link With Existing Mac / Phone", systemImage: "arrow.down.doc.fill") {
-                            showReceiveTransfer = true
-                        }
-
-                        Button("Export Encrypted Backup (.vahren-backup)", systemImage: "lock.doc.fill") {
-                            showExportBackup = true
-                        }
-
-                        Button("Create 24-Word Home Box Recovery Key", systemImage: "key.2.on.ring.fill") {
-                            showHomeBoxRecovery = true
-                        }
-                    }
-                }
-
-                Section("Export & Ownership") {
-                    ShareLink(
-                        item: store.markdownExportText(),
-                        subject: Text("Vahren Markdown Export")
-                    ) {
-                        Label("Export Notes as Markdown", systemImage: "square.and.arrow.up")
                     }
                 }
 
@@ -187,9 +201,14 @@ public struct SettingsView: View {
             } message: {
                 Text("This immediately stops the Mac Key bridge, deletes the hardware-gated biometric key from Keychain, and locks Vahren so only your password can open it.")
             }
-            .sheet(isPresented: $showSendTransfer) {
-                SendVaultTransferSheet(store: store) {
-                    showSendTransfer = false
+            .sheet(isPresented: $showMoveWholeVault) {
+                MoveWholeVaultSheet(store: store) {
+                    showMoveWholeVault = false
+                }
+            }
+            .sheet(isPresented: $showUniversalScanner) {
+                UniversalQRScannerSheet(store: store) {
+                    showUniversalScanner = false
                 }
             }
             .sheet(isPresented: $showReceiveTransfer) {

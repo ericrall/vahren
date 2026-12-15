@@ -828,8 +828,8 @@ public struct AnimatedOpticalQRPlayerSheet: View {
 
     public init(
         payload: Data,
-        title: String = "Zero-Radio Optical Air-Gap Transfer",
-        subtitle: String = "Scan this animated fountain-code QR stream with Vahren on an offline iPhone or Mac. Dropped frames recover automatically.",
+        title: String = "Show QR to Other Device",
+        subtitle: String = "Point your other iPhone or Mac camera here. No Wi-Fi or cable needed.",
         onDismiss: @escaping () -> Void
     ) {
         self.payload = payload
@@ -853,7 +853,7 @@ public struct AnimatedOpticalQRPlayerSheet: View {
                         .frame(maxWidth: 300, maxHeight: 300)
                 }
 
-                Text("Frame #\(currentSeq) · \(partCount) source blocks · \(currentSeq > partCount ? "Fountain parity active" : "Systematic blocks")")
+                Text(partCount <= 1 ? "Ready to scan" : "Part \(((currentSeq - 1) % max(1, partCount)) + 1) of \(partCount) · Keep pointing until finished")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(SanctuaryTheme.vaultGold)
 
@@ -863,7 +863,7 @@ public struct AnimatedOpticalQRPlayerSheet: View {
                     }
                     .buttonStyle(.bordered)
 
-                    Button(slowMode ? "Speed: 2 fps" : "Speed: 4 fps", systemImage: "gauge.with.needle") {
+                    Button(slowMode ? "Faster" : "Slower", systemImage: "gauge.with.needle") {
                         slowMode.toggle()
                     }
                     .buttonStyle(.bordered)
@@ -872,7 +872,7 @@ public struct AnimatedOpticalQRPlayerSheet: View {
                 Spacer()
             }
             .padding()
-            .navigationTitle("Optical Air-Gap QR")
+            .navigationTitle("Camera QR")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -1154,6 +1154,490 @@ public struct ScanOpticalNoteSheet: View {
             }
         } catch {
             localError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 6. Universal QR Scanner (Auto-Detects Wi-Fi Link, Single Note, or Full Vault)
+
+public struct UniversalQRScannerSheet: View {
+    @Bindable private var store: SanctuaryStore
+    private let onComplete: () -> Void
+
+    @State private var decoder = AnimatedURDecoder()
+    @State private var statusText = "Point camera at any Vahren QR code..."
+    @State private var resolvedParts = 0
+    @State private var totalParts = 0
+    @State private var localError: String?
+    @State private var successHeadline: String?
+    @State private var successDetail: String?
+    @State private var pendingBackupPayload: Data?
+    @State private var backupPassphrase = ""
+    @State private var revealPassphrase = false
+    @State private var isWorking = false
+
+    public init(store: SanctuaryStore, onComplete: @escaping () -> Void) {
+        self.store = store
+        self.onComplete = onComplete
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Group {
+                if let headline = successHeadline {
+                    VStack(spacing: 16) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 54))
+                            .foregroundStyle(SanctuaryTheme.familySage)
+                        Text(headline)
+                            .font(.title2.weight(.semibold))
+                        if let detail = successDetail {
+                            Text(detail)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 24)
+                        }
+                        Button("Done") { onComplete() }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SanctuaryTheme.vaultGold)
+                            .controlSize(.large)
+                    }
+                    .padding()
+                } else if let backupData = pendingBackupPayload {
+                    Form {
+                        Section {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Label("Whole Vault Scanned", systemImage: "checkmark.shield.fill")
+                                    .font(.headline)
+                                    .foregroundStyle(SanctuaryTheme.familySage)
+                                Text("Enter the one-time passphrase you picked on the other device to unlock and import your vault.")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.vertical, 4)
+
+                            HStack(spacing: 8) {
+                                Group {
+                                    if revealPassphrase {
+                                        TextField("Passphrase", text: $backupPassphrase)
+                                            .font(.system(.body, design: .monospaced))
+                                    } else {
+                                        SecureField("Passphrase", text: $backupPassphrase)
+                                    }
+                                }
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .textContentType(nil)
+                                #endif
+                                Button {
+                                    revealPassphrase.toggle()
+                                } label: {
+                                    Image(systemName: revealPassphrase ? "eye.slash" : "eye")
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+
+                            if let localError {
+                                Text(localError)
+                                    .font(.footnote)
+                                    .foregroundStyle(.red)
+                            }
+
+                            Button {
+                                let pw = backupPassphrase
+                                isWorking = true
+                                localError = nil
+                                Task {
+                                    defer { isWorking = false }
+                                    let ok = await store.importEncryptedBackupData(backupData, passphrase: pw)
+                                    if ok {
+                                        successHeadline = "Vault Ready"
+                                        successDetail = "Your notes and shared key are now on this iPhone."
+                                    } else {
+                                        localError = store.errorMessage ?? "Wrong passphrase. Please try again."
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isWorking { ProgressView().tint(.black) }
+                                    Text(isWorking ? "Unlocking Vault..." : "Unlock & Import Vault")
+                                        .font(.headline)
+                                }
+                                .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .tint(SanctuaryTheme.vaultGold)
+                            .disabled(backupPassphrase.isEmpty || isWorking)
+                        }
+                    }
+                } else {
+                    ZStack {
+                        #if os(iOS)
+                        CameraQRScannerView(
+                            continuous: true,
+                            onScanned: { code in
+                                handleScannedCode(code)
+                            },
+                            onError: { err in
+                                localError = err
+                            }
+                        )
+                        .ignoresSafeArea()
+                        #else
+                        VStack(spacing: 12) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.largeTitle)
+                            Text("Camera scanning is available on iPhone.")
+                                .foregroundStyle(.secondary)
+                        }
+                        #endif
+
+                        VStack {
+                            Spacer()
+                            VStack(spacing: 8) {
+                                Text(statusText)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                if totalParts > 0 {
+                                    ProgressView(value: Double(resolvedParts), total: Double(totalParts))
+                                        .tint(SanctuaryTheme.vaultGold)
+                                }
+                                if let localError {
+                                    Text(localError)
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .multilineTextAlignment(.center)
+                                }
+                            }
+                            .padding(14)
+                            .background(.black.opacity(0.78), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 28)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Scan")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { onComplete() }
+                }
+            }
+        }
+    }
+
+    private func handleScannedCode(_ raw: String) {
+        guard !isWorking, successHeadline == nil, pendingBackupPayload == nil else { return }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 1. Local Wi-Fi device link QR
+        if trimmed.lowercased().hasPrefix("vahren://transfer?") {
+            if store.coldSanctuaryMode {
+                localError = "You are in Offline Phone mode. Choose Camera Only on the other device so no Wi-Fi is used."
+                return
+            }
+            isWorking = true
+            statusText = "Linking over local Wi-Fi..."
+            localError = nil
+            Task {
+                defer { isWorking = false }
+                let ok = await store.claimLocalDeviceTransfer(uri: trimmed)
+                if ok {
+                    successHeadline = "Devices Linked"
+                    successDetail = "Your vault is now ready on this iPhone."
+                } else {
+                    localError = store.errorMessage ?? "Could not link over Wi-Fi. Make sure both devices are on the same network."
+                    statusText = "Point camera at any Vahren QR code..."
+                }
+            }
+            return
+        }
+
+        // 2. Camera-Only animated QR (single note or full vault)
+        guard trimmed.uppercased().hasPrefix("VUR1/") else { return }
+        do {
+            let prog = try decoder.receiveFrame(trimmed)
+            resolvedParts = prog.resolvedParts
+            totalParts = prog.totalParts
+            statusText = prog.totalParts > 1
+                ? "Scanning... \(prog.resolvedParts) of \(prog.totalParts)"
+                : "Reading..."
+            localError = nil
+
+            if prog.isComplete, let payload = decoder.reconstructedPayload {
+                let kind = OpticalPayloadKind.detect(payload)
+                switch kind {
+                case .singleNote:
+                    guard store.isUnlocked, store.activeMode == .real else {
+                        localError = "Unlock your vault first to receive an individual note."
+                        decoder.reset()
+                        return
+                    }
+                    isWorking = true
+                    Task {
+                        defer { isWorking = false }
+                        do {
+                            let imported = try await store.importSingleNoteOpticalData(payload)
+                            successHeadline = "Note Received"
+                            successDetail = "\"\(imported.title)\" was saved to My Vault."
+                        } catch {
+                            localError = error.localizedDescription
+                            decoder.reset()
+                        }
+                    }
+                case .fullBackup:
+                    pendingBackupPayload = payload
+                    decoder.reset()
+                case .unknown:
+                    localError = "Unrecognized Vahren QR code."
+                    decoder.reset()
+                }
+            }
+        } catch {
+            localError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - 7. Unified Move Whole Vault Sheet (Same Wi-Fi vs Camera Only)
+
+public struct MoveWholeVaultSheet: View {
+    enum TransferMethod: String, CaseIterable, Identifiable {
+        case sameWiFi = "Same Wi-Fi"
+        case cameraOnly = "Camera Only"
+        var id: String { rawValue }
+    }
+
+    @Bindable private var store: SanctuaryStore
+    private let onDismiss: () -> Void
+
+    @State private var method: TransferMethod = .sameWiFi
+    @State private var cameraPassphrase = ""
+    @State private var revealPass = false
+    @State private var cameraPayload: Data?
+    @State private var isPreparingCamera = false
+    @State private var localError: String?
+    @State private var copiedURI = false
+    @State private var remainingSeconds = 120
+
+    public init(store: SanctuaryStore, onDismiss: @escaping () -> Void) {
+        self.store = store
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Picker("Method", selection: $method) {
+                        ForEach(TransferMethod.allCases) { m in
+                            Text(m.rawValue).tag(m)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: method) { _, newValue in
+                        localError = nil
+                        if newValue == .sameWiFi && !store.coldSanctuaryMode && store.activeTransferOffer == nil {
+                            Task { await store.startLocalDeviceTransfer() }
+                        } else if newValue == .cameraOnly {
+                            store.stopLocalDeviceTransfer()
+                        }
+                    }
+
+                    if method == .sameWiFi {
+                        sameWiFiBody
+                    } else {
+                        cameraOnlyBody
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle("Move Whole Vault")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") {
+                        store.stopLocalDeviceTransfer()
+                        onDismiss()
+                    }
+                }
+            }
+            .task {
+                if store.coldSanctuaryMode {
+                    method = .cameraOnly
+                } else {
+                    await store.startLocalDeviceTransfer()
+                }
+            }
+            .task(id: store.activeTransferOffer?.sessionId) {
+                guard store.activeTransferOffer != nil else { return }
+                remainingSeconds = 120
+                while remainingSeconds > 0 && store.activeTransferOffer != nil && !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    remainingSeconds = max(0, remainingSeconds - 1)
+                }
+            }
+            .onDisappear {
+                store.stopLocalDeviceTransfer()
+            }
+            .sheet(isPresented: Binding(
+                get: { cameraPayload != nil },
+                set: { if !$0 { cameraPayload = nil } }
+            )) {
+                if let data = cameraPayload {
+                    AnimatedOpticalQRPlayerSheet(
+                        payload: data,
+                        title: "Move Whole Vault (Camera Only)",
+                        subtitle: "Tap Scan on your other device and point its camera here. Works in Airplane Mode."
+                    ) {
+                        cameraPayload = nil
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sameWiFiBody: some View {
+        if store.coldSanctuaryMode {
+            VStack(spacing: 12) {
+                Image(systemName: "airplane.circle.fill")
+                    .font(.system(size: 40))
+                    .foregroundStyle(SanctuaryTheme.familySage)
+                Text("Offline Phone Mode Is On")
+                    .font(.headline)
+                Text("Switch to Camera Only above to move your vault without turning on Wi-Fi.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.top, 20)
+        } else if let banner = store.transferCompletedBanner {
+            VStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 48))
+                    .foregroundStyle(SanctuaryTheme.familySage)
+                Text("Vault Linked")
+                    .font(.title2.weight(.semibold))
+                Text(banner)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Done") { onDismiss() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(SanctuaryTheme.vaultGold)
+            }
+            .padding(.top, 20)
+        } else if let offer = store.activeTransferOffer {
+            Text("Tap Scan on your other iPhone or Mac on the same Wi-Fi and point it here.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            QRCodeImageView(payload: offer.uri)
+                .frame(maxWidth: 260, maxHeight: 260)
+
+            Text("Single-use code · Expires in \(remainingSeconds)s")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(SanctuaryTheme.vaultGold)
+
+            Button {
+                #if canImport(UIKit)
+                UIPasteboard.general.string = offer.uri
+                #endif
+                copiedURI = true
+                Task {
+                    try? await Task.sleep(for: .seconds(2))
+                    copiedURI = false
+                }
+            } label: {
+                Label(copiedURI ? "Copied Code" : "Copy Pairing Code", systemImage: copiedURI ? "checkmark" : "doc.on.doc")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        } else if let err = store.errorMessage {
+            Text(err)
+                .font(.subheadline)
+                .foregroundStyle(.red)
+        } else {
+            ProgressView("Preparing QR code...")
+                .padding(.top, 28)
+        }
+    }
+
+    @ViewBuilder
+    private var cameraOnlyBody: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Move Without Wi-Fi or Cables")
+                .font(.headline)
+            Text("Pick a one-time passphrase (8+ characters). Your other device will scan this screen and ask for that passphrase to unlock your vault.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 8) {
+                Group {
+                    if revealPass {
+                        TextField("One-time passphrase (8+ chars)", text: $cameraPassphrase)
+                            .font(.system(.body, design: .monospaced))
+                    } else {
+                        SecureField("One-time passphrase (8+ chars)", text: $cameraPassphrase)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .textContentType(nil)
+                #endif
+
+                Button {
+                    revealPass.toggle()
+                } label: {
+                    Image(systemName: revealPass ? "eye.slash" : "eye")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let localError {
+                Text(localError)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+
+            Button {
+                let pw = cameraPassphrase
+                isPreparingCamera = true
+                localError = nil
+                Task {
+                    defer { isPreparingCamera = false }
+                    do {
+                        cameraPayload = try await store.exportEncryptedBackupData(passphrase: pw)
+                    } catch {
+                        localError = error.localizedDescription
+                    }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    if isPreparingCamera { ProgressView().tint(.black) }
+                    Text(isPreparingCamera ? "Preparing QR..." : "Show Camera-Only QR")
+                        .font(.headline)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(SanctuaryTheme.vaultGold)
+            .disabled(cameraPassphrase.trimmingCharacters(in: .whitespacesAndNewlines).count < 8 || isPreparingCamera)
         }
     }
 }

@@ -840,9 +840,16 @@ struct SanctuaryStoreTests {
         try await engineB.importVault(rootKey: sharedRoot, entries: [], relayURL: nil, passphrase: "cold-phone-pass-2026")
 
         let storeA = SanctuaryStore(engine: engineA)
-        defer { storeA.coldSanctuaryMode = false }
+        defer { storeA.protectionLevel = .everyday }
         await storeA.unlock(passphrase: "cold-phone-pass-2026")
-        storeA.coldSanctuaryMode = true
+        storeA.protectionLevel = .pairedPhone
+        #expect(storeA.protectionLevel == .pairedPhone)
+        #expect(storeA.requirePerNoteApproval == true)
+        #expect(storeA.coldSanctuaryMode == false)
+
+        storeA.protectionLevel = .offlinePhone
+        #expect(storeA.protectionLevel == .offlinePhone)
+        #expect(storeA.coldSanctuaryMode == true)
         storeA.radioMonitor.setSimulatedStateForTests(isActive: true, interfaces: ["Wi-Fi"])
         #expect(storeA.radioMonitor.isNetworkActive == true)
         #expect(storeA.radioMonitor.summaryLabel == "Wi-Fi")
