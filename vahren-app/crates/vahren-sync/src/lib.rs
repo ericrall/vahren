@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backup_key;
 pub mod client;
 pub mod envelope;
 pub mod folder;

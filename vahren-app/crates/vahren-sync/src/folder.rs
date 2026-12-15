@@ -39,8 +39,15 @@ use vahren_vault::crypto::{
     ATTACHMENT_PADDING_BUCKET, CHAMBER_FAMILY_ESTATE, CHAMBER_INNER_HEARTH, format_iso_utc,
     pad_payload_bucket, unpad_payload, validate_object_id,
 };
-use vahren_vault::store::{EncryptedAttachmentPayload, FolderPeerCursor, JournalRecord};
+use vahren_vault::store::{
+    CloudBackupKeyMode, EncryptedAttachmentPayload, FolderPeerCursor, JournalRecord,
+};
 use zeroize::Zeroize;
+
+use crate::backup_key::{
+    BACKUP_KEY_FILENAME, TRUST_CARD_FILENAME, read_backup_key_envelope,
+    refresh_trust_card_if_present,
+};
 
 use crate::envelope::{
     DeltaOp, GENESIS_CHAIN_HASH, ReplicatedJournalState, SyncDelta, SyncError, SyncKeyMaterial,
@@ -70,6 +77,12 @@ pub struct ICloudDriveProbe {
     pub snapshot_bytes: Option<u64>,
     pub snapshot_modified_utc: Option<String>,
     pub frame_count: usize,
+    pub backup_key_found: bool,
+    pub backup_key_evicted: bool,
+    pub backup_key_mode: Option<CloudBackupKeyMode>,
+    pub backup_key_id: Option<String>,
+    pub backup_key_fingerprint: Option<String>,
+    pub backup_key_created_utc: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -138,6 +151,12 @@ pub fn probe_icloud_drive(override_root: Option<&Path>) -> ICloudDriveProbe {
             snapshot_bytes: None,
             snapshot_modified_utc: None,
             frame_count: 0,
+            backup_key_found: false,
+            backup_key_evicted: false,
+            backup_key_mode: None,
+            backup_key_id: None,
+            backup_key_fingerprint: None,
+            backup_key_created_utc: None,
         };
     };
 
@@ -161,6 +180,27 @@ pub fn probe_icloud_drive(override_root: Option<&Path>) -> ICloudDriveProbe {
             (false, false, None, None)
         };
 
+    let key_evicted_stub = vahren_dir.join(format!(".{BACKUP_KEY_FILENAME}.icloud"));
+    let (
+        backup_key_found,
+        backup_key_evicted,
+        backup_key_mode,
+        backup_key_id,
+        backup_key_fingerprint,
+        backup_key_created_utc,
+    ) = match read_backup_key_envelope(&vahren_dir) {
+        Ok(Some(env)) => (
+            true,
+            false,
+            Some(env.mode),
+            Some(env.key_id),
+            Some(env.vault_fingerprint),
+            Some(env.created_at_utc),
+        ),
+        _ if key_evicted_stub.is_file() => (true, true, None, None, None, None),
+        _ => (false, false, None, None, None, None),
+    };
+
     let frame_count = count_vframe_files(&vahren_dir.join("frames"));
 
     ICloudDriveProbe {
@@ -176,6 +216,12 @@ pub fn probe_icloud_drive(override_root: Option<&Path>) -> ICloudDriveProbe {
         snapshot_bytes,
         snapshot_modified_utc,
         frame_count,
+        backup_key_found,
+        backup_key_evicted,
+        backup_key_mode,
+        backup_key_id,
+        backup_key_fingerprint,
+        backup_key_created_utc,
     }
 }
 
@@ -429,10 +475,13 @@ fn ensure_sync_folder_layout(folder: &Path) -> Result<(), String> {
         .map_err(|e| format!("Failed creating attachments directory: {e}"))?;
     let readme = folder.join(README_FILENAME);
     if !readme.exists() {
-        let note = "Vahren Zero-Trust Encrypted Backup & Multi-Mac Sync Folder\n\n\
+        let note = format!(
+            "Vahren Zero-Trust Encrypted Backup & Multi-Mac Sync Folder\n\n\
+Double-click {TRUST_CARD_FILENAME} (when present) to view your verified Backup Key card and recovery steps offline.\n\
 Do not edit or rename files inside this folder.\n\
-All notes, attachments, and snapshots are encrypted on your Mac before syncing.\n\
-Open Vahren on a new Mac and choose \"Restore from iCloud Drive\" to unlock with your password or 24-word Backup Key.\n";
+All notes, attachments, snapshots, and Backup Key envelopes are encrypted on your Mac before syncing.\n\
+Open Vahren on a new Mac and choose \"Restore from iCloud Drive\" to unlock.\n"
+        );
         let _ = write_file_atomic(&readme, note.as_bytes());
     }
     Ok(())
@@ -997,6 +1046,8 @@ pub fn sync_vault_with_folder(
     } else {
         (false, fs::metadata(&snapshot_path).ok().map(|m| m.len()))
     };
+
+    refresh_trust_card_if_present(&folder, &synced_at_utc);
 
     Ok(FolderSyncReport {
         folder_path: folder.display().to_string(),

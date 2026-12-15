@@ -75,6 +75,16 @@ fn default_true() -> bool {
     true
 }
 
+/// Protection mode for the visible `Vahren-Backup-Key.vahren-key` file inside `iCloud Drive / Vahren/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudBackupKeyMode {
+    /// Random 256-bit wrapping key stored strictly in Apple E2EE iCloud Keychain (`kSecAttrSynchronizable`).
+    IcloudKeychainE2ee,
+    /// Zero-Apple-Keychain 2-of-2 Split: 256-bit Cloud Half in iCloud Drive + 160-bit Personal Half (`VHRN-K2-...`).
+    Split2Of2ZeroApple,
+}
+
 /// Per-peer monotonic anti-rollback cursor persisted inside encrypted `RealVaultConfig`
 /// (keyed per local machine `device_id` so restoring a snapshot on a second Mac never triggers
 /// false rollback errors while each Mac enforces strict chain monotonicity).
@@ -124,6 +134,15 @@ pub struct RealVaultConfig {
     pub icloud_last_sync_utc: Option<String>,
     #[serde(default)]
     pub icloud_device_cursors: BTreeMap<String, BTreeMap<String, FolderPeerCursor>>,
+    /// Active protection mode for `Vahren-Backup-Key.vahren-key` in the sync folder (strictly Real-only).
+    #[serde(default)]
+    pub cloud_backup_key_mode: Option<CloudBackupKeyMode>,
+    /// 16-hex-char identifier binding `Vahren-Backup-Key.vahren-key` to its iCloud Keychain slot.
+    #[serde(default)]
+    pub cloud_backup_key_id: Option<String>,
+    /// 12-hex-char display fingerprint for the visible `Vahren-Backup-Key.html` Trust Card.
+    #[serde(default)]
+    pub cloud_backup_key_fingerprint: Option<String>,
     /// Assume-Spyware High-Isolation Mode: keeps at most 1 decrypted note body in UI RAM at a time,
     /// defers all PBEE second-half fetches until a user explicitly clicks 1 note, and disables bulk indexing.
     #[serde(default)]
@@ -149,6 +168,9 @@ impl Default for RealVaultConfig {
             icloud_folder_path: None,
             icloud_last_sync_utc: None,
             icloud_device_cursors: BTreeMap::new(),
+            cloud_backup_key_mode: None,
+            cloud_backup_key_id: None,
+            cloud_backup_key_fingerprint: None,
             high_isolation_mode: false,
         }
     }
@@ -973,6 +995,9 @@ impl EncryptedStore {
             icloud_folder_path: old_cfg.icloud_folder_path.clone(),
             icloud_last_sync_utc: None,
             icloud_device_cursors: BTreeMap::new(),
+            cloud_backup_key_mode: None,
+            cloud_backup_key_id: None,
+            cloud_backup_key_fingerprint: None,
             high_isolation_mode: old_cfg.high_isolation_mode,
         };
 

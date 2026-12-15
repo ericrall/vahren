@@ -2,6 +2,15 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.10.0] (macOS) - 2026-12-15
+### Added
+- **Confidence-Inspiring iCloud Drive Backup Key & Offline Trust Card (`vahren-sync::backup_key`, `vahren-macos-keychain`):**
+  - Writes a visible, clickable offline Trust & Recovery Card (`Vahren-Backup-Key.html`, strict `default-src 'none'` CSP, zero plaintext secrets, live Vault Fingerprint + Last Verified Sync UTC + honest protection badge + 3-step recovery walkthrough) alongside an encrypted `VHRNICBK1` Backup Key envelope (`Vahren-Backup-Key.vahren-key`) right inside `iCloud Drive / Vahren/`.
+  - **Hybrid Security Model (Independent of Slot 0 Password & Slot 2 Printed 24-Word Key):**
+    - **1-Click Default (`Apple iCloud Keychain E2EE`):** Seals `Vahren-Backup-Key.vahren-key` under a random 256-bit wrapping key stored strictly inside Apple's end-to-end encrypted iCloud Keychain (`kSecAttrSynchronizable = YES` + `kSecUseDataProtectionKeychain = YES` inside `DMB6NPW4DS.digital.rall.vahren`, gated by `LAContext` owner presence), unblocking 1-click iCloud backup for Touch-ID-only vaults and 1-click **Restore & Unlock with iCloud Keychain** on Mac #2.
+    - **Optional 1-Click Upgrade (`Zero-Apple-Trust 2-of-2 Split Key`):** Purges Apple iCloud Keychain completely and combines a 256-bit Cloud Half in `iCloud Drive / Vahren/` with a typo-checked 160-bit Crockford Base32 Personal Half (`VHRN-K2-...`) saved in Apple Passwords, 1Password, or a printed wallet card.
+  - Added 1-click local Touch ID enrollment (`touchid_enable_from_unlocked`) after restoring a Touch-ID-only vault on Mac #2, Lock Screen iCloud Backup Key unlock, Re-Key revocation cleanup, and 4 new cryptographic/Trust Card unit tests.
+
 ## [v0.9.0] (macOS) - 2026-12-15
 ### Added
 - **Opt-In iCloud Drive Encrypted Backup & Multi-Mac Sync (`vahren-sync::folder`):**

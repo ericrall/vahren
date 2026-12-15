@@ -58,9 +58,9 @@ use crate::recovery_kit::{
     write_printable_recovery_sheet,
 };
 use crate::store::{
-    AiReflection, AttachmentMeta, EncryptedAttachmentPayload, EncryptedStore, ForensicVaultAudit,
-    JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, RecordDraft, SanctuaryPulse,
-    SearchHit,
+    AiReflection, AttachmentMeta, CloudBackupKeyMode, EncryptedAttachmentPayload, EncryptedStore,
+    ForensicVaultAudit, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, RecordDraft,
+    SanctuaryPulse, SearchHit,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -80,6 +80,9 @@ pub struct VaultStatus {
     pub high_isolation_mode: bool,
     pub icloud_folder_path: Option<String>,
     pub icloud_last_sync_utc: Option<String>,
+    pub cloud_backup_key_mode: Option<CloudBackupKeyMode>,
+    pub cloud_backup_key_id: Option<String>,
+    pub cloud_backup_key_fingerprint: Option<String>,
     pub kdf_summary: String,
 }
 
@@ -165,6 +168,9 @@ impl SanctuaryVault {
             high_isolation_mode,
             icloud_folder_path,
             icloud_last_sync_utc,
+            cloud_backup_key_mode,
+            cloud_backup_key_id,
+            cloud_backup_key_fingerprint,
         ) = if let Some(keys) = self.keys.as_ref()
             && keys.mode == VaultMode::Real
         {
@@ -187,9 +193,14 @@ impl SanctuaryVault {
                 cfg.high_isolation_mode,
                 cfg.icloud_folder_path,
                 cfg.icloud_last_sync_utc,
+                cfg.cloud_backup_key_mode,
+                cfg.cloud_backup_key_id,
+                cfg.cloud_backup_key_fingerprint,
             )
         } else {
-            (None, None, false, 0, 15, None, false, true, false, None, None)
+            (
+                None, None, false, 0, 15, None, false, true, false, None, None, None, None, None,
+            )
         };
 
         Ok(VaultStatus {
@@ -208,6 +219,9 @@ impl SanctuaryVault {
             high_isolation_mode,
             icloud_folder_path,
             icloud_last_sync_utc,
+            cloud_backup_key_mode,
+            cloud_backup_key_id,
+            cloud_backup_key_fingerprint,
             kdf_summary,
         })
     }
@@ -336,6 +350,39 @@ impl SanctuaryVault {
         let wrap_path = self.touchid_wrap_path();
         crate::crypto::write_private_file(&wrap_path, &blob)?;
         Ok(kek)
+    }
+
+    /// Unlocks the sanctuary using verified 64-byte Real root keys unwrapped from an authenticated
+    /// external Backup Key (`Vahren-Backup-Key.vahren-key`) without touching Slot 0 or Slot 2.
+    /// Rejects stale or mismatched keys strictly via `load_real_config_strict`.
+    pub fn unlock_with_verified_roots(
+        &mut self,
+        primary_root: [u8; 32],
+        secondary_root: [u8; 32],
+    ) -> Result<VaultStatus, String> {
+        let keys = UnlockedKeys {
+            primary_root,
+            secondary_root,
+            mode: VaultMode::Real,
+        };
+        self.store.load_real_config_strict(&keys).map_err(|_| {
+            "Backup Key does not match this vault (the vault may have been re-keyed or replaced)."
+                .to_string()
+        })?;
+        self.keys = Some(keys);
+        self.sync_ai_model_from_config();
+        self.status()
+    }
+
+    /// Seals `<vault>.touchid-wrap` directly from currently unlocked Real keys under a newly
+    /// enrolled 32-byte local Touch ID KEK (enables Touch ID on Mac #2 after iCloud Keychain restore
+    /// even when the vault has no Slot 0 password).
+    pub fn seal_touchid_wrap_from_unlocked(&self, kek: &[u8; 32]) -> Result<(), String> {
+        let keys = self.require_real_keys()?;
+        let vault_id = self.db_path_hash();
+        let blob = seal_touchid_root_wrap_with_kek(keys, &vault_id, kek)?;
+        let wrap_path = self.touchid_wrap_path();
+        crate::crypto::write_private_file(&wrap_path, &blob)
     }
 
     /// Unlocks the sanctuary using a 32-byte KEK released by macOS Data Protection Keychain

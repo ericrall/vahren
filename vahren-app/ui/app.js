@@ -547,7 +547,7 @@ async function refreshStatusAndView() {
     state.touchId = { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" };
   }
 
-  if (!state.status.initialized) {
+  if (!state.status.unlocked) {
     await refreshIcloudProbe();
   }
 
@@ -895,20 +895,65 @@ function renderAuthScreen() {
 
           ${
             state.icloudProbe && state.icloudProbe.snapshot_found
-              ? `<div style="margin:18px 0 6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.4);background:rgba(16,185,129,0.07);">
-                   <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Existing Encrypted Vault Found in iCloud Drive</div>
-                   <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                     ${
-                       state.icloudProbe.snapshot_evicted
-                         ? "Your encrypted Vahren snapshot is stored in iCloud Drive and ready to download onto this Mac."
-                         : `Encrypted snapshot (${fmtBytes(state.icloudProbe.snapshot_bytes || 0)}${state.icloudProbe.frame_count ? ` · ${state.icloudProbe.frame_count} sync frames` : ""}) detected in iCloud Drive / Vahren.`
-                     }
-                     Restore it locally and unlock with your Backup Password or 24-word Backup Key.
-                   </p>
-                   <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>
-                     ${state.busy ? "Restoring…" : "Restore from iCloud Drive"}
-                   </button>
-                 </div>`
+              ? (() => {
+                  const p = state.icloudProbe;
+                  const isKc = p.backup_key_found && p.backup_key_mode === "icloud_keychain_e2ee";
+                  const isSplit = p.backup_key_found && p.backup_key_mode === "split_2_of_2_zero_apple";
+                  const fpStr = p.backup_key_fingerprint ? ` · KEY FP ${esc(p.backup_key_fingerprint)}` : "";
+                  if (isKc && p.keychain_key_available) {
+                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.48);background:rgba(16,185,129,0.08);">
+                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; iCloud Backup Key${fpStr}</div>
+                         <p style="margin:0 0 11px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                           Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""}) and your Apple iCloud Keychain E2EE unlock key are ready on this Mac.
+                         </p>
+                         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                           <button type="button" class="btn btn-gold btn-sm" id="btnRestoreKeychainAuth" ${state.busy ? "disabled" : ""}>
+                             ${state.busy ? "Restoring & unlocking…" : "Restore & Unlock with iCloud Keychain"}
+                           </button>
+                           <button type="button" class="btn btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Unlock with Password Instead</button>
+                         </div>
+                       </div>`;
+                  }
+                  if (isSplit) {
+                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.48);background:rgba(217,171,84,0.08);">
+                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; 2-of-2 Split Backup Key${fpStr}</div>
+                         <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                           Cloud Half detected in iCloud Drive / Vahren. Paste your saved Personal Half (<code>VHRN-K2-...</code>) to restore and unlock on this Mac.
+                         </p>
+                         <form id="splitRestoreFormAuth" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
+                           <input id="splitCodeInputAuth" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-XXXXXX-XXXXXX-..." style="flex:1;min-width:220px;font-family:var(--font-mono);font-size:12px;" required />
+                           <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>${state.busy ? "Unlocking…" : "Restore & Unlock"}</button>
+                         </form>
+                         <button type="button" class="text-link-btn" id="btnRestoreFromIcloudAuth">Or restore and unlock with Password / 24-Word Backup Key</button>
+                       </div>`;
+                  }
+                  if (isKc && !p.keychain_key_available) {
+                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.45);background:rgba(217,171,84,0.08);">
+                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Vault &amp; Locked Backup Key Found in iCloud Drive${fpStr}</div>
+                         <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                           Your iCloud Keychain unlock key has not synced to this Mac yet. Turn on <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong>, or restore and unlock with your Backup Password or 24-word Backup Key.
+                         </p>
+                         <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                           <button type="button" class="btn btn-sm" id="btnOpenIcloudSettingsAuth">Open iCloud Settings…</button>
+                           <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Restore &amp; Use Password / 24-Word Key</button>
+                         </div>
+                       </div>`;
+                  }
+                  return `<div style="margin:18px 0 6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.4);background:rgba(16,185,129,0.07);">
+                       <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Existing Encrypted Vault Found in iCloud Drive</div>
+                       <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                         ${
+                           p.snapshot_evicted
+                             ? "Your encrypted Vahren snapshot is stored in iCloud Drive and ready to download onto this Mac."
+                             : `Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""}) detected in iCloud Drive / Vahren.`
+                         }
+                         Restore it locally and unlock with your Backup Password or 24-word Backup Key.
+                       </p>
+                       <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>
+                         ${state.busy ? "Restoring…" : "Restore from iCloud Drive"}
+                       </button>
+                     </div>`;
+                })()
               : ""
           }
 
@@ -928,6 +973,21 @@ function renderAuthScreen() {
   const touchIdBtnHtml = state.touchId && state.touchId.enabled
     ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:14px;">${state.touchId.enrolled ? "Unlock with Touch ID" : "Unlock with Touch ID / Mac"}</button>`
     : "";
+
+  const icloudUnlockHtml =
+    state.icloudProbe && state.icloudProbe.backup_key_found
+      ? state.icloudProbe.backup_key_mode === "icloud_keychain_e2ee" && state.icloudProbe.keychain_key_available
+        ? `<button type="button" class="btn ${touchIdBtnHtml ? "" : "btn-gold "}btn-full" id="btnUnlockIcloudKeychainLocked" style="margin-bottom:14px;" ${state.busy ? "disabled" : ""}>Unlock with iCloud Backup Key</button>`
+        : state.icloudProbe.backup_key_mode === "split_2_of_2_zero_apple"
+          ? `<details style="margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-base);">
+               <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-primary);">Unlock with 2-of-2 Split Backup Key (VHRN-K2) ▾</summary>
+               <form id="splitUnlockFormLocked" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+                 <input id="splitCodeInputLocked" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-XXXXXX-..." style="flex:1;min-width:200px;font-family:var(--font-mono);font-size:12px;" required />
+                 <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Unlock</button>
+               </form>
+             </details>`
+          : ""
+      : "";
 
   return `
     <div class="auth-shell">
@@ -951,6 +1011,7 @@ function renderAuthScreen() {
         </p>
 
         ${touchIdBtnHtml}
+        ${icloudUnlockHtml}
 
         <form id="unlockForm">
           <div class="field">
@@ -2113,11 +2174,14 @@ function renderSettingsPanel() {
                        : ""
                    }
                    <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
-                : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK in macOS Data Protection Keychain; raw password is never stored.")}</p>
-                   <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                     <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
-                     <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
-                   </form>`
+                : s.has_passphrase
+                  ? `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK in macOS Data Protection Keychain; raw password is never stored.")}</p>
+                     <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+                       <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
+                       <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
+                     </form>`
+                  : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Turn on 1-second Touch ID / Mac Unlock on this Mac with a fresh local Data Protection Keychain key.")}</p>
+                     <button type="button" class="btn btn-gold btn-sm" id="btnEnableTouchIdUnlocked">Turn On Touch ID on This Mac</button>`
               : `<p style="margin:0;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Set up Touch ID in macOS System Settings and launch the signed Vahren.app bundle to enable Touch ID.")}</p>`
           }
         </div>
@@ -2178,7 +2242,7 @@ function renderSettingsPanel() {
           }
         </h3>
         <p style="margin-bottom:12px;">
-          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically mirroring atomic encrypted snapshots and 4 KiB hash-chained sync frames to iCloud Drive or any synced folder. Encrypted with your key before leaving this Mac so Apple cannot read a single word. Travel Decoy is structurally excluded.
+          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically mirroring atomic encrypted snapshots, 4 KiB hash-chained sync frames, and a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card to iCloud Drive or any synced folder. Travel Decoy is structurally excluded.
         </p>
         ${
           s.icloud_folder_path
@@ -2192,9 +2256,51 @@ function renderSettingsPanel() {
                      : ""
                  }
                </div>
-               <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);">
-                 To add a second Mac, install Vahren on it and click <strong>Restore from iCloud Drive</strong> on the welcome screen, then unlock with your Backup Password or 24-word Backup Key.
-               </p>
+
+               <div style="margin:12px 0 14px;padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-base);">
+                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                   <strong style="font-size:13.5px;">Backup Key in iCloud Drive (<code>Vahren-Backup-Key.html</code>)</strong>
+                   ${
+                     s.cloud_backup_key_mode === "icloud_keychain_e2ee"
+                       ? `<span class="nav-tag emerald">iCloud Keychain E2EE · 1-Click</span>`
+                       : s.cloud_backup_key_mode === "split_2_of_2_zero_apple"
+                         ? `<span class="nav-tag gold">2-of-2 Split · Zero Apple Keychain</span>`
+                         : `<span class="nav-tag">Not Created Yet</span>`
+                   }
+                 </div>
+                 ${
+                   s.cloud_backup_key_mode === "icloud_keychain_e2ee"
+                     ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                          Vault Fingerprint <code>${esc(s.cloud_backup_key_fingerprint || "")}</code> · Key ID <code>${esc(s.cloud_backup_key_id || "")}</code>.<br/>
+                          Your encrypted Backup Key and Trust Card sit visibly inside <code>iCloud Drive / Vahren/</code> with zero readable secrets. Your 256-bit unlock key syncs through Apple's end-to-end encrypted iCloud Keychain (protected by your Mac/iPhone passcode). Ensure <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong> is on.
+                        </p>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                          <button type="button" class="btn btn-primary btn-sm" id="btnRevealIcloudCard">Preview Trust Card</button>
+                          <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Upgrade to Zero-Apple-Trust 2-of-2 Split…</button>
+                          <button type="button" class="btn btn-sm" id="btnOpenIcloudSettings">iCloud Keychain Settings…</button>
+                          <button type="button" class="btn btn-danger btn-sm" id="btnRevokeIcloudKey" ${state.icloudSyncBusy ? "disabled" : ""}>Remove Cloud Key</button>
+                        </div>`
+                     : s.cloud_backup_key_mode === "split_2_of_2_zero_apple"
+                       ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                            Vault Fingerprint <code>${esc(s.cloud_backup_key_fingerprint || "")}</code> · Key ID <code>${esc(s.cloud_backup_key_id || "")}</code>.<br/>
+                            Apple iCloud Keychain holds zero keys. Only the 256-bit Cloud Half sits inside <code>iCloud Drive / Vahren/</code>; combine it with your saved <code>VHRN-K2-...</code> Personal Half to restore on another Mac.
+                          </p>
+                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                            <button type="button" class="btn btn-primary btn-sm" id="btnRevealIcloudCard">Preview Trust Card</button>
+                            <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Generate New 2-of-2 Split Code…</button>
+                            <button type="button" class="btn btn-sm" id="btnSetupIcloudKeychain" ${state.icloudSyncBusy ? "disabled" : ""}>Switch to 1-Click iCloud Keychain E2EE</button>
+                            <button type="button" class="btn btn-danger btn-sm" id="btnRevokeIcloudKey" ${state.icloudSyncBusy ? "disabled" : ""}>Remove Cloud Key</button>
+                          </div>`
+                       : `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+                            Add a confidence-inspiring, locked <code>Vahren-Backup-Key.html</code> card and encrypted Backup Key inside your sync folder so restoring on a new Mac is unmistakable.
+                          </p>
+                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                            <button type="button" class="btn btn-gold btn-sm" id="btnSetupIcloudKeychain" ${state.icloudSyncBusy ? "disabled" : ""}>Add 1-Click iCloud Keychain E2EE Key</button>
+                            <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Add Zero-Apple-Trust 2-of-2 Split Key…</button>
+                          </div>`
+                 }
+               </div>
+
                <div style="display:flex;flex-wrap:wrap;gap:10px;">
                  <button type="button" class="btn btn-gold btn-sm" id="btnSyncIcloudNow" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Syncing…" : "Sync Now"}</button>
                  <button type="button" class="btn btn-sm" id="btnRevealIcloudFolder">Reveal in Finder</button>
@@ -2202,26 +2308,31 @@ function renderSettingsPanel() {
                  <button type="button" class="btn btn-danger btn-sm" id="btnDisableIcloudSync" ${state.icloudSyncBusy ? "disabled" : ""}>Turn Off</button>
                </div>`
             : `${
-                !s.has_passphrase && !s.has_recovery_kit
+                !s.has_passphrase && !s.has_recovery_kit && state.icloudProbe && !state.icloudProbe.keychain_entitled
                   ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(217,171,84,0.5);">
-                       <strong>Add a Backup Password or 24-word Backup Key first.</strong><br/>
-                       Touch ID keys stay locked strictly to this Mac's hardware, so a second Mac needs your Backup Password or Backup Key to unlock your iCloud Drive copy.
+                       <strong>Add a Backup Password, 24-word Backup Key, or 2-of-2 Split Key first.</strong><br/>
+                       Local Touch ID keys stay locked to this Mac's hardware, so a second Mac needs a portable Backup Key to unlock your iCloud copy.
                        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
                          <button type="button" class="btn btn-gold btn-sm" id="btnIcloudJumpPw">Add Backup Password</button>
                          <button type="button" class="btn btn-sm" id="btnIcloudJumpKit">Generate 24-Word Backup Key</button>
                        </div>
                      </div>`
-                  : ""
+                  : `<p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
+                       <strong>1-Click Default (Apple iCloud Keychain E2EE):</strong> Encrypts your vault and writes a visible <code>Vahren-Backup-Key.html</code> card to <code>iCloud Drive / Vahren/</code>. Your random 256-bit unlock key syncs only via Apple's end-to-end encrypted iCloud Keychain (protected by your Mac/iPhone passcode). Want zero Apple Keychain dependency? Pick <strong>Zero-Apple-Trust 2-of-2 Split Key</strong> instead.
+                     </p>`
               }
                <div style="display:flex;flex-wrap:wrap;gap:10px;">
                  ${
                    !state.icloudProbe || state.icloudProbe.icloud_drive_available
-                     ? `<button type="button" class="btn btn-gold" id="btnEnableIcloudDefault" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit) ? "disabled" : ""}>
-                          ${state.icloudSyncBusy ? "Encrypting & syncing…" : "Turn On iCloud Drive Backup & Sync"}
+                     ? `<button type="button" class="btn btn-gold" id="btnEnableIcloudDefault" ${state.icloudSyncBusy ? "disabled" : ""}>
+                          ${state.icloudSyncBusy ? "Encrypting & syncing…" : "Turn On iCloud Drive Backup & Key"}
+                        </button>
+                        <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>
+                          Use Zero-Apple-Trust 2-of-2 Split Key…
                         </button>`
                      : `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">iCloud Drive folder not detected on this Mac (enable it in System Settings or pick another folder).</span>`
                  }
-                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit) ? "disabled" : ""}>
+                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit && !s.cloud_backup_key_mode) ? "disabled" : ""}>
                    Choose Another Folder (Dropbox / Drive / NAS)…
                  </button>
                </div>`
@@ -2724,6 +2835,60 @@ function renderModal() {
         await refreshStatusAndView();
       } catch (err) {
         showToast(String(err), "error");
+      }
+    });
+  } else if (state.modal.type === "split_backup_key") {
+    const m = state.modal;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:580px;border-color:rgba(217,171,84,0.5);">
+          <div class="modal-head">
+            <h2 id="modalTitle">Save Your Personal Half (2-of-2 Split Key)</h2>
+            <span class="nav-tag gold">Zero Apple Keychain</span>
+          </div>
+          <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;line-height:1.55;">
+            Your <strong>Cloud Half</strong> and offline Trust Card (<code>Vahren-Backup-Key.html</code>) are now saved in <code>iCloud Drive / Vahren/</code>, and Apple iCloud Keychain holds zero keys. Save this <strong>Personal Half</strong> in 1Password, Apple Passwords, or on a printed wallet card. You will need both halves together to restore on a new Mac.
+          </p>
+          <div class="mono-box" style="font-size:14px;font-weight:700;letter-spacing:0.04em;text-align:center;padding:16px;user-select:all;word-break:break-all;">
+            ${esc(m.personalHalfCode)}
+          </div>
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:14px;">
+            Vault Fingerprint: <code>${esc(m.vaultFingerprint)}</code> · Key ID: <code>${esc(m.keyId)}</code> · 160-bit CSPRNG + 16-bit BLAKE3 checksum
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnCopySplitCode">Copy for Password Manager</button>
+            <button type="button" class="btn btn-sm" id="btnPrintSplitCode">Print Wallet Card</button>
+            <button type="button" class="btn btn-sm" id="btnPreviewTrustCardModal">Preview Trust Card in Safari</button>
+          </div>
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:16px;font-size:13px;color:var(--text-primary);cursor:pointer;">
+            <input type="checkbox" id="chkSplitSavedConfirm" ${m.confirmed ? "checked" : ""} />
+            <span>I saved this Personal Half outside iCloud Drive (it will not be shown again).</span>
+          </label>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btnCloseSplitModal" ${m.confirmed ? "" : "disabled"}>Done</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnCopySplitCode")?.addEventListener("click", () => {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(m.personalHalfCode).then(() => {
+          showToast("Copied Personal Half code. Paste it into 1Password or Apple Passwords.", "success");
+        });
+      }
+    });
+    document.getElementById("btnPrintSplitCode")?.addEventListener("click", () => window.print());
+    document.getElementById("btnPreviewTrustCardModal")?.addEventListener("click", () => {
+      invoke("reveal_icloud_backup_card").catch((err) => showToast(String(err), "error"));
+    });
+    document.getElementById("chkSplitSavedConfirm")?.addEventListener("change", (e) => {
+      state.modal.confirmed = Boolean(e.target.checked);
+      const doneBtn = document.getElementById("btnCloseSplitModal");
+      if (doneBtn) doneBtn.disabled = !state.modal.confirmed;
+    });
+    document.getElementById("btnCloseSplitModal")?.addEventListener("click", () => {
+      if (state.modal && state.modal.confirmed) {
+        closeModal();
       }
     });
   } else if (state.modal.type === "destroy_vault") {
@@ -3273,7 +3438,12 @@ function renderModal() {
 
   document.getElementById("btnCloseModal")?.addEventListener("click", closeModal);
   document.getElementById("modalBackdrop")?.addEventListener("click", (e) => {
-    if (e.target.id === "modalBackdrop") closeModal();
+    if (e.target.id === "modalBackdrop") {
+      if (state.modal && state.modal.type === "split_backup_key" && !state.modal.confirmed) {
+        return;
+      }
+      closeModal();
+    }
   });
   if (state.modal.type !== "cmd" && state.modal.type !== "mnemonic" && state.modal.type !== "envelope_collector") {
     const firstBtn = document.querySelector("#modalBox button");
@@ -3432,6 +3602,83 @@ function bindAuthEvents() {
 
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnOpenIcloudSettingsAuth")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_icloud_keychain_settings");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnRestoreKeychainAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_and_unlock_from_icloud_keychain");
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Restored & unlocked cleanly with your iCloud Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("splitRestoreFormAuth")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = (document.getElementById("splitCodeInputAuth")?.value || "").trim();
+    if (!code) return;
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_and_unlock_from_icloud_split", { personalHalfCode: code });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Restored & unlocked cleanly with your 2-of-2 Split Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: null });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Unlocked with your iCloud Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("splitUnlockFormLocked")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = (document.getElementById("splitCodeInputLocked")?.value || "").trim();
+    if (!code) return;
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
   document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
     state.authError = "";
     state.busy = true;
@@ -4252,6 +4499,15 @@ function bindWorkspaceEvents() {
       showToast(String(err), "error");
     }
   });
+  document.getElementById("btnEnableTouchIdUnlocked")?.addEventListener("click", async () => {
+    try {
+      state.touchId = await invoke("touchid_enable_from_unlocked");
+      showToast("Touch ID Quick-Unlock turned on for this Mac.", "success");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
   document.getElementById("btnDisableTouchId")?.addEventListener("click", async () => {
     try {
       state.touchId = await invoke("touchid_disable");
@@ -4341,7 +4597,7 @@ function bindWorkspaceEvents() {
       state.icloudSyncBusy = false;
       await refreshIcloudProbe();
       showToast(
-        `iCloud Drive backup & sync active (snapshot ${fmtBytes(report.snapshot_bytes || 0)}).`,
+        `iCloud Drive backup & Trust Card active (snapshot ${fmtBytes(report.snapshot_bytes || 0)}).`,
         "success"
       );
       render();
@@ -4349,6 +4605,72 @@ function bindWorkspaceEvents() {
       state.icloudSyncBusy = false;
       showToast(String(err), "error");
       render();
+    }
+  });
+  document.getElementById("btnSetupIcloudKeychain")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.icloudSyncBusy = true;
+    render();
+    try {
+      const [status, report] = await invoke("setup_icloud_backup_key_keychain");
+      state.status = status;
+      state.icloudLastReport = report;
+      state.icloudSyncBusy = false;
+      await refreshIcloudProbe();
+      showToast("iCloud Keychain E2EE Backup Key & Trust Card active.", "success");
+      render();
+    } catch (err) {
+      state.icloudSyncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnSetupIcloudSplit")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.icloudSyncBusy = true;
+    render();
+    try {
+      const res = await invoke("setup_icloud_backup_key_split");
+      state.status = res.status;
+      state.icloudLastReport = res.report;
+      state.icloudSyncBusy = false;
+      await refreshIcloudProbe();
+      openModal({
+        type: "split_backup_key",
+        personalHalfCode: res.personal_half_code,
+        keyId: res.key_id,
+        vaultFingerprint: res.vault_fingerprint,
+        confirmed: false,
+      });
+      render();
+    } catch (err) {
+      state.icloudSyncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnRevealIcloudCard")?.addEventListener("click", async () => {
+    try {
+      await invoke("reveal_icloud_backup_card");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnOpenIcloudSettings")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_icloud_keychain_settings");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnRevokeIcloudKey")?.addEventListener("click", async () => {
+    try {
+      state.status = await invoke("revoke_icloud_backup_key");
+      await refreshIcloudProbe();
+      showToast("Cloud Backup Key removed from iCloud Drive and iCloud Keychain.", "info");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
     }
   });
   document.getElementById("btnEnableIcloudCustom")?.addEventListener("click", async () => {
@@ -4407,6 +4729,83 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnOpenVault")?.addEventListener("click", () => switchVault(false));
   document.getElementById("btnNewVault")?.addEventListener("click", () => switchVault(true));
+  document.getElementById("btnOpenIcloudSettingsAuth")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_icloud_keychain_settings");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnRestoreKeychainAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_and_unlock_from_icloud_keychain");
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Restored & unlocked cleanly with your iCloud Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("splitRestoreFormAuth")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = (document.getElementById("splitCodeInputAuth")?.value || "").trim();
+    if (!code) return;
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("restore_and_unlock_from_icloud_split", { personalHalfCode: code });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Restored & unlocked cleanly with your 2-of-2 Split Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: null });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Unlocked with your iCloud Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
+  document.getElementById("splitUnlockFormLocked")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const code = (document.getElementById("splitCodeInputLocked")?.value || "").trim();
+    if (!code) return;
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
+      state.busy = false;
+      lastActivityMs = Date.now();
+      await refreshStatusAndView();
+      showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
+    }
+  });
   document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
     state.authError = "";
     state.busy = true;
@@ -5139,6 +5538,9 @@ document.addEventListener("keydown", (e) => {
   if (state.modal) {
     if (e.key === "Escape") {
       e.preventDefault();
+      if (state.modal && state.modal.type === "split_backup_key" && !state.modal.confirmed) {
+        return;
+      }
       closeModal();
       return;
     }

@@ -17,12 +17,18 @@ pub struct KeychainTouchIdStatus {
     pub detail: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct ICloudKeychainStatus {
+    pub entitled: bool,
+    pub key_present: bool,
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use std::ffi::{CStr, CString};
     use zeroize::Zeroizing;
 
-    use super::KeychainTouchIdStatus;
+    use super::{ICloudKeychainStatus, KeychainTouchIdStatus};
 
     #[allow(unsafe_code)]
     unsafe extern "C" {
@@ -55,6 +61,35 @@ mod imp {
         ) -> i32;
 
         fn vahren_dpkc_purge(account: *const std::ffi::c_char) -> i32;
+
+        fn vahren_dpkc_icloud_has_kek(
+            key_id: *const std::ffi::c_char,
+            out_entitled: *mut i32,
+            out_present: *mut i32,
+        ) -> i32;
+
+        fn vahren_dpkc_icloud_store_kek(
+            key_id: *const std::ffi::c_char,
+            kek_32: *const u8,
+            reason: *const std::ffi::c_char,
+            err_buf: *mut std::ffi::c_char,
+            err_cap: usize,
+        ) -> i32;
+
+        fn vahren_dpkc_icloud_read_kek(
+            key_id: *const std::ffi::c_char,
+            reason: *const std::ffi::c_char,
+            out_kek_32: *mut u8,
+            err_buf: *mut std::ffi::c_char,
+            err_cap: usize,
+        ) -> i32;
+
+        fn vahren_dpkc_icloud_delete_kek(key_id: *const std::ffi::c_char) -> i32;
+
+        fn vahren_dpkc_icloud_diag_roundtrip(
+            detail_buf: *mut std::ffi::c_char,
+            detail_cap: usize,
+        ) -> i32;
     }
 
     fn read_cstr(buf: &[std::ffi::c_char]) -> String {
@@ -166,13 +201,108 @@ mod imp {
             Err(format!("macOS Data Protection Keychain delete failed (OSStatus {rc})"))
         }
     }
+
+    pub fn icloud_has_kek(key_id: &str) -> ICloudKeychainStatus {
+        let Ok(c_id) = CString::new(key_id) else {
+            return ICloudKeychainStatus {
+                entitled: false,
+                key_present: false,
+            };
+        };
+        let mut entitled = 0i32;
+        let mut present = 0i32;
+        #[allow(unsafe_code)]
+        unsafe {
+            vahren_dpkc_icloud_has_kek(c_id.as_ptr(), &mut entitled, &mut present);
+        }
+        ICloudKeychainStatus {
+            entitled: entitled != 0,
+            key_present: present != 0,
+        }
+    }
+
+    pub fn icloud_store_kek(key_id: &str, kek: &[u8; 32], reason: &str) -> Result<(), String> {
+        let c_id = CString::new(key_id).map_err(|_| "Invalid key ID string".to_string())?;
+        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+        let mut err_buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            vahren_dpkc_icloud_store_kek(
+                c_id.as_ptr(),
+                kek.as_ptr(),
+                c_reason.as_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if rc == 0 {
+            Ok(())
+        } else {
+            let msg = read_cstr(&err_buf);
+            Err(if msg.is_empty() {
+                format!("iCloud Keychain store failed ({rc})")
+            } else {
+                msg
+            })
+        }
+    }
+
+    pub fn icloud_read_kek(key_id: &str, reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
+        let c_id = CString::new(key_id).map_err(|_| "Invalid key ID string".to_string())?;
+        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+        let mut out_kek = Zeroizing::new([0u8; 32]);
+        let mut err_buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            vahren_dpkc_icloud_read_kek(
+                c_id.as_ptr(),
+                c_reason.as_ptr(),
+                out_kek.as_mut_ptr(),
+                err_buf.as_mut_ptr(),
+                err_buf.len(),
+            )
+        };
+        if rc == 0 {
+            Ok(out_kek)
+        } else {
+            let msg = read_cstr(&err_buf);
+            Err(if msg.is_empty() {
+                format!("iCloud Keychain read failed ({rc})")
+            } else {
+                msg
+            })
+        }
+    }
+
+    pub fn icloud_delete_kek(key_id: &str) -> Result<(), String> {
+        let c_id = CString::new(key_id).map_err(|_| "Invalid key ID string".to_string())?;
+        #[allow(unsafe_code)]
+        let rc = unsafe { vahren_dpkc_icloud_delete_kek(c_id.as_ptr()) };
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(format!("iCloud Keychain delete failed (OSStatus {rc})"))
+        }
+    }
+
+    pub fn icloud_diag_roundtrip() -> Result<String, String> {
+        let mut buf = [0 as std::ffi::c_char; 512];
+        #[allow(unsafe_code)]
+        let rc = unsafe { vahren_dpkc_icloud_diag_roundtrip(buf.as_mut_ptr(), buf.len()) };
+        let msg = read_cstr(&buf);
+        if rc == 0 {
+            Ok(msg)
+        } else {
+            Err(msg)
+        }
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
 mod imp {
     use zeroize::Zeroizing;
 
-    use super::KeychainTouchIdStatus;
+    use super::{ICloudKeychainStatus, KeychainTouchIdStatus};
 
     pub fn status(_account: &str) -> KeychainTouchIdStatus {
         KeychainTouchIdStatus {
@@ -196,9 +326,35 @@ mod imp {
     pub fn purge(_account: &str) -> Result<(), String> {
         Ok(())
     }
+
+    pub fn icloud_has_kek(_key_id: &str) -> ICloudKeychainStatus {
+        ICloudKeychainStatus {
+            entitled: false,
+            key_present: false,
+        }
+    }
+
+    pub fn icloud_store_kek(_key_id: &str, _kek: &[u8; 32], _reason: &str) -> Result<(), String> {
+        Err("Apple iCloud Keychain is available on macOS only.".into())
+    }
+
+    pub fn icloud_read_kek(_key_id: &str, _reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
+        Err("Apple iCloud Keychain is available on macOS only.".into())
+    }
+
+    pub fn icloud_delete_kek(_key_id: &str) -> Result<(), String> {
+        Ok(())
+    }
+
+    pub fn icloud_diag_roundtrip() -> Result<String, String> {
+        Err("Apple iCloud Keychain is available on macOS only.".into())
+    }
 }
 
-pub use imp::{purge, read_kek, status, store_kek};
+pub use imp::{
+    icloud_delete_kek, icloud_diag_roundtrip, icloud_has_kek, icloud_read_kek, icloud_store_kek,
+    purge, read_kek, status, store_kek,
+};
 
 #[cfg(test)]
 mod tests {

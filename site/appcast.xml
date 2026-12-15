@@ -6,27 +6,27 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.9.0</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.9.0</link>
-      <pubDate>Tue, 15 Dec 2026 21:30:09 +0000</pubDate>
-      <sparkle:version>11</sparkle:version>
-      <sparkle:shortVersionString>0.9.0</sparkle:shortVersionString>
+      <title>Vahren v0.10.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.10.0</link>
+      <pubDate>Tue, 15 Dec 2026 22:47:28 +0000</pubDate>
+      <sparkle:version>12</sparkle:version>
+      <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.9.0</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.10.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.9.0</h3>
-        <ul><li>Added opt-in iCloud Drive encrypted backup and multi-Mac sync (keeps live SQLite WAL strictly local, writes atomic VACUUM INTO snapshots and immutable 4 KiB hash-chained frames plus encrypted attachments)</li><li>Added 1-click Restore from iCloud Drive on first launch for setting up a second Mac</li><li>Added Touch-ID-only safety guard requiring a Backup Password or 24-word Backup Key before enabling cloud backup</li><li>Structurally excluded Travel Decoy and Two-Half Presence (PBEE) split notes from sync frames</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.9.0">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.10.0</h3>
+        <ul><li>Added confidence-inspiring Vahren-Backup-Key.html offline Trust &amp; Recovery Card (zero secrets, strict CSP) alongside Vahren-Backup-Key.vahren-key inside iCloud Drive / Vahren</li><li>Added 1-click Apple iCloud Keychain E2EE Backup Key default (unblocking Touch-ID-only vaults and 1-click Restore &amp; Unlock on Mac #2)</li><li>Added 1-click upgrade to Zero-Apple-Trust 2-of-2 Split Backup Key (VHRN-K2-... Personal Half + Cloud Half)</li><li>Preserves Vault Password (Slot 0) and printed 24-word Backup Key (Slot 2) independently</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.10.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.9.0/Vahren-v0.9.0-macos-arm64.zip"
-        length="6567560"
+        url="https://github.com/ericrall/vahren/releases/download/v0.10.0/Vahren-v0.10.0-macos-arm64.zip"
+        length="6663317"
         type="application/octet-stream"
-        sparkle:edSignature="62j4sqUaDKMOcYEMwg42si8GzuQ7DAuS+5cdlx+vWPHJ7xjUTfw44uk46qThfR6jrREzEg8JkTcbTvwmdgYjBw==" />
+        sparkle:edSignature="rA9fXAjAFdJW9SLtbccuCOpJsUXe7oLYzKsGh9qRRZ826TSEZIqM1M2SsU8M/fqGCeOvn5t/nn3KYeitUl3bDQ==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: tUVigS9N/bsoafAFWHknb2DyjVIkheD1BG1urRkOPk7aAtIctYeprXu8npfaQJr84cFu93oU+hUf9XogSaUfDQ==
-length: 1984
+edSignature: 3vXMv9lfyaXEsrXT7S6jvYnT1G/3eO7jx0gAVyCDvHtkM3bF1v+JwyAiDyQO3KJPSqpIoV8qA34KCnF8Gc06Dg==
+length: 2009
 -->

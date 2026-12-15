@@ -16,6 +16,8 @@
 
 static NSString *const kServiceV2 = @"digital.rall.vahren.touchid.kek.v2";
 static NSString *const kLegacyServiceV1 = @"digital.rall.vahren.touchid";
+static NSString *const kServiceICloudBackupV1 = @"digital.rall.vahren.icloud.backup.kek.v1";
+static NSString *const kServiceICloudDiag = @"digital.rall.vahren.icloud.backup.diag";
 
 static void write_cstr(char *buf, size_t cap, NSString *text) {
     if (!buf || cap == 0) {
@@ -303,6 +305,279 @@ int32_t vahren_dpkc_read_kek(
             return -6;
         }
         memcpy(out_kek_32, data.bytes, 32);
+        return 0;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Synchronizable Apple iCloud Keychain E2EE Backup Key Bridge (v0.10.0)
+//
+// Stores ONLY a random 32-byte wrapping key K_kc under kSecUseDataProtectionKeychain = @YES
+// and kSecAttrSynchronizable = @YES inside this signed bundle's keychain-access-groups.
+// Because Apple prohibits combining .biometryCurrentSet with kSecAttrSynchronizable,
+// both write and read explicitly enforce LAContext (LAPolicyDeviceOwnerAuthentication)
+// owner presence before accessing the Data Protection Keychain item.
+// ---------------------------------------------------------------------------
+
+static BOOL evaluate_owner_presence(NSString *prompt, NSString **outErrMsg) {
+    LAContext *ctx = [[LAContext alloc] init];
+    NSError *capErr = nil;
+    if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&capErr]) {
+        if (outErrMsg) {
+            *outErrMsg = capErr.localizedDescription ?: @"macOS owner authentication is unavailable.";
+        }
+        return NO;
+    }
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    __block BOOL authOk = NO;
+    __block NSString *authMsg = @"";
+    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication
+        localizedReason:prompt
+                  reply:^(BOOL success, NSError * _Nullable error) {
+        authOk = success;
+        authMsg = error.localizedDescription ?: @"";
+        dispatch_semaphore_signal(sem);
+    }];
+    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+    if (!authOk && outErrMsg) {
+        *outErrMsg = authMsg;
+    }
+    return authOk;
+}
+
+int32_t vahren_dpkc_icloud_has_kek(
+    const char *key_id,
+    int32_t *out_entitled,
+    int32_t *out_present
+) {
+    @autoreleasepool {
+        NSString *acct = key_id ? [NSString stringWithUTF8String:key_id] : @"probe";
+        if (!acct) {
+            if (out_entitled) *out_entitled = 0;
+            if (out_present) *out_present = 0;
+            return -1;
+        }
+        LAContext *probeCtx = [[LAContext alloc] init];
+        probeCtx.interactionNotAllowed = YES;
+        NSDictionary *query = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudBackupV1,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+            (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitOne,
+            (__bridge id)kSecReturnAttributes : @YES,
+            (__bridge id)kSecUseAuthenticationContext : probeCtx,
+        };
+        CFTypeRef attrs = NULL;
+        OSStatus st = SecItemCopyMatching((__bridge CFDictionaryRef)query, &attrs);
+        if (attrs != NULL) {
+            CFRelease(attrs);
+        }
+        BOOL entitled = (st == errSecSuccess || st == errSecItemNotFound || st == errSecInteractionNotAllowed);
+        BOOL present = (st == errSecSuccess || st == errSecInteractionNotAllowed);
+        if (out_entitled) *out_entitled = entitled ? 1 : 0;
+        if (out_present) *out_present = present ? 1 : 0;
+        return (int32_t)st;
+    }
+}
+
+int32_t vahren_dpkc_icloud_delete_kek(const char *key_id) {
+    @autoreleasepool {
+        if (!key_id) {
+            return -1;
+        }
+        NSString *acct = [NSString stringWithUTF8String:key_id];
+        if (!acct) {
+            return -1;
+        }
+        NSDictionary *query = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudBackupV1,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+        };
+        OSStatus st = SecItemDelete((__bridge CFDictionaryRef)query);
+        if (st == errSecSuccess || st == errSecItemNotFound) {
+            return 0;
+        }
+        return (int32_t)st;
+    }
+}
+
+int32_t vahren_dpkc_icloud_store_kek(
+    const char *key_id,
+    const uint8_t *kek_32,
+    const char *reason,
+    char *err_buf,
+    size_t err_cap
+) {
+    @autoreleasepool {
+        if (!key_id || !kek_32) {
+            write_cstr(err_buf, err_cap, @"Invalid arguments for iCloud Keychain backup key storage.");
+            return -1;
+        }
+        NSString *acct = [NSString stringWithUTF8String:key_id];
+        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Save your Vahren Backup Key to Apple iCloud Keychain";
+        if (!acct || !prompt) {
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for iCloud Keychain backup key storage.");
+            return -1;
+        }
+
+        NSString *authErr = nil;
+        if (!evaluate_owner_presence(prompt, &authErr)) {
+            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Authentication cancelled or failed: %@", authErr ?: @""]);
+            return -3;
+        }
+
+        vahren_dpkc_icloud_delete_kek(key_id);
+
+        NSMutableData *secretData = [NSMutableData dataWithBytes:kek_32 length:32];
+        NSDictionary *addQuery = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudBackupV1,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecAttrLabel : @"Vahren iCloud Backup Key",
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+            (__bridge id)kSecAttrAccessible : (__bridge id)kSecAttrAccessibleWhenUnlocked,
+            (__bridge id)kSecValueData : secretData,
+        };
+        OSStatus status = SecItemAdd((__bridge CFDictionaryRef)addQuery, NULL);
+        memset_s(secretData.mutableBytes, secretData.length, 0, secretData.length);
+
+        if (status == errSecMissingEntitlement) {
+            write_cstr(err_buf, err_cap, @"Data Protection Keychain entitlement missing (-34018). Launch the signed Vahren.app bundle to use iCloud Keychain.");
+            return (int32_t)status;
+        }
+        if (status != errSecSuccess) {
+            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"iCloud Keychain store failed (OSStatus %d).", (int)status]);
+            return (int32_t)status;
+        }
+        return 0;
+    }
+}
+
+int32_t vahren_dpkc_icloud_read_kek(
+    const char *key_id,
+    const char *reason,
+    uint8_t *out_kek_32,
+    char *err_buf,
+    size_t err_cap
+) {
+    @autoreleasepool {
+        if (!key_id || !out_kek_32) {
+            write_cstr(err_buf, err_cap, @"Invalid arguments for iCloud Keychain backup key read.");
+            return -1;
+        }
+        NSString *acct = [NSString stringWithUTF8String:key_id];
+        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Unlock your Vahren iCloud Backup Key";
+        if (!acct || !prompt) {
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for iCloud Keychain backup key read.");
+            return -1;
+        }
+
+        NSString *authErr = nil;
+        if (!evaluate_owner_presence(prompt, &authErr)) {
+            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Authentication cancelled or failed: %@", authErr ?: @""]);
+            return -3;
+        }
+
+        NSDictionary *query = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudBackupV1,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+            (__bridge id)kSecReturnData : @YES,
+            (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitOne,
+        };
+        CFTypeRef result = NULL;
+        OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+        if (status != errSecSuccess || result == NULL) {
+            if (result != NULL) CFRelease(result);
+            if (status == errSecItemNotFound) {
+                write_cstr(err_buf, err_cap, @"iCloud Backup Key not found in iCloud Keychain yet. Ensure Passwords & Keychain is enabled in macOS iCloud Settings.");
+            } else if (status == errSecMissingEntitlement) {
+                write_cstr(err_buf, err_cap, @"Data Protection Keychain entitlement missing (-34018).");
+            } else {
+                write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"iCloud Keychain read failed (OSStatus %d).", (int)status]);
+            }
+            return (int32_t)(status == errSecSuccess ? -5 : status);
+        }
+
+        id obj = (__bridge_transfer id)result;
+        if (![obj isKindOfClass:[NSData class]]) {
+            write_cstr(err_buf, err_cap, @"iCloud Keychain entry returned unexpected object type.");
+            return -6;
+        }
+        NSData *data = (NSData *)obj;
+        if (data.length != 32) {
+            write_cstr(err_buf, err_cap, @"iCloud Keychain entry has unexpected byte length.");
+            return -6;
+        }
+        memcpy(out_kek_32, data.bytes, 32);
+        return 0;
+    }
+}
+
+int32_t vahren_dpkc_icloud_diag_roundtrip(char *detail_buf, size_t detail_cap) {
+    @autoreleasepool {
+        NSString *acct = @"vahren-diag-sync-probe";
+        uint8_t sample[32];
+        for (int i = 0; i < 32; i++) {
+            sample[i] = (uint8_t)(0xA5 ^ i);
+        }
+        NSDictionary *delQuery = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudDiag,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+        };
+        SecItemDelete((__bridge CFDictionaryRef)delQuery);
+
+        NSData *data = [NSData dataWithBytes:sample length:32];
+        NSDictionary *addQuery = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudDiag,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+            (__bridge id)kSecAttrAccessible : (__bridge id)kSecAttrAccessibleWhenUnlocked,
+            (__bridge id)kSecValueData : data,
+        };
+        OSStatus addSt = SecItemAdd((__bridge CFDictionaryRef)addQuery, NULL);
+        if (addSt != errSecSuccess) {
+            write_cstr(detail_buf, detail_cap, [NSString stringWithFormat:@"SecItemAdd(synchronizable) failed: OSStatus %d", (int)addSt]);
+            return (int32_t)addSt;
+        }
+
+        NSDictionary *readQuery = @{
+            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+            (__bridge id)kSecAttrService : kServiceICloudDiag,
+            (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+            (__bridge id)kSecAttrSynchronizable : @YES,
+            (__bridge id)kSecReturnData : @YES,
+            (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitOne,
+        };
+        CFTypeRef outRef = NULL;
+        OSStatus readSt = SecItemCopyMatching((__bridge CFDictionaryRef)readQuery, &outRef);
+        OSStatus cleanSt = SecItemDelete((__bridge CFDictionaryRef)delQuery);
+        if (readSt != errSecSuccess || outRef == NULL) {
+            if (outRef != NULL) CFRelease(outRef);
+            write_cstr(detail_buf, detail_cap, [NSString stringWithFormat:@"SecItemCopyMatching(synchronizable) failed: OSStatus %d (delete=%d)", (int)readSt, (int)cleanSt]);
+            return (int32_t)(readSt == errSecSuccess ? -5 : readSt);
+        }
+        NSData *readData = (__bridge_transfer NSData *)outRef;
+        BOOL eq = [readData isKindOfClass:[NSData class]] && readData.length == 32 && memcmp(readData.bytes, sample, 32) == 0;
+        if (!eq) {
+            write_cstr(detail_buf, detail_cap, @"SecItemCopyMatching returned mismatched probe bytes");
+            return -7;
+        }
+        write_cstr(detail_buf, detail_cap, [NSString stringWithFormat:@"OK: SecItemAdd=0, SecItemCopyMatching=0 (32B exact), SecItemDelete=%d (kSecAttrSynchronizable=YES, DataProtectionKeychain=YES)", (int)cleanSt]);
         return 0;
     }
 }

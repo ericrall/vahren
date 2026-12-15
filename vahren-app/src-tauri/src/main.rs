@@ -19,6 +19,11 @@ use std::time::{Duration, Instant};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
+use vahren_sync::backup_key::{
+    BACKUP_KEY_FILENAME, TRUST_CARD_FILENAME, open_keychain_backup_key, open_split_backup_key,
+    read_backup_key_envelope, remove_backup_key_and_trust_card, seal_keychain_backup_key,
+    seal_split_backup_key, write_backup_key_and_trust_card,
+};
 use vahren_sync::client::{
     BackupUploadReceipt, LiveSyncReport, RelayHealth, backup_vault_to_relay, check_relay_health,
     derive_estate_backup_id_hex, sync_vault_with_relay,
@@ -54,8 +59,8 @@ use vahren_vault::ur_qr::{
     extract_qr_strings_from_luma_b64,
 };
 use vahren_vault::store::{
-    AttachmentMeta, JournalRecord, ListRecordsResult, RawDiskProof, ReKeySummary, SanctuaryPulse,
-    SearchHit,
+    AttachmentMeta, CloudBackupKeyMode, JournalRecord, ListRecordsResult, RawDiskProof,
+    ReKeySummary, SanctuaryPulse, SearchHit,
 };
 use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
 use zeroize::Zeroizing;
@@ -432,6 +437,37 @@ async fn touchid_enable(
 }
 
 #[tauri::command]
+async fn touchid_enable_from_unlocked(state: State<'_, AppState>) -> Result<TouchIdStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let vault = state.vault.clone();
+    let epoch_counter = state.touchid_epoch.clone();
+    let start_epoch = epoch_counter.load(Ordering::SeqCst);
+    let account = touchid_account_for(&vault);
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let kek = vahren_vault::crypto::random_touchid_kek();
+        vahren_macos_keychain::store_kek(
+            &account,
+            &kek,
+            "Enable Touch ID Quick-Unlock for Vahren on this Mac",
+        )?;
+        if epoch_counter.load(Ordering::SeqCst) != start_epoch {
+            let _ = vahren_macos_keychain::purge(&account);
+            return Err("Vault state changed while enabling Touch ID.".into());
+        }
+        let guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        if let Err(err) = guard.seal_touchid_wrap_from_unlocked(&kek) {
+            let _ = vahren_macos_keychain::purge(&account);
+            return Err(err);
+        }
+        drop(guard);
+        Ok(current_touchid_status(&vault))
+    })
+    .await
+    .map_err(|e| format!("Touch ID setup task failed: {e}"))?
+}
+
+#[tauri::command]
 async fn touchid_unlock(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -742,6 +778,13 @@ async fn rotate_vault_roots(
     let current_passphrase = Zeroizing::new(current_passphrase);
     state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
     let account = touchid_account_for(&state.vault);
+    let (old_cloud_key_id, old_cloud_folder) = state
+        .vault
+        .lock()
+        .ok()
+        .and_then(|g| g.load_real_config().ok())
+        .map(|c| (c.cloud_backup_key_id, c.icloud_folder_path))
+        .unwrap_or((None, None));
     let vault = state.vault.clone();
     let summary = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault
@@ -752,6 +795,14 @@ async fn rotate_vault_roots(
     .await
     .map_err(|e| format!("Re-key task failed: {e}"))??;
     let _ = purge_touchid_keychain(&state.vault, &account);
+    if let Some(kid) = old_cloud_key_id {
+        let _ = vahren_macos_keychain::icloud_delete_kek(&kid);
+    }
+    if let Some(spec) = old_cloud_folder
+        && let Ok(dir) = resolve_sync_folder_path(&spec)
+    {
+        let _ = remove_backup_key_and_trust_card(&dir);
+    }
     Ok(summary)
 }
 
@@ -2260,6 +2311,23 @@ async fn upload_encrypted_backup_to_relay(
     .map_err(|e| format!("Backup upload task failed: {e}"))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct ICloudDriveDesktopProbe {
+    #[serde(flatten)]
+    probe: ICloudDriveProbe,
+    keychain_entitled: bool,
+    keychain_key_available: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct SplitBackupKeyResult {
+    status: VaultStatus,
+    report: FolderSyncReport,
+    personal_half_code: String,
+    key_id: String,
+    vault_fingerprint: String,
+}
+
 fn require_backup_unlock_method_for_icloud(vault: &Arc<Mutex<SanctuaryVault>>) -> Result<(), String> {
     let guard = vault
         .lock()
@@ -2268,9 +2336,9 @@ fn require_backup_unlock_method_for_icloud(vault: &Arc<Mutex<SanctuaryVault>>) -
     if !st.unlocked || st.mode != Some(VaultMode::Real) {
         return Err("Unlock your vault to configure iCloud Drive backup & sync.".into());
     }
-    if !st.has_passphrase && !st.has_recovery_kit {
+    if !st.has_passphrase && !st.has_recovery_kit && st.cloud_backup_key_mode.is_none() {
         return Err(
-            "Add a Backup Password or print your 24-word Backup Key before turning on iCloud Drive sync so you can unlock your backup on another Mac."
+            "Add a Backup Password, print your 24-word Backup Key, or create a 2-of-2 Split Backup Key before turning on folder sync so your backup can be unlocked on another Mac."
                 .into(),
         );
     }
@@ -2278,15 +2346,69 @@ fn require_backup_unlock_method_for_icloud(vault: &Arc<Mutex<SanctuaryVault>>) -
 }
 
 #[tauri::command]
-fn icloud_drive_probe() -> ICloudDriveProbe {
-    probe_icloud_drive(None)
+fn icloud_drive_probe() -> ICloudDriveDesktopProbe {
+    let probe = probe_icloud_drive(None);
+    let kc = if probe.backup_key_mode == Some(CloudBackupKeyMode::IcloudKeychainE2ee)
+        && let Some(ref kid) = probe.backup_key_id
+    {
+        vahren_macos_keychain::icloud_has_kek(kid)
+    } else {
+        let p = vahren_macos_keychain::icloud_has_kek("vahren-entitlement-probe");
+        vahren_macos_keychain::ICloudKeychainStatus {
+            entitled: p.entitled,
+            key_present: false,
+        }
+    };
+    ICloudDriveDesktopProbe {
+        probe,
+        keychain_entitled: kc.entitled,
+        keychain_key_available: kc.key_present,
+    }
+}
+
+fn activate_keychain_backup_key_for_folder(
+    guard: &mut SanctuaryVault,
+    folder_spec: &str,
+) -> Result<(VaultStatus, FolderSyncReport), String> {
+    let resolved_dir = resolve_sync_folder_path(folder_spec)?;
+    let old_key_id = guard
+        .load_real_config()
+        .ok()
+        .and_then(|c| c.cloud_backup_key_id);
+    let (env, kek) = seal_keychain_backup_key(guard)?;
+    vahren_macos_keychain::icloud_store_kek(
+        &env.key_id,
+        &kek,
+        "Save your Vahren Backup Key to Apple iCloud Keychain",
+    )?;
+
+    let mut cfg = guard.load_real_config()?;
+    cfg.cloud_backup_key_mode = Some(CloudBackupKeyMode::IcloudKeychainE2ee);
+    cfg.cloud_backup_key_id = Some(env.key_id.clone());
+    cfg.cloud_backup_key_fingerprint = Some(env.vault_fingerprint.clone());
+    guard.save_real_config(&cfg)?;
+
+    let report = sync_vault_with_folder(guard, folder_spec, true)?;
+    if let Err(err) =
+        write_backup_key_and_trust_card(&resolved_dir, &env, &report.synced_at_utc)
+    {
+        let _ = vahren_macos_keychain::icloud_delete_kek(&env.key_id);
+        return Err(err);
+    }
+    if let Some(old_id) = old_key_id
+        && old_id != env.key_id
+    {
+        let _ = vahren_macos_keychain::icloud_delete_kek(&old_id);
+    }
+    let status = guard.status()?;
+    Ok((status, report))
 }
 
 #[tauri::command]
 async fn enable_icloud_sync_default(
     state: State<'_, AppState>,
 ) -> Result<(VaultStatus, FolderSyncReport), String> {
-    require_backup_unlock_method_for_icloud(&state.vault)?;
+    require_real_unlocked(&state.vault)?;
     if state
         .icloud_sync_in_flight
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -2300,12 +2422,305 @@ async fn enable_icloud_sync_default(
     let vault = state.vault.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status()?;
+        let kc_entitled = vahren_macos_keychain::icloud_has_kek("vahren-entitlement-probe").entitled;
+
+        // Default seamless experience on entitled macOS bundles: create the iCloud Keychain E2EE
+        // Backup Key + visible Vahren-Backup-Key.html Trust Card in 1 click (unblocks Touch-ID-only vaults!).
+        if st.cloud_backup_key_mode.is_none() && kc_entitled {
+            return activate_keychain_backup_key_for_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL);
+        }
+
+        if !st.has_passphrase && !st.has_recovery_kit && st.cloud_backup_key_mode.is_none() {
+            return Err(
+                "Add a Backup Password, print your 24-word Backup Key, or use a 2-of-2 Split Backup Key before turning on iCloud Drive sync."
+                    .into(),
+            );
+        }
+
         let report = sync_vault_with_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL, true)?;
         let status = guard.status()?;
         Ok((status, report))
     })
     .await
     .map_err(|e| format!("iCloud Drive sync setup failed: {e}"))?
+}
+
+#[tauri::command]
+async fn setup_icloud_backup_key_keychain(
+    state: State<'_, AppState>,
+) -> Result<(VaultStatus, FolderSyncReport), String> {
+    require_real_unlocked(&state.vault)?;
+    if state
+        .icloud_sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An iCloud Drive sync is already running. Please wait a moment.".into());
+    }
+    let _reset = AtomicFlagResetGuard {
+        flag: state.icloud_sync_in_flight.clone(),
+    };
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let folder_spec = guard
+            .load_real_config()?
+            .icloud_folder_path
+            .unwrap_or_else(|| ICLOUD_DEFAULT_SENTINEL.to_string());
+        activate_keychain_backup_key_for_folder(&mut guard, &folder_spec)
+    })
+    .await
+    .map_err(|e| format!("iCloud Keychain Backup Key setup failed: {e}"))?
+}
+
+#[tauri::command]
+async fn setup_icloud_backup_key_split(
+    state: State<'_, AppState>,
+) -> Result<SplitBackupKeyResult, String> {
+    require_real_unlocked(&state.vault)?;
+    if state
+        .icloud_sync_in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("An iCloud Drive sync is already running. Please wait a moment.".into());
+    }
+    let _reset = AtomicFlagResetGuard {
+        flag: state.icloud_sync_in_flight.clone(),
+    };
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let mut cfg = guard.load_real_config()?;
+        let folder_spec = cfg
+            .icloud_folder_path
+            .clone()
+            .unwrap_or_else(|| ICLOUD_DEFAULT_SENTINEL.to_string());
+        let resolved_dir = resolve_sync_folder_path(&folder_spec)?;
+        let old_key_id = cfg.cloud_backup_key_id.clone();
+
+        let (env, personal_code) = seal_split_backup_key(&guard)?;
+        cfg.cloud_backup_key_mode = Some(CloudBackupKeyMode::Split2Of2ZeroApple);
+        cfg.cloud_backup_key_id = Some(env.key_id.clone());
+        cfg.cloud_backup_key_fingerprint = Some(env.vault_fingerprint.clone());
+        guard.save_real_config(&cfg)?;
+
+        let report = sync_vault_with_folder(&mut guard, &folder_spec, true)?;
+        write_backup_key_and_trust_card(&resolved_dir, &env, &report.synced_at_utc)?;
+
+        // Purge any previous Apple iCloud Keychain wrapping key so Apple holds zero unlock keys
+        if let Some(old_id) = old_key_id {
+            let _ = vahren_macos_keychain::icloud_delete_kek(&old_id);
+        }
+
+        let status = guard.status()?;
+        Ok(SplitBackupKeyResult {
+            status,
+            report,
+            personal_half_code: personal_code.to_string(),
+            key_id: env.key_id,
+            vault_fingerprint: env.vault_fingerprint,
+        })
+    })
+    .await
+    .map_err(|e| format!("2-of-2 Split Backup Key setup failed: {e}"))?
+}
+
+#[tauri::command]
+fn revoke_icloud_backup_key(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let st = guard.status()?;
+    if !st.has_passphrase && !st.has_recovery_kit {
+        return Err(
+            "Add a Backup Password or print your 24-word Backup Key before removing your iCloud Backup Key so you cannot lose access to your iCloud backup."
+                .into(),
+        );
+    }
+    let mut cfg = guard.load_real_config()?;
+    if let Some(old_id) = cfg.cloud_backup_key_id.take() {
+        let _ = vahren_macos_keychain::icloud_delete_kek(&old_id);
+    }
+    if let Some(ref spec) = cfg.icloud_folder_path
+        && let Ok(dir) = resolve_sync_folder_path(spec)
+    {
+        remove_backup_key_and_trust_card(&dir)?;
+    }
+    cfg.cloud_backup_key_mode = None;
+    cfg.cloud_backup_key_fingerprint = None;
+    guard.save_real_config(&cfg)?;
+    guard.status()
+}
+
+#[tauri::command]
+fn reveal_icloud_backup_card(state: State<'_, AppState>) -> Result<(), String> {
+    require_real_unlocked(&state.vault)?;
+    let spec = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard
+            .load_real_config()?
+            .icloud_folder_path
+            .ok_or_else(|| "iCloud Drive folder sync is not enabled.".to_string())?
+    };
+    let card_path = resolve_sync_folder_path(&spec)?.join(TRUST_CARD_FILENAME);
+    if !card_path.is_file() {
+        return Err("Backup Key Trust Card has not been created yet.".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg(&card_path)
+            .spawn()
+            .map_err(|e| format!("Could not open Backup Key card: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err(format!("Backup Key card is located at {}", card_path.display()))
+    }
+}
+
+#[tauri::command]
+fn open_icloud_keychain_settings() -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open")
+            .arg("x-apple.systempreferences:com.apple.preferences.AppleIDPrefPane")
+            .spawn()
+            .map_err(|e| format!("Could not open Apple Account / iCloud Settings: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("Apple iCloud Settings is available on macOS only.".into())
+    }
+}
+
+fn unwrap_cloud_backup_key_roots(
+    folder: &std::path::Path,
+    personal_half_code: Option<&str>,
+) -> Result<Zeroizing<[u8; 64]>, String> {
+    let key_path = folder.join(BACKUP_KEY_FILENAME);
+    if !key_path.is_file() {
+        let stub = folder.join(format!(".{BACKUP_KEY_FILENAME}.icloud"));
+        if stub.is_file() {
+            #[cfg(target_os = "macos")]
+            {
+                let _ = Command::new("/usr/bin/brctl")
+                    .arg("download")
+                    .arg(&key_path)
+                    .status();
+            }
+            if !key_path.is_file() {
+                return Err(
+                    "Your encrypted Backup Key file is downloading from iCloud Drive now. Wait a moment and try again."
+                        .into(),
+                );
+            }
+        }
+    }
+    let env = read_backup_key_envelope(folder)?
+        .ok_or_else(|| "No Vahren-Backup-Key.vahren-key file found in this sync folder.".to_string())?;
+    match env.mode {
+        CloudBackupKeyMode::IcloudKeychainE2ee => {
+            let kek = vahren_macos_keychain::icloud_read_kek(
+                &env.key_id,
+                "Unlock your Vahren iCloud Backup Key",
+            )?;
+            open_keychain_backup_key(&env, &kek)
+        }
+        CloudBackupKeyMode::Split2Of2ZeroApple => {
+            let code = personal_half_code
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| {
+                    "Enter your saved VHRN-K2-... Personal Half code to unlock this 2-of-2 Split Backup Key."
+                        .to_string()
+                })?;
+            open_split_backup_key(&env, code)
+        }
+    }
+}
+
+async fn restore_and_unlock_from_icloud_inner(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    personal_half_code: Option<String>,
+) -> Result<VaultStatus, String> {
+    let dir = resolve_sync_folder_path(ICLOUD_DEFAULT_SENTINEL)?;
+    let dir_for_unwrap = dir.clone();
+    let code_z = personal_half_code.map(Zeroizing::new);
+
+    // 1. Authenticate & unwrap roots FIRST so cancellation/typo never mutates local disk!
+    let roots = tauri::async_runtime::spawn_blocking(move || {
+        unwrap_cloud_backup_key_roots(&dir_for_unwrap, code_z.as_deref().map(String::as_str))
+    })
+    .await
+    .map_err(|e| format!("Backup Key unwrap task failed: {e}"))??;
+
+    // 2. Restore snapshot locally if this Mac does not have an initialized vault yet
+    let needs_restore = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        !guard.status()?.initialized
+    };
+    if needs_restore {
+        let snap = dir.join(SNAPSHOT_FILENAME);
+        install_restored_snapshot_into_app(app, state, snap).await?;
+    }
+
+    // 3. Unlock with verified roots & pull any incremental encrypted sync frames
+    let vault = state.vault.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let mut p = [0u8; 32];
+        let mut s = [0u8; 32];
+        p.copy_from_slice(&roots[..32]);
+        s.copy_from_slice(&roots[32..]);
+        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.unlock_with_verified_roots(p, s)?;
+        let _ = sync_vault_with_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL, false);
+        guard.status()
+    })
+    .await
+    .map_err(|e| format!("Vault unlock task failed: {e}"))??;
+
+    sync_window_title(app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn restore_and_unlock_from_icloud_keychain(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, String> {
+    restore_and_unlock_from_icloud_inner(&app, &state, None).await
+}
+
+#[tauri::command]
+async fn restore_and_unlock_from_icloud_split(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    personal_half_code: String,
+) -> Result<VaultStatus, String> {
+    restore_and_unlock_from_icloud_inner(&app, &state, Some(personal_half_code)).await
+}
+
+#[tauri::command]
+async fn unlock_with_icloud_backup_key(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    personal_half_code: Option<String>,
+) -> Result<VaultStatus, String> {
+    restore_and_unlock_from_icloud_inner(&app, &state, personal_half_code).await
 }
 
 #[tauri::command]
@@ -2511,6 +2926,18 @@ fn main() {
         );
         return;
     }
+    if std::env::var("VAHREN_DIAG_ICLOUD_KC").as_deref() == Ok("1") {
+        match vahren_macos_keychain::icloud_diag_roundtrip() {
+            Ok(msg) => {
+                println!("{msg}");
+                return;
+            }
+            Err(err) => {
+                eprintln!("ERR: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
     let path = default_vault_path();
     let vault = SanctuaryVault::open(&path).expect("failed to open Vahren SQLite sanctuary");
     let state = AppState {
@@ -2538,6 +2965,7 @@ fn main() {
             vault_status,
             touchid_status,
             touchid_enable,
+            touchid_enable_from_unlocked,
             touchid_unlock,
             touchid_disable,
             create_sanctuary,
@@ -2620,11 +3048,19 @@ fn main() {
             icloud_drive_probe,
             enable_icloud_sync_default,
             enable_icloud_sync_custom_dialog,
+            setup_icloud_backup_key_keychain,
+            setup_icloud_backup_key_split,
+            revoke_icloud_backup_key,
+            reveal_icloud_backup_card,
+            open_icloud_keychain_settings,
             disable_icloud_sync,
             sync_icloud_now,
             reveal_icloud_folder,
             restore_vault_from_icloud,
             restore_vault_from_folder_dialog,
+            restore_and_unlock_from_icloud_keychain,
+            restore_and_unlock_from_icloud_split,
+            unlock_with_icloud_backup_key,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Vahren desktop sanctuary");
