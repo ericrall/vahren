@@ -388,14 +388,28 @@ impl ReplicatedJournalState {
                 .cmp(&(a.lamport_ts, &a.device_id, &a.rev_hash))
         });
 
-        let winner = frontier.remove(0);
+        let mut winner = frontier.remove(0);
+        let mut remaining_losers: Vec<ReplicatedEntry> = Vec::new();
+        for loser in frontier {
+            if !winner.deleted
+                && !loser.deleted
+                && let Some(merged_chat_body) =
+                    vahren_vault::chat::try_merge_chat_bodies(&winner.body, &loser.body)
+            {
+                winner.body = merged_chat_body;
+                winner.updated_at = winner.updated_at.max(loser.updated_at);
+                continue;
+            }
+            remaining_losers.push(loser);
+        }
+
         let winner_deleted = winner.deleted;
         let winner_title = winner.title.clone();
         let winner_body = winner.body.clone();
         let winner_tags = winner.tags.clone();
         self.entries.insert(winner.record_id.clone(), winner);
 
-        for loser in frontier {
+        for loser in remaining_losers {
             if loser.deleted {
                 continue;
             }

@@ -2,6 +2,21 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.12.0] (macOS) / 1.6.0 Build 8 (iOS TestFlight) - 2026-12-16
+### Added
+- **Private Encrypted AI Chat as Primary Experience (`VHRNCHAT1`, macOS + iOS):**
+  - Elevated **Private Chat** to Tab 1 / default landing workspace after unlock on both macOS and iOS (with **My Vault** directly beside it, while Travel Decoy stays strictly decoy-only with zero sign of Private Chat).
+  - Stored multi-turn AI conversations inside Vahren's existing 512-byte padded `XChaCha20-Poly1305` `records` table (`VHRNCHAT1` codec, `chat-...` IDs, tag `__vahren_chat__`), automatically inheriting forensic uniformity, Assume-Spyware 1-thread-in-RAM isolation & blur-clearing, Re-Key crypto-shredding, `.vahren-counsel` attorney/clinician transcript exports, and zero-migration Mac <-> iPhone E2EE `.vframe` sync with deterministic message-union merge (zero conflict copies when Mac and iPhone append turns offline).
+  - **Bundled Apple-Notarized Metal `llama-server` on macOS (`b13385`):** Shipped pinned official Apple Silicon `llama-server` + signed `libggml`/`libllama`/`libmtmd` dylibs directly inside `Vahren.app` (zero Homebrew or terminal dependency), dynamic `--ctx-size` (`16384` / `32768`) + `--ngl 99` Metal GPU offload, RAM-tiered `Qwen3` 4B / 8B / 14B open-weight recommendations, and **upstream-pinned SHA-256 verification** on every downloaded model before launch.
+  - **Volatile In-RAM Vault & PDF RAG:** Pure-Rust in-RAM PDF text extraction (`flate2` `/FlateDecode` + raw streams, zero temp files, zero plaintext disk index), explicit **Attach Note / PDF** pinning, opt-in BM25 **Vault Memory** (paused automatically in Assume-Spyware Mode), clickable source citations, and 1-click **Save to Vault** promotion.
+  - **Unlimited Offline ChatGPT & Claude Importers:** Lifted the 200-conversation cap and added deduplicated offline import of both ChatGPT `conversations.json` (walking `current_node -> parent`) and Anthropic Claude `conversations.json` directly into resumable encrypted `VHRNCHAT1` threads.
+  - **Home Box LAN GPU Streaming Offload (`vahren-node` / `vahren-relay`):** Added `GET /v1/ai/models` and zero-log NDJSON streaming `POST /v1/ai/chat` proxying strictly to Home Box's `127.0.0.1` loopback LLM so both Mac and iPhone can offload larger local models over LAN/Tailscale with zero plaintext persistence.
+  - **Native iOS Private Chat (`1.6.0`, Build `8`):** Built SwiftUI `PrivateChatView` + `PrivateChatDetailView` with strictly on-device Apple **Foundation Models** (`iOS 26+` `SystemLanguageModel.default`, works even in Offline Phone Mode), Home Box LAN GPU streaming client, volatile in-RAM Vault Memory + pinned notes sheet, Save-to-Vault promotion, 28 Swift tests, and a live **Rust (Mac) <-> Swift (iPhone)** concurrent `VHRNCHAT1` chat merge interop test.
+  - Published primary-source research dossier [research/private-llm-conversations-and-competitor-landscape.md](./research/private-llm-conversations-and-competitor-landscape.md).
+
+### Fixed
+- Coalesced background iCloud Drive sync tasks (`backgroundICloudSyncTask`) in `SanctuaryStore.swift` so explicit `syncICloudDriveNow(silent: false)` cleanly awaits any in-flight background save sync instead of returning early.
+
 ## [v0.11.0] (macOS) / 1.5.0 Build 7 (iOS TestFlight) - 2026-12-16
 ### Added
 - **Seamless Shared Mac <-> iPhone iCloud Drive E2EE Sync (`iCloud.digital.rall.vahren`):**

@@ -569,23 +569,23 @@
   <main id="main-content">
     <div class="container hero">
       <div class="eyebrow">
-        <span class="everyday-only">Zero-Trust Sanctuary for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
-        <span class="proof-only">Mac v0.11.0 · iOS v1.5.0 · Zero-Trust Rust · NIST FIPS 203 / 205 · Shared Mac &amp; iPhone iCloud Drive E2EE Sync</span>
+        <span class="everyday-only">Zero-Trust Private AI &amp; Vault for Mac &amp; iPhone · Post-Quantum Rust · Open-Source</span>
+        <span class="proof-only">Mac v0.12.0 · iOS v1.6.0 · Bundled Metal llama-server · Apple Foundation Models · Home Box LAN GPU · NIST FIPS 203 / 205</span>
       </div>
       <h1>
         <span class="everyday-only">Your digital home,<br/>with real walls.</span>
         <span class="proof-block">Your digital home, built in Rust.<br/>NIST FIPS 203 &amp; 205. Wholly local.</span>
       </h1>
       <p class="everyday-only">
-        Keep your writing, records, voice notes, and a private on-device AI inside one native sanctuary for Mac and iPhone that opens in a second to Touch ID or Face ID. Pick your protection level in one tap: Everyday encryption on one device, Paired Phone approval for one note at a time, or Offline Phone mode moving notes strictly through your camera with zero Wi-Fi and zero cloud.
+        Ask AI anything privately, and keep your notes, PDFs, and voice memos inside one encrypted digital home for Mac and iPhone that opens in a second to Touch ID or Face ID. Chat with local models on your own silicon (or offload to your own Home Box GPU), pull answers from your private files strictly in RAM, import your ChatGPT and Claude history offline, and sync end-to-end encrypted between Mac and iPhone with zero cloud logs and zero training.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud terms-of-service privacy carries no automatic courtroom privilege. <strong>Vahren</strong> pairs a forensically hardened local SQLite sanctuary (<code>Argon2id</code> + 512B/4KiB bucketed <code>XChaCha20-Poly1305</code>), three protection levels (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval over <code>OsRng</code> XOR splitting, and Offline Phone with live Airplane Mode verification + bidirectional rateless <code>VUR1</code> fountain QR over your camera), and NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code> hybrid KEM, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust without legacy RSA) across signed, Apple-notarized macOS and native SwiftUI iOS apps.
+        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud AI prompts carry zero automatic courtroom privilege and remain discoverable on vendor servers. <strong>Vahren</strong> combines a first-class encrypted multi-turn Private AI Chat workspace (<code>VHRNCHAT1</code> stored uniformly inside 512B-padded <code>XChaCha20-Poly1305</code> SQLite rows, bundled signed Metal <code>llama-server</code> with pinned SHA-256 <code>Qwen3</code> 4B/8B/14B models, Apple Foundation Models on iOS 26+, Home Box LAN GPU streaming offload, volatile in-RAM Vault &amp; PDF RAG, and unlimited offline ChatGPT/Claude importers) with NIST Category 5 post-quantum primitives (<code>FIPS 203 ML-KEM-1024</code> + <code>X25519</code>, <code>FIPS 205 SLH-DSA</code>, memory-safe Rust with zero legacy RSA), three protection levels, and deterministic Mac &lt;-&gt; iPhone E2EE sync.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.11.0/Vahren-v0.11.0-macos-arm64.dmg">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.12.0/Vahren-v0.12.0-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (v0.11.0)
+          Download Vahren for Mac (v0.12.0)
         </a>
         <a class="btn" href="#download">
           <svg class="ic" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
@@ -597,7 +597,7 @@
         </a>
       </div>
       <p style="margin:10px auto 0;max-width:740px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        Apple-notarized .dmg (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app (<code>v1.0.0</code> in Apple Review, <code>v1.5.0</code> on TestFlight) · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
+        Apple-notarized .dmg with built-in Metal AI engine (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app (<code>v1.0.0</code> in Apple Review, <code>v1.6.0</code> on TestFlight) · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
       </p>
       <div class="trust-strip">
         <span>Zero-Trust · Local-First</span>
@@ -612,8 +612,8 @@
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (Mac v0.11.0 · iOS v1.5.0 · Apache-2.0 Open Source):</strong>
-        All 10 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>vahren-macos-updater</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, <code>v1.0.0</code> in Apple App Store Review and <code>v1.5.0</code> Build 7 on TestFlight) build with zero legacy RSA crates, zero Clippy warnings, 1-click Touch ID &amp; Face ID first-launch onboarding, opt-in shared Mac &amp; iPhone iCloud Drive E2EE sync (<code>iCloud.digital.rall.vahren</code> Ubiquity Container) with a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card and Hybrid Backup Key (1-click Apple iCloud Keychain E2EE default or Zero-Apple-Trust 2-of-2 Split <code>VHRN-K2-...</code> upgrade; local SQLite WAL + atomic <code>VACUUM INTO</code> snapshots + 4 KiB hash-chained per-device frames, Travel Decoy, Offline Phone &amp; PBEE excluded), EdDSA-verified Sparkle 2 automatic critical security updates (zero system profiling via <a class="inline-link" href="./appcast.xml">appcast.xml</a>), one 3-level Protection picker (Everyday, Paired Phone with 1-note-at-a-time RAM isolation + per-note iPhone tap approval, Offline Phone with live radio detection), one universal Scan button for Wi-Fi or bidirectional Mac webcam &amp; iPhone rateless <code>VUR1</code> fountain QR (<code>VHRNNT01</code> single notes &amp; <code>VHRNBK01</code> full vaults), 1-click Bonjour <code>_vahren-pbee._tcp</code> discovery, live Rust &lt;-&gt; Swift interop and automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
+        <strong>Verifiable Engineering Status (Mac v0.12.0 · iOS v1.6.0 · Apache-2.0 Open Source):</strong>
+        All 10 Rust crates (<code>vahren-core</code>, <code>vahren-vault</code>, <code>vahren-cli</code>, <code>vahren-sync</code>, <code>vahren-relay</code>, <code>vahren-node</code>, <code>vahren-ffi</code>, <code>vahren-macos-keychain</code>, <code>vahren-macos-updater</code>, <code>Vahren.app</code>) plus the native SwiftUI iOS app (<code>vahren-ios/</code>, <code>v1.0.0</code> in Apple App Store Review and <code>v1.6.0</code> Build 8 on TestFlight) build with zero legacy RSA crates, zero Clippy warnings, first-class encrypted multi-turn <strong>Private AI Chat</strong> (<code>VHRNCHAT1</code> stored uniformly in 512B-padded SQLite rows with bundled Apple-notarized Metal <code>llama-server</code>, pinned SHA-256 <code>Qwen3</code> 4B/8B/14B models, Apple Foundation Models on iOS 26+, Home Box LAN GPU streaming offload via <code>/v1/ai/chat</code>, volatile in-RAM Vault &amp; PDF RAG with clickable citations, unlimited offline ChatGPT &amp; Claude import, and deterministic zero-conflict Mac &lt;-&gt; iPhone chat sync), 1-click Touch ID &amp; Face ID first-launch onboarding, opt-in shared Mac &amp; iPhone iCloud Drive E2EE sync (<code>iCloud.digital.rall.vahren</code>) with a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card and Hybrid Backup Key, EdDSA-verified Sparkle 2 automatic critical updates (zero profiling via <a class="inline-link" href="./appcast.xml">appcast.xml</a>), one 3-level Protection picker, bidirectional <code>VUR1</code> optical QR, live Rust &lt;-&gt; Swift interop and automated <code>proptest</code> suites, and an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>. Inspect every line and run <code>cargo test --release</code> yourself. Hosted multi-tenant sync relays and steward-owned legal entities are future roadmap items, not yet deployed.
       </div>
     </div>
 
@@ -627,10 +627,10 @@
 
         <div class="grid-2">
           <article class="card">
-            <span class="tag gold">01 · Candid Writing &amp; Private On-Device AI</span>
-            <h3>Write in your real voice, with an AI that remembers years of your history</h3>
+            <span class="tag gold">01 · Private AI Chat &amp; Personal Vault Memory</span>
+            <h3>Ask AI anything privately, grounded in your own notes &amp; PDFs</h3>
             <p>
-              Keep unfinished drafts, career pivots, creative work, and candid reflections inside one private Mac workspace. Awaken 1-click on-device AI (<code>127.0.0.1</code>) and volatile in-RAM memory that connects threads across years of your own writing while staying wholly indoors.
+              Chat with verified open-weight models running right inside Vahren on your Mac's Apple Silicon (zero terminal or Homebrew needed), on iPhone via Apple Foundation Models, or over Wi-Fi on your own Home Box GPU. Pin private PDFs or toggle Vault Memory strictly in volatile RAM, import your ChatGPT and Claude history offline, and keep every transcript encrypted at rest.
             </p>
           </article>
 
@@ -919,11 +919,11 @@
             <div class="price-big">$0 forever</div>
             <div class="price-sub">Vahren Free · Local Sanctuary (Mac + iPhone)</div>
             <ul>
-              <li>Unlimited encrypted notes, PDFs, photos &amp; offline voice notes</li>
+              <li>Unlimited encrypted <strong>Private AI Chat</strong> threads, notes, PDFs, photos &amp; offline voice memos</li>
+              <li>Bundled Metal <code>llama-server</code> on Mac (SHA-256 verified <code>Qwen3</code> 4B/8B/14B), Apple Foundation Models on iOS 26+, Home Box LAN GPU offload, volatile in-RAM Vault &amp; PDF RAG, plus offline ChatGPT &amp; Claude import</li>
               <li>3 Protection levels: <strong>Everyday</strong>, <strong>Paired Phone</strong> (1-note RAM + iPhone tap), and <strong>Offline Phone</strong> (camera-only QR)</li>
-              <li>Universal <strong>Scan</strong> &amp; <strong>Move to Another Device</strong> (Same Wi-Fi or Camera Only) + self-hosted <code>vahren-node</code> Home Box</li>
+              <li>Universal <strong>Scan</strong>, shared Mac &amp; iPhone iCloud Drive E2EE sync + Hybrid Backup Key, and self-hosted <code>vahren-node</code> Home Box</li>
               <li>Hardware-gated Touch ID / Face ID, Travel Decoy, and instant <code>⌘⇧L</code> lockdown</li>
-              <li>Built-in Guided Reflection, volatile in-RAM Life Memory &amp; 1-click on-device AI</li>
               <li>Sealed letters (<code>.vahren-counsel</code>), 1-page printable Backup Key, 1-click Markdown export &amp; Re-Key crypto-shredding</li>
             </ul>
           </div>
@@ -945,28 +945,28 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.11.0 · Zero-Trust Mac &amp; iOS · Apache-2.0</div>
+        <div class="sec-eyebrow">v0.12.0 · Zero-Trust Private AI &amp; Vault · Apache-2.0</div>
         <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
-          Free, open-source, wholly on your own devices. Set up in one click with Touch ID or Face ID, turn on optional Zero-Trust shared Mac &amp; iPhone iCloud Drive E2EE sync with a visible <code>Vahren-Backup-Key.html</code> Trust Card and 1-click or Zero-Apple-Trust 2-of-2 Split recovery, stay current with EdDSA-signed automatic critical security updates (zero telemetry), and step up anytime to Paired Phone or camera-only Offline Phone protection.
+          Free, open-source, wholly on your own devices. Set up in one click with Touch ID or Face ID, chat privately with verified local models (with bundled Apple Silicon Metal inference on Mac, Apple Foundation Models on iOS 26+, and Home Box LAN GPU offload), import your ChatGPT and Claude history offline, turn on optional shared Mac &amp; iPhone iCloud Drive E2EE sync, and stay current with EdDSA-signed automatic critical security updates.
         </p>
 
         <div class="grid-3">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">macOS · Apple-Notarized v0.11.0</span>
+            <span class="tag gold">macOS · Apple-Notarized v0.12.0</span>
             <h3>Vahren for Mac (Apple Silicon)</h3>
             <p style="margin-bottom:12px;">
-              Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with 1-click Touch ID first-launch setup, optional shared Mac &amp; iPhone iCloud Drive E2EE sync + visible Trust Card &amp; Hybrid Backup Key, Sparkle 2 automatic critical updates (EdDSA-verified, zero profiling), 3 protection levels, and one universal camera Scan button. Install via <code>.dmg</code> or Homebrew:
+              Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with first-class Private AI Chat, bundled Metal <code>llama-server</code> (zero Homebrew required), pinned SHA-256 <code>Qwen3</code> models, in-RAM Vault &amp; PDF RAG, offline ChatGPT &amp; Claude import, 1-click Touch ID setup, shared Mac &amp; iPhone iCloud Drive E2EE sync, and Sparkle 2 automatic critical updates. Install via <code>.dmg</code> or Homebrew:
             </p>
             <div class="cmd-box" style="margin:0 0 14px;padding:10px 12px;">
               <code id="brewCmd" style="font-size:12px;">brew install --cask ericrall/vahren/vahren</code>
               <button type="button" class="copy-btn" id="copyBrewBtn" onclick="copyBrewCmd()">Copy</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.11.0/Vahren-v0.11.0-macos-arm64.dmg">
-                Download .dmg (v0.11.0) &rarr;
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.12.0/Vahren-v0.12.0-macos-arm64.dmg">
+                Download .dmg (v0.12.0) &rarr;
               </a>
-              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.11.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.12.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
             </div>
           </div>
 
@@ -974,7 +974,7 @@
             <span class="tag emerald">iPhone · App Store Review &amp; TestFlight</span>
             <h3>Vahren for iPhone (iOS 18+)</h3>
             <p style="margin-bottom:14px;">
-              Native SwiftUI local vault with 1-tap Face ID, opt-in shared Mac &amp; iPhone iCloud Drive E2EE sync + Hybrid Backup Key (Apple iCloud Keychain E2EE or Zero-Apple 2-of-2 Split), 3 protection levels (Everyday, Paired Phone, Offline Phone with live Airplane Mode alert), screen-capture blur protection, and one universal Scan button for Wi-Fi or camera-only transfers. Currently in Apple App Review (<code>v1.0.0</code>, Data Not Collected; <code>v1.5.0</code> on TestFlight).
+              Native SwiftUI Private AI Chat &amp; local vault with Apple Foundation Models (iOS 26+ offline), Home Box LAN GPU streaming offload, volatile in-RAM Vault Memory, 1-tap Face ID, opt-in shared Mac &amp; iPhone iCloud Drive E2EE sync (with deterministic zero-conflict chat merging), 3 protection levels, and screen-capture blur protection. Currently in Apple App Review (<code>v1.0.0</code>, Data Not Collected; <code>v1.6.0</code> on TestFlight).
             </p>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
               <a class="btn" href="https://github.com/ericrall/vahren/tree/main/vahren-ios" target="_blank" rel="noopener">Inspect SwiftUI Source</a>

@@ -100,7 +100,10 @@ pub fn render_markdown_export(
             }
         )
         .ok();
-        writeln!(md, "\n{}\n", rec.body).ok();
+        let body_md = crate::chat::decode_chat_thread_body(&rec.body)
+            .map(|p| crate::chat::render_chat_thread_markdown(&rec.title, &p))
+            .unwrap_or_else(|| rec.body.clone());
+        writeln!(md, "\n{body_md}\n").ok();
 
         for refl in &rec.reflections {
             writeln!(

@@ -4456,6 +4456,7 @@ dependencies = [
  "argon2",
  "blake3",
  "chacha20poly1305",
+ "flate2",
  "hex",
  "proptest",
  "qrcode",

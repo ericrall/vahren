@@ -33,6 +33,7 @@ use vahren_sync::folder::{
     probe_icloud_drive, resolve_sync_folder_path, restore_snapshot_to_local,
     sync_vault_with_folder,
 };
+use vahren_vault::chat::{ChatInferenceTier, ChatThreadSummary, ChatThreadView, ChatTurnResult};
 use vahren_vault::counsel::{CounselExportSummary, CounselRecipientRole};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
@@ -41,11 +42,15 @@ use vahren_vault::heirloom::{
     ShardVerificationReport, verify_paper_envelope_code, verify_shard_file,
 };
 use vahren_vault::import::ImportSummary;
-use vahren_vault::local_ai::{LocalAiStatus, ReflectionLens, WeeklyThreadSummary};
+use vahren_vault::local_ai::{
+    LocalAiStatus, ReflectionLens, WeeklyThreadSummary, probe_home_box_ai,
+    stream_home_box_chat_messages, stream_local_chat_messages,
+};
 use vahren_vault::local_models::{
-    LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files, find_helper_binary,
-    find_model_spec, list_models_in_dir, model_file_path, verify_installed_model_integrity,
-    verify_model_file_format_and_sha256, write_model_sha_sidecar,
+    LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files, detect_system_ram_gb,
+    find_helper_binary, find_model_spec, list_models_in_dir, model_file_path,
+    recommended_chat_model_id, recommended_ctx_size, verify_downloaded_model_against_pin,
+    verify_installed_model_integrity, write_model_sha_sidecar,
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
@@ -118,6 +123,14 @@ struct OpticalScanStatus {
     payload_kind: Option<OpticalPayloadKind>,
     imported_note: Option<JournalRecord>,
     error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct AttachableVaultNote {
+    id: String,
+    title: String,
+    attachment_count: usize,
+    updated_at: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1514,12 +1527,16 @@ fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus,
             }
             m.model_id.clone()
         });
+    let ram_gb = detect_system_ram_gb();
     Ok(LocalRuntimeStatus {
         models_dir: models_dir.display().to_string(),
         llama_server_path: find_helper_binary("llama-server").map(|p| p.display().to_string()),
         whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
         ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
         running_model_id,
+        system_ram_gb: ram_gb,
+        recommended_model_id: recommended_chat_model_id(ram_gb).to_string(),
+        recommended_ctx_size: recommended_ctx_size(ram_gb),
         models: list_models_in_dir(&models_dir),
     })
 }
@@ -1601,7 +1618,7 @@ async fn download_on_device_model(
                     if !status.success() {
                         let _ = fs::remove_file(&part_path);
                         return Err(
-                            "Download did not finish — please check your internet connection and try again."
+                            "Download did not finish. Please check your internet connection and try again."
                                 .into(),
                         );
                     }
@@ -1616,10 +1633,9 @@ async fn download_on_device_model(
             }
         }
 
-        let sha = verify_model_file_format_and_sha256(&part_path, spec.kind, spec.min_valid_bytes)
-            .inspect_err(|_| {
-                let _ = fs::remove_file(&part_path);
-            })?;
+        let sha = verify_downloaded_model_against_pin(&part_path, spec).inspect_err(|_| {
+            let _ = fs::remove_file(&part_path);
+        })?;
         fs::rename(&part_path, &final_path)
             .map_err(|e| format!("Failed finalizing model file: {e}"))?;
         write_model_sha_sidecar(&models_dir, spec, &sha)?;
@@ -1676,6 +1692,7 @@ async fn start_managed_local_ai(
 
     tauri::async_runtime::spawn_blocking(move || {
         let model_path = verify_installed_model_integrity(&models_dir, spec)?;
+        let ctx_size = recommended_ctx_size(detect_system_ram_gb()).to_string();
         {
             let mut guard = managed
                 .lock()
@@ -1690,7 +1707,9 @@ async fn start_managed_local_ai(
                     "--port",
                     &MANAGED_LLAMA_PORT.to_string(),
                     "--ctx-size",
-                    "4096",
+                    &ctx_size,
+                    "--ngl",
+                    "99",
                     "--no-webui",
                 ])
                 .stdout(Stdio::null())
@@ -1701,8 +1720,8 @@ async fn start_managed_local_ai(
             guard.model_id = Some(spec.id.to_string());
         }
 
-        // Wait cleanly up to 12 seconds for 127.0.0.1:18434 while ensuring OUR child stayed alive
-        let deadline = Instant::now() + Duration::from_secs(12);
+        // Wait cleanly up to 20 seconds for 127.0.0.1:18434 while ensuring OUR child stayed alive
+        let deadline = Instant::now() + Duration::from_secs(20);
         let addr = std::net::SocketAddr::from(([127, 0, 0, 1], MANAGED_LLAMA_PORT));
         while Instant::now() < deadline {
             if let Ok(mut guard) = managed.lock()
@@ -1712,7 +1731,7 @@ async fn start_managed_local_ai(
                 guard.child = None;
                 guard.model_id = None;
                 return Err(format!(
-                    "On-device AI engine exited immediately ({exit_status}) — port {MANAGED_LLAMA_PORT} may already be in use."
+                    "On-device AI engine exited immediately ({exit_status}): port {MANAGED_LLAMA_PORT} may already be in use."
                 ));
             }
             if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
@@ -1842,6 +1861,215 @@ async fn probe_local_ai(state: State<'_, AppState>) -> Result<LocalAiStatus, Str
 #[tauri::command]
 fn cancel_local_ai(state: State<'_, AppState>) {
     state.ai_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn list_chat_threads(
+    state: State<'_, AppState>,
+) -> Result<(Vec<ChatThreadSummary>, Vec<ChatThreadSummary>), String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.list_chat_threads()
+}
+
+#[tauri::command]
+fn open_chat_thread(
+    state: State<'_, AppState>,
+    thread_id: String,
+) -> Result<ChatThreadView, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.open_chat_thread(&thread_id)
+}
+
+#[tauri::command]
+fn create_chat_thread(
+    state: State<'_, AppState>,
+    title: Option<String>,
+    model_hint: Option<String>,
+    use_vault_memory: Option<bool>,
+) -> Result<ChatThreadView, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.create_chat_thread(title, model_hint, use_vault_memory.unwrap_or(false))
+}
+
+#[tauri::command]
+fn update_chat_thread_settings(
+    state: State<'_, AppState>,
+    thread_id: String,
+    title: Option<String>,
+    use_vault_memory: Option<bool>,
+    pinned_record_ids: Option<Vec<String>>,
+    model_hint: Option<String>,
+) -> Result<ChatThreadView, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.update_chat_thread_settings(
+        &thread_id,
+        title,
+        use_vault_memory,
+        pinned_record_ids,
+        model_hint,
+    )
+}
+
+#[tauri::command]
+fn delete_chat_thread(
+    state: State<'_, AppState>,
+    thread_id: String,
+    permanent: Option<bool>,
+) -> Result<(), String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.delete_chat_thread(&thread_id, permanent.unwrap_or(false))
+}
+
+#[tauri::command]
+fn promote_chat_message_to_note(
+    state: State<'_, AppState>,
+    thread_id: String,
+    message_id: String,
+) -> Result<JournalRecord, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.promote_chat_message_to_note(&thread_id, &message_id)
+}
+
+#[tauri::command]
+fn list_attachable_vault_notes(
+    state: State<'_, AppState>,
+) -> Result<Vec<AttachableVaultNote>, String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let rows = guard.list_attachable_vault_notes()?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, title, attachment_count, updated_at)| AttachableVaultNote {
+            id,
+            title,
+            attachment_count,
+            updated_at,
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn probe_home_box_ai_cmd(
+    state: State<'_, AppState>,
+    relay_url: String,
+) -> Result<LocalAiStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    tauri::async_runtime::spawn_blocking(move || probe_home_box_ai(&relay_url))
+        .await
+        .map_err(|e| format!("Home Box AI probe failed: {e}"))?
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn send_chat_message_streaming(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    prompt: String,
+    use_vault_memory: Option<bool>,
+    pinned_record_ids: Option<Vec<String>>,
+    inference_tier: Option<String>,
+    home_box_url: Option<String>,
+    preferred_model: Option<String>,
+) -> Result<ChatTurnResult, String> {
+    require_real_unlocked(&state.vault)?;
+    let vault = state.vault.clone();
+    let cancel = state.ai_cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let tier = match inference_tier.as_deref() {
+        Some("home_box_lan") => ChatInferenceTier::HomeBoxLan,
+        _ => ChatInferenceTier::OnDeviceSilicon,
+    };
+    let use_mem = use_vault_memory.unwrap_or(false);
+    let pins = pinned_record_ids.unwrap_or_default();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        // 1. Persist user message + build volatile-RAM RAG context, then release the vault lock
+        //    so UI operations and auto-lock are never blocked while the LLM streams tokens.
+        let (system_prompt, turns, citations, mut ai_cfg, saved_relay_url) = {
+            let guard = vault
+                .lock()
+                .map_err(|_| "Vault lock poisoned".to_string())?;
+            let (_, sys, turns, cites) =
+                guard.prepare_chat_turn(&thread_id, &prompt, use_mem, &pins)?;
+            let cfg = guard.local_ai_config();
+            let relay_url = guard
+                .load_real_config()
+                .ok()
+                .and_then(|c| c.sync_relay_url);
+            (sys, turns, cites, cfg, relay_url)
+        };
+
+        if let Some(ref m) = preferred_model
+            && !m.trim().is_empty()
+        {
+            ai_cfg.preferred_model = Some(m.trim().to_string());
+        }
+
+        // 2. Stream tokens strictly from selected local hardware tier
+        let completion = match tier {
+            ChatInferenceTier::HomeBoxLan => {
+                let target_url = home_box_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .or(saved_relay_url.as_deref())
+                    .ok_or_else(|| {
+                        "Set your Home Box LAN address in Settings -> Home Box before using Home Box GPU offload."
+                            .to_string()
+                    })?;
+                stream_home_box_chat_messages(
+                    target_url,
+                    &system_prompt,
+                    &turns,
+                    preferred_model.as_deref(),
+                    &cancel,
+                    |tok| {
+                        let _ = app.emit("chat-token", tok);
+                    },
+                )?
+            }
+            _ => stream_local_chat_messages(&system_prompt, &turns, &ai_cfg, &cancel, |tok| {
+                let _ = app.emit("chat-token", tok);
+            })?,
+        };
+
+        // 3. Persist completed assistant reply into the encrypted VHRNCHAT1 thread
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.commit_assistant_reply(
+            &thread_id,
+            completion.response,
+            completion.model,
+            tier,
+            citations,
+            completion.cancelled,
+            completion.engine,
+        )
+    })
+    .await
+    .map_err(|e| format!("Private chat stream failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2111,6 +2339,29 @@ async fn import_chatgpt_dialog(
         .lock()
         .map_err(|_| "Vault lock poisoned".to_string())?;
     Ok(Some(guard.import_chatgpt_export(path)?))
+}
+
+#[tauri::command]
+async fn import_claude_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<ImportSummary>, String> {
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Import Anthropic Claude conversations.json (100% Offline)")
+            .add_filter("Claude JSON", &["json"])
+            .pick_file()
+    })
+    .await?;
+
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    Ok(Some(guard.import_claude_export(path)?))
 }
 
 #[tauri::command]
@@ -3054,6 +3305,15 @@ fn main() {
             start_managed_local_ai,
             stop_managed_local_ai,
             cancel_local_ai,
+            list_chat_threads,
+            open_chat_thread,
+            create_chat_thread,
+            update_chat_thread_settings,
+            delete_chat_thread,
+            promote_chat_message_to_note,
+            list_attachable_vault_notes,
+            probe_home_box_ai_cmd,
+            send_chat_message_streaming,
             reflect_on_entry,
             generate_weekly_thread,
             export_heirloom_shards_dialog,
@@ -3065,6 +3325,7 @@ fn main() {
             import_vahren_json_dialog,
             import_markdown_folder_dialog,
             import_chatgpt_dialog,
+            import_claude_dialog,
             create_estate_template,
             switch_vault_dialog,
             get_memory_overview,

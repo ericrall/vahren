@@ -27,7 +27,7 @@ BUNDLE_DIR="$APP_ROOT/Vahren.app"
 ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements.plist"
 SIGNED_ENTITLEMENTS="$APP_ROOT/src-tauri/entitlements-signed.plist"
 PROVISION_PROFILE="${VAHREN_PROVISIONING_PROFILE:-$HOME/.apple-signing-archive/vahren-devid.provisionprofile}"
-VERSION="${VAHREN_VERSION:-0.11.0}"
+VERSION="${VAHREN_VERSION:-0.12.0}"
 ARCH="$(uname -m)"
 OUT_DIR="${VAHREN_DMG_OUT_DIR:-$APP_ROOT/dist}"
 DMG_NAME="Vahren-v${VERSION}-macos-${ARCH}.dmg"
@@ -163,15 +163,12 @@ if [ -n "$_SIGN_ID" ]; then
   fi
 
   echo "Signing Vahren.app inside-out with Developer ID + Hardened Runtime..."
-  # 1. Sign nested helpers first (Hardened Runtime, no WebView JIT entitlement needed unless main app)
-  for bin in "$BUNDLE_DIR/Contents/MacOS/"*; do
-    [ -f "$bin" ] || continue
-    if [ "$(basename "$bin")" = "Vahren" ]; then
-      continue
-    fi
+  # 1a. Sign bundled dylibs inside Contents/Frameworks first (skipping symlinks)
+  for dylib in "$BUNDLE_DIR/Contents/Frameworks/"*.dylib; do
+    [ -f "$dylib" ] && [ ! -L "$dylib" ] || continue
     codesign --force --timestamp --options runtime \
       ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
-      --sign "$_SIGN_ID" "$bin"
+      --sign "$_SIGN_ID" "$dylib"
   done
   # 1b. Sign embedded Sparkle.framework XPC services, helpers, and bundle inside-out
   SPARKLE_FW="$BUNDLE_DIR/Contents/Frameworks/Sparkle.framework"
@@ -191,6 +188,16 @@ if [ -n "$_SIGN_ID" ]; then
       fi
     done
   fi
+  # 1c. Sign nested executables in Contents/MacOS (llama-server, whisper-cli) after Frameworks
+  for bin in "$BUNDLE_DIR/Contents/MacOS/"*; do
+    [ -f "$bin" ] || continue
+    if [ "$(basename "$bin")" = "Vahren" ]; then
+      continue
+    fi
+    codesign --force --timestamp --options runtime \
+      ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \
+      --sign "$_SIGN_ID" "$bin"
+  done
   # 2. Sign main executable with Hardened Runtime + entitlements
   codesign --force --timestamp --options runtime \
     ${SIGN_KC_ARGS[@]+"${SIGN_KC_ARGS[@]}"} \

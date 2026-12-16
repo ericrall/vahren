@@ -306,3 +306,82 @@ fn zero_dongle_home_box_two_half_presence_end_to_end() {
     assert_eq!(standard_list.records[0].body, secret_body);
     assert!(!standard_list.records[0].pbee_sealed);
 }
+
+#[test]
+fn home_box_lan_gpu_streaming_chat_leaves_zero_plaintext_in_db() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+    use vahren_vault::local_ai::{
+        ChatTurn, probe_home_box_ai, stream_home_box_chat_messages,
+    };
+
+    let dir = tempdir().unwrap();
+    let relay_db = dir.path().join("homebox-ai.db");
+
+    // 1. Mock local GPU llama-server on Home Box loopback
+    let mock_gpu = TcpListener::bind("127.0.0.1:0").unwrap();
+    let gpu_port = mock_gpu.local_addr().unwrap().port();
+    let gpu_thread = std::thread::spawn(move || {
+        // Expect 3 connections: GET /v1/models (probe), GET /v1/models (chat probe), POST /v1/chat/completions
+        for _ in 0..3 {
+            let (mut s, _) = mock_gpu.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.starts_with("GET /v1/models") {
+                let body = r#"{"data":[{"id":"qwen3-32b-home-gpu"}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = s.write_all(resp.as_bytes());
+            } else {
+                let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Home Box GPU \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"answered privately.\"}}]}\n\ndata: [DONE]\n\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    sse.len(),
+                    sse
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        }
+    });
+
+    let mut server = start_relay_server("127.0.0.1:0", &relay_db, "vahren-node").unwrap();
+    server.set_test_ai_port(Some(gpu_port));
+    let url = server.base_url();
+
+    // 2. Client probes Home Box models & streams a multi-turn LAN GPU chat
+    let st = probe_home_box_ai(&url).unwrap();
+    assert!(st.available);
+    assert_eq!(st.active_model.as_deref(), Some("qwen3-32b-home-gpu"));
+
+    let cancel = AtomicBool::new(false);
+    let mut streamed = String::new();
+    let res = stream_home_box_chat_messages(
+        &url,
+        "You are private.",
+        &[ChatTurn {
+            role: "user".into(),
+            content: "UNIQUE_SENSITIVE_PROMPT_LAN_7731".into(),
+        }],
+        Some("qwen3-32b-home-gpu"),
+        &cancel,
+        |tok| streamed.push_str(tok),
+    )
+    .unwrap();
+    gpu_thread.join().unwrap();
+    server.stop();
+
+    assert_eq!(streamed, "Home Box GPU answered privately.");
+    assert_eq!(res.model, "qwen3-32b-home-gpu");
+    assert!(res.engine.contains("home-box"));
+
+    // 3. Zero prompt or reply plaintext ever written to Home Box SQLite DB
+    let raw_db = std::fs::read(&relay_db).unwrap();
+    let raw_str = String::from_utf8_lossy(&raw_db);
+    assert!(!raw_str.contains("UNIQUE_SENSITIVE_PROMPT_LAN_7731"));
+    assert!(!raw_str.contains("answered privately"));
+}

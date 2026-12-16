@@ -51,7 +51,18 @@ public final class SanctuaryStore {
     public private(set) var isAuthenticating = false
     public private(set) var activeMode: VaultMode = .real
     public private(set) var journalEntries: [JournalEntry] = []
+    public private(set) var chatThreads: [ChatThread] = []
     public private(set) var familyEntries: [JournalEntry] = []
+    public var selectedChatTier: ChatInferenceTier = .appleFoundation
+    public private(set) var isStreamingChat = false
+    public private(set) var streamingChatText = ""
+    public private(set) var streamingChatThreadId: String?
+    public private(set) var appleFoundationAvailability: AppleFoundationChatEngine.Availability = AppleFoundationChatEngine.checkAvailability()
+    public private(set) var homeBoxAIStatus: HomeBoxAIModelsStatus?
+    public private(set) var isProbingHomeBoxAI = false
+    private var chatStreamTask: Task<Void, Never>?
+    private var backgroundICloudSyncTask: Task<Void, Never>?
+    private let homeBoxAIClient = HomeBoxLANChatClient()
     public private(set) var syncStatus = SyncStatus()
     public private(set) var isFaceIdEnabled = false
     public private(set) var isMacBridgeRunning = false
@@ -329,8 +340,17 @@ public final class SanctuaryStore {
         await engine.lock()
         isUnlocked = false
         activeMode = .real
+        chatStreamTask?.cancel()
+        chatStreamTask = nil
+        backgroundICloudSyncTask?.cancel()
+        backgroundICloudSyncTask = nil
+        isStreamingChat = false
+        streamingChatText = ""
+        streamingChatThreadId = nil
         journalEntries = []
+        chatThreads = []
         familyEntries = []
+        homeBoxAIStatus = nil
         icloudSyncEnabled = false
         icloudLastSyncUTC = nil
         cloudBackupKeyMode = nil
@@ -437,7 +457,17 @@ public final class SanctuaryStore {
     public func reloadChambers() async {
         guard isUnlocked else { return }
         do {
-            journalEntries = try await engine.listEntries(in: .myJournal)
+            let allJournal = try await engine.listEntries(in: .myJournal)
+            if activeMode == .real {
+                journalEntries = allJournal.filter { !ChatThreadCodec.isChatEntry($0) }
+                chatThreads = allJournal
+                    .compactMap { ChatThreadCodec.fromEntry($0) }
+                    .sorted { $0.updatedAt > $1.updatedAt }
+                appleFoundationAvailability = AppleFoundationChatEngine.checkAvailability()
+            } else {
+                journalEntries = allJournal
+                chatThreads = []
+            }
             familyEntries = try await engine.listEntries(in: .familyFolder)
             presenceSlotCount = await engine.presenceSlotCount()
             if activeMode == .real {
@@ -1113,6 +1143,9 @@ public final class SanctuaryStore {
             return
         }
         guard icloudSyncEnabled else { return }
+        if !silent, let pending = backgroundICloudSyncTask {
+            await pending.value
+        }
         if isSyncingICloud { return }
 
         if !silent {
@@ -1379,6 +1412,312 @@ public final class SanctuaryStore {
         )
         lastICloudSyncReport = report
         return report
+    }
+
+    // MARK: - Private Encrypted Multi-Turn AI Chat (VHRNCHAT1)
+
+    public func chatThread(id: String) -> ChatThread? {
+        chatThreads.first(where: { $0.id == id })
+    }
+
+    @discardableResult
+    public func createChatThread(
+        title: String = "New Private Chat",
+        useVaultMemory: Bool = false
+    ) async -> ChatThread? {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = LocalChatError.decoyModeForbidden.localizedDescription
+            return nil
+        }
+        errorMessage = nil
+        let now = Date()
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let thread = ChatThread(
+            id: ChatThreadCodec.newThreadId(),
+            title: cleanTitle.isEmpty ? "New Private Chat" : cleanTitle,
+            createdAt: now,
+            updatedAt: now,
+            tags: [ChatThreadCodec.tag],
+            payload: ChatThreadPayload(useVaultMemory: useVaultMemory)
+        )
+        do {
+            let entry = try ChatThreadCodec.toEntry(thread)
+            _ = try await engine.saveEntry(entry)
+            await reloadChambers()
+            return chatThread(id: thread.id) ?? thread
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func updateChatThreadSettings(
+        threadId: String,
+        title: String? = nil,
+        useVaultMemory: Bool? = nil,
+        pinnedRecordIds: [String]? = nil
+    ) async {
+        guard isUnlocked, activeMode == .real, var thread = chatThread(id: threadId) else { return }
+        errorMessage = nil
+        if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+            thread.title = t
+        }
+        if let v = useVaultMemory {
+            thread.payload.useVaultMemory = v
+        }
+        if let pins = pinnedRecordIds {
+            thread.payload.pinnedRecordIds = pins
+        }
+        thread.updatedAt = Date()
+        do {
+            let entry = try ChatThreadCodec.toEntry(thread)
+            _ = try await engine.saveEntry(entry)
+            await reloadChambers()
+            triggerBackgroundICloudSyncIfEnabled()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func deleteChatThread(id: String) async {
+        guard isUnlocked, activeMode == .real else { return }
+        if streamingChatThreadId == id {
+            stopChatStreaming()
+        }
+        errorMessage = nil
+        do {
+            try await engine.deleteEntry(id: id, in: .myJournal)
+            await reloadChambers()
+            triggerBackgroundICloudSyncIfEnabled()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    public func promoteChatMessageToNote(threadId: String, messageId: String) async -> JournalEntry? {
+        guard isUnlocked, activeMode == .real,
+              let thread = chatThread(id: threadId),
+              let msg = thread.payload.messages.first(where: { $0.id == messageId })
+        else { return nil }
+        let note = JournalEntry(
+            chamber: .myJournal,
+            title: "From Chat: \(thread.title)",
+            body: msg.content,
+            tags: ["from-chat"]
+        )
+        await saveEntry(note)
+        statusMessage = "Saved reply to My Vault."
+        return note
+    }
+
+    public func probeHomeBoxAI() async {
+        guard isUnlocked, activeMode == .real else { return }
+        guard !coldSanctuaryMode else {
+            errorMessage = LocalChatError.homeBoxBlockedInOfflineMode.localizedDescription
+            homeBoxAIStatus = nil
+            return
+        }
+        isProbingHomeBoxAI = true
+        defer { isProbingHomeBoxAI = false }
+        errorMessage = nil
+        do {
+            let status = try await homeBoxAIClient.probe(baseURL: relayURL)
+            homeBoxAIStatus = status
+            statusMessage = status.available
+                ? "Home Box GPU ready (\(status.activeModel ?? "local model"))."
+                : "Home Box reachable, but no local LLM is running on it yet."
+        } catch {
+            homeBoxAIStatus = nil
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func stopChatStreaming() {
+        chatStreamTask?.cancel()
+        chatStreamTask = nil
+        backgroundICloudSyncTask?.cancel()
+        backgroundICloudSyncTask = nil
+        isStreamingChat = false
+        streamingChatText = ""
+        streamingChatThreadId = nil
+    }
+
+    /// Sends a user prompt inside an encrypted `VHRNCHAT1` thread, builds volatile-RAM Vault RAG
+    /// context and citations, streams the response from on-device Apple Foundation Models (works
+    /// even in Offline Phone mode) or Home Box LAN GPU, persists both turns, and triggers E2EE sync.
+    public func sendChatMessage(
+        threadId: String,
+        prompt: String,
+        customProvider: (@Sendable (String, [ChatTurnInput], @Sendable (String) async -> Void) async throws -> LocalChatCompletion)? = nil
+    ) async {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = LocalChatError.decoyModeForbidden.localizedDescription
+            return
+        }
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isStreamingChat else { return }
+
+        if selectedChatTier == .homeBoxLan && coldSanctuaryMode && customProvider == nil {
+            errorMessage = LocalChatError.homeBoxBlockedInOfflineMode.localizedDescription
+            return
+        }
+
+        guard var thread = chatThread(id: threadId) else { return }
+        errorMessage = nil
+        statusMessage = nil
+
+        // 1. Persist user message immediately (auto-deriving title on first turn)
+        let shouldRetitle = thread.payload.messages.isEmpty
+            && (thread.title == "New Private Chat" || thread.title == "Private Chat" || thread.title.isEmpty)
+        if shouldRetitle {
+            thread.title = ChatThreadCodec.deriveTitle(from: trimmed)
+        }
+        let userMsg = ChatMessage(role: .user, content: trimmed)
+        thread.payload.messages.append(userMsg)
+        thread.updatedAt = Date()
+
+        do {
+            let userEntry = try ChatThreadCodec.toEntry(thread)
+            _ = try await engine.saveEntry(userEntry)
+            await reloadChambers()
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+
+        // 2. Build volatile-RAM Vault RAG context + citations (zero disk index)
+        let (ragBlock, citations) = InRAMVaultRetriever.buildContext(
+            entries: journalEntries,
+            pinnedRecordIds: thread.payload.pinnedRecordIds,
+            query: trimmed,
+            useVaultMemory: thread.payload.useVaultMemory
+        )
+        var systemPrompt = "You are Vahren Private AI, running privately on the user's own hardware with zero cloud logging or training. Be direct, clear, accurate, and grounded. Do not invent facts or claim legal or medical privilege. When private vault excerpts are provided below, cite their note titles naturally."
+        if !ragBlock.isEmpty {
+            systemPrompt += "\n\n--- PRIVATE VAULT CONTEXT (LOCAL RAM ONLY) ---\n" + ragBlock
+        }
+
+        let recentTurns: [ChatTurnInput] = thread.payload.messages.suffix(20).map {
+            ChatTurnInput(role: $0.role.rawValue, content: $0.content)
+        }
+
+        // 3. Stream from selected tier
+        isStreamingChat = true
+        streamingChatText = ""
+        streamingChatThreadId = thread.id
+        let chosenTier = selectedChatTier
+        let currentRelayURL = relayURL
+        let client = homeBoxAIClient
+
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            do {
+                let onSnapshot: @Sendable (String) async -> Void = { [weak self] partial in
+                    await MainActor.run {
+                        self?.streamingChatText = partial
+                    }
+                }
+                let completion: LocalChatCompletion
+                if let customProvider {
+                    completion = try await customProvider(systemPrompt, recentTurns, onSnapshot)
+                } else {
+                    switch chosenTier {
+                    case .homeBoxLan:
+                        completion = try await client.streamChat(
+                            baseURL: currentRelayURL,
+                            systemPrompt: systemPrompt,
+                            turns: recentTurns,
+                            preferredModel: nil,
+                            onSnapshot: onSnapshot
+                        )
+                    default:
+                        completion = try await AppleFoundationChatEngine.streamChat(
+                            systemPrompt: systemPrompt,
+                            turns: recentTurns,
+                            onSnapshot: onSnapshot
+                        )
+                    }
+                }
+
+                await MainActor.run {
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
+                }
+                await self.commitAssistantReply(
+                    threadId: thread.id,
+                    completion: completion,
+                    citations: citations
+                )
+            } catch is CancellationError {
+                let partial = await MainActor.run { () -> String in
+                    let p = self.streamingChatText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
+                    return p
+                }
+                if !partial.isEmpty {
+                    let stopped = LocalChatCompletion(
+                        response: partial,
+                        model: chosenTier == .homeBoxLan ? "home-box-llm" : "Apple On-Device Model",
+                        tier: chosenTier == .homeBoxLan ? .homeBoxLan : .appleFoundation,
+                        engine: "cancelled"
+                    )
+                    await self.commitAssistantReply(
+                        threadId: thread.id,
+                        completion: stopped,
+                        citations: citations
+                    )
+                }
+            } catch {
+                await MainActor.run {
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        chatStreamTask = task
+        await task.value
+    }
+
+    private func commitAssistantReply(
+        threadId: String,
+        completion: LocalChatCompletion,
+        citations: [ChatCitation]
+    ) async {
+        guard isUnlocked, activeMode == .real, var thread = chatThread(id: threadId) else { return }
+        let replyMsg = ChatMessage(
+            role: .assistant,
+            content: completion.response,
+            model: completion.model,
+            tier: completion.tier,
+            citations: citations
+        )
+        thread.payload.messages.append(replyMsg)
+        thread.updatedAt = Date()
+        do {
+            let entry = try ChatThreadCodec.toEntry(thread)
+            _ = try await engine.saveEntry(entry)
+            syncStatus.pendingEncryptedFrames += 1
+            await reloadChambers()
+            triggerBackgroundICloudSyncIfEnabled()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func triggerBackgroundICloudSyncIfEnabled() {
+        if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
+            let previous = backgroundICloudSyncTask
+            backgroundICloudSyncTask = Task { [weak self] in
+                await previous?.value
+                await self?.syncICloudDriveNow(silent: true)
+            }
+        }
     }
 
     public func markdownExportText() -> String {

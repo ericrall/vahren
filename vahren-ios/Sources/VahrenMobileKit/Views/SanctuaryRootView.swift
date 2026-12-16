@@ -30,17 +30,32 @@ public struct SanctuaryRootView: View {
             Group {
                 if store.isUnlocked {
                     TabView(selection: $selectedTab) {
-                        Tab("My Vault", systemImage: "book.closed.fill", value: 0) {
+                        if store.activeMode == .real {
+                            Tab("Chat", systemImage: "bubble.left.and.bubble.right.fill", value: 0) {
+                                PrivateChatView(store: store)
+                            }
+                        }
+                        Tab("My Vault", systemImage: "book.closed.fill", value: 1) {
                             QuickCaptureJournalView(store: store)
                         }
-                        Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 1) {
+                        Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 2) {
                             MacPresenceView(store: store)
                         }
-                        Tab("Settings", systemImage: "gearshape.fill", value: 2) {
+                        Tab("Settings", systemImage: "gearshape.fill", value: 3) {
                             SettingsView(store: store)
                         }
                     }
                     .tint(SanctuaryTheme.vaultGold)
+                    .onChange(of: store.activeMode) { _, newMode in
+                        if newMode == .decoy && selectedTab == 0 {
+                            selectedTab = 1
+                        }
+                    }
+                    .onAppear {
+                        if store.activeMode == .decoy && selectedTab == 0 {
+                            selectedTab = 1
+                        }
+                    }
                 } else {
                     LockScreenView(store: store)
                 }

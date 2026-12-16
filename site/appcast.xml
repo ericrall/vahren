@@ -6,27 +6,27 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.11.0</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.11.0</link>
-      <pubDate>Wed, 16 Dec 2026 04:48:29 +0000</pubDate>
-      <sparkle:version>13</sparkle:version>
-      <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
+      <title>Vahren v0.12.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.12.0</link>
+      <pubDate>Wed, 16 Dec 2026 21:44:11 +0000</pubDate>
+      <sparkle:version>14</sparkle:version>
+      <sparkle:shortVersionString>0.12.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.11.0</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.12.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.11.0</h3>
-        <ul><li>Seamless shared Mac and iPhone iCloud Drive E2EE sync via Apple Ubiquity Container (iCloud.digital.rall.vahren), automatic migration from v0.10.0 folders, iPhone-created vault bootstrap on Mac, and wire-compatible 2-of-2 Split Backup Key alignment.</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.11.0">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.12.0</h3>
+        <ul><li>Private Encrypted AI Chat (VHRNCHAT1) as Tab 1, bundled Apple-notarized Metal llama-server (zero Homebrew required), RAM-tiered pinned SHA-256 Qwen3 models, volatile in-RAM Vault &amp; PDF RAG, unlimited offline ChatGPT &amp; Claude import, Home Box LAN GPU offload, and zero-conflict Mac &lt;-&gt; iPhone chat sync.</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.12.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.11.0/Vahren-v0.11.0-macos-arm64.zip"
-        length="6667193"
+        url="https://github.com/ericrall/vahren/releases/download/v0.12.0/Vahren-v0.12.0-macos-arm64.zip"
+        length="19909083"
         type="application/octet-stream"
-        sparkle:edSignature="kTHYz+geFQ/6Dh4ROir4s3mfgVrTfT7YCitFo6k3mfV0KQfIkiJHUA4UJjDz6N6ADvjGhUNti6HL+lWOZ/zVDQ==" />
+        sparkle:edSignature="YkHIPOuxRS7NSZu+SkXREahhppZjvaI7HtzVt4KWewLHy+oRU01qEtQv1j0m2La0FfPeeeRoV1OofrRKcOoUAQ==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: j3fJATBwkESIGxuN2ch31GzkxDfFIUOTPBCPSDYA4aXbvb/uqj2GsPOKlH4nYagDADJ3amlqkNXTLhlTgJmKAQ==
-length: 1723
+edSignature: 8hWofuWkNK4i9sf1DypEas5sEjuYt+M9NdotgQ1hwNmG+l5iJtWFkKHYVSlYWr927UV/1UMCX8Vu+1vKdttbDA==
+length: 1792
 -->

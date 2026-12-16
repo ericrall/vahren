@@ -32,7 +32,18 @@ const state = {
   theme: detectInitialTheme(), // "paper" | "dark"
   uiMode: "calm", // "calm" | "proof" (Proof Mode toggled in Settings -> Advanced Protection or ⌘I)
   editorMode: "write", // "write" | "preview"
-  activeTab: "inner-hearth", // "inner-hearth" | "family-estate" | "settings" | decoy tabs
+  activeTab: "chat", // "chat" | "inner-hearth" | "family-estate" | "settings" | decoy tabs
+  chatThreads: [],
+  chatTrashedThreads: [],
+  activeChatThread: null,
+  chatSearchQuery: "",
+  chatPromptDraft: "",
+  chatTier: "on_device_silicon", // "on_device_silicon" | "home_box_lan"
+  chatStreaming: false,
+  chatStreamingText: "",
+  attachableNotes: [],
+  homeBoxAiStatus: null,
+  homeBoxProbing: false,
   familySubTab: "notes", // "notes" | "envelopes"
   listSubView: "active", // "active" | "trash"
   onboardingStep: null, // null | 2 | 3
@@ -117,11 +128,43 @@ let recordedChunks = [];
 let activeMicStream = null;
 let lockInFlight = false;
 
-// Clean, focused 2-space primary navigation (optional 3-of-5 recovery folder lives quietly inside Advanced Protection)
+// Primary navigation: Private Chat first, My Vault directly beside it, Settings below.
 const REAL_TABS = [
+  { id: "chat", calm: "Private Chat", proof: "Private AI Chat", calmTag: "Local AI", proofTag: "OFFLINE", tagClass: "emerald" },
   { id: "inner-hearth", calm: "My Vault", proof: "Inner Hearth", calmTag: "Private", proofTag: "LOCAL", tagClass: "gold" },
   { id: "settings", calm: "Settings", proof: "Settings & Proof", calmTag: "", proofTag: "Vault", tagClass: "" },
 ];
+
+const CHAT_STARTERS = [
+  {
+    title: "Think Through a Hard Decision",
+    sub: "Weigh trade-offs candidly with zero cloud logs or training.",
+    prompt: "Help me think through a difficult personal or career decision objectively. Ask me 3 sharp clarifying questions first before suggesting options.",
+  },
+  {
+    title: "Prep for a Doctor or Attorney",
+    sub: "Organize symptoms, dates, and key questions before your visit.",
+    prompt: "Help me organize a clear, chronological list of facts and focused questions to bring to my upcoming appointment.",
+  },
+  {
+    title: "Review a Private Note or PDF",
+    sub: "Click Attach Note / PDF above to analyze your own files strictly in RAM.",
+    prompt: "Summarize the key points, obligations, and potential risks in my attached vault documents, citing which note each point comes from.",
+  },
+  {
+    title: "Draft & Brainstorm Unfiltered",
+    sub: "Work through raw drafts that never leave your hardware.",
+    prompt: "I want to brainstorm freely on a confidential project. Help me structure my rough notes into a crisp one-page brief.",
+  },
+];
+
+function isChatRecord(r) {
+  return Boolean(
+    r &&
+      (String(r.id || "").startsWith("chat-") ||
+        (Array.isArray(r.tags) && r.tags.includes("__vahren_chat__")))
+  );
+}
 
 const DECOY_TABS = [
   { id: "decoy-notes", label: "Notes" },
@@ -440,8 +483,8 @@ async function flushSaveSilent() {
     state.selectedId = saved.id;
     state.dirty = false;
     const res = await invoke("list_chamber", { chamber: state.activeTab });
-    state.records = res.records || [];
-    state.trashedRecords = res.trashed_records || [];
+    state.records = (res.records || []).filter((r) => !isChatRecord(r));
+    state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
     state.detachedPbee = res.detached_pbee_records || [];
     updateListScrollOnly();
     updateSaveIndicator("Saved privately", "saved");
@@ -511,7 +554,14 @@ async function runBackgroundIcloudSync({ writeSnapshot = false, silent = true, r
       (report.pushed_inner_frames || 0) +
       (report.pushed_family_frames || 0) +
       (report.pushed_attachments || 0);
-    if (pulled > 0 && reloadIfPulled && isJournalTab(state.activeTab) && !state.dirty) {
+    if (pulled > 0 && reloadIfPulled && state.activeTab === "chat" && !state.chatStreaming) {
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      showToast(
+        `Synced ${pulled} encrypted update${pulled === 1 ? "" : "s"} from iCloud Drive.`,
+        "success"
+      );
+      render();
+    } else if (pulled > 0 && reloadIfPulled && isJournalTab(state.activeTab) && !state.dirty) {
       await loadActiveChamber();
       showToast(
         `Synced ${pulled} encrypted update${pulled === 1 ? "" : "s"} from iCloud Drive${report.conflict_copies_created ? ` (${report.conflict_copies_created} conflict copy kept)` : ""}.`,
@@ -559,18 +609,40 @@ async function refreshStatusAndView() {
         state.activeTab = "decoy-notes";
       }
     } else if (!REAL_TABS.some((t) => t.id === state.activeTab)) {
-      state.activeTab = "inner-hearth";
+      state.activeTab = "chat";
     }
-    if (isJournalTab(state.activeTab)) {
+    if (state.activeTab === "chat" && state.status.mode === "real") {
+      await loadChatThreads({ keepActive: true, autoSelectFirst: true });
+    } else if (isJournalTab(state.activeTab)) {
       await loadActiveChamber();
     }
-    if (state.status.mode === "real" && !state.aiStatus) {
-      invoke("probe_local_ai")
-        .then((res) => {
-          state.aiStatus = res;
-          if (state.activeTab === "settings") render();
-        })
-        .catch(() => {});
+    if (state.status.mode === "real") {
+      if (!state.aiStatus) {
+        invoke("probe_local_ai")
+          .then((res) => {
+            state.aiStatus = res;
+            if (state.activeTab === "chat" || state.activeTab === "settings") render();
+          })
+          .catch(() => {});
+      }
+      if (!state.localModels) {
+        invoke("local_models_status")
+          .then((res) => {
+            state.localModels = res;
+            if (state.activeTab === "chat" || state.activeTab === "settings") render();
+          })
+          .catch(() => {});
+      }
+      if (!state.syncConfig) {
+        invoke("get_sync_config")
+          .then((cfg) => {
+            state.syncConfig = cfg;
+            if (cfg && cfg.relay_url && !state.syncRelayDraft) {
+              state.syncRelayDraft = cfg.relay_url;
+            }
+          })
+          .catch(() => {});
+      }
     }
     if (state.status.mode === "real" && state.status.icloud_folder_path) {
       runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
@@ -580,11 +652,37 @@ async function refreshStatusAndView() {
   render();
 }
 
+async function loadChatThreads({ keepActive = true, autoSelectFirst = false } = {}) {
+  if (!state.status || !state.status.unlocked || state.status.mode !== "real") return;
+  try {
+    const [active, trashed] = await invoke("list_chat_threads");
+    state.chatThreads = active || [];
+    state.chatTrashedThreads = trashed || [];
+    const highIsolation = Boolean(state.status.high_isolation_mode);
+    if (keepActive && state.activeChatThread) {
+      const stillExists = state.chatThreads.some((t) => t.id === state.activeChatThread.id);
+      if (stillExists) {
+        state.activeChatThread = await invoke("open_chat_thread", {
+          threadId: state.activeChatThread.id,
+        });
+      } else {
+        state.activeChatThread = null;
+      }
+    } else if (!state.activeChatThread && autoSelectFirst && !highIsolation && state.chatThreads.length > 0) {
+      state.activeChatThread = await invoke("open_chat_thread", {
+        threadId: state.chatThreads[0].id,
+      });
+    }
+  } catch (err) {
+    showToast(String(err), "error");
+  }
+}
+
 async function loadActiveChamber() {
   revokeAudioBlob();
   const res = await invoke("list_chamber", { chamber: state.activeTab });
-  state.records = res.records || [];
-  state.trashedRecords = res.trashed_records || [];
+  state.records = (res.records || []).filter((r) => !isChatRecord(r));
+  state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
   state.detachedPbee = res.detached_pbee_records || [];
   state.transientGuide = null;
 
@@ -1163,9 +1261,14 @@ function renderOnboardingWizardStep() {
           ).join("")}
         </div>
 
-        <button type="button" class="btn btn-gold btn-full" id="btnWizBlankPage">
-          Start with a Blank Page
-        </button>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;">
+          <button type="button" class="btn btn-gold" id="btnWizStartChat" style="flex:1;">
+            Open Private Chat
+          </button>
+          <button type="button" class="btn" id="btnWizBlankPage" style="flex:1;">
+            Start a Blank Note
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -1248,6 +1351,14 @@ function bindOnboardingWizardEvents() {
     render();
   });
 
+  document.getElementById("btnWizStartChat")?.addEventListener("click", async () => {
+    state.onboardingStep = null;
+    state.activeTab = "chat";
+    await loadChatThreads({ keepActive: false, autoSelectFirst: false });
+    render();
+    document.getElementById("chatPromptInput")?.focus();
+  });
+
   document.getElementById("btnWizBlankPage")?.addEventListener("click", async () => {
     state.onboardingStep = null;
     state.activeTab = "inner-hearth";
@@ -1319,7 +1430,7 @@ function renderRealWorkspace() {
         </div>
 
         <button type="button" class="btn btn-sm" id="btnOpenCmdPalette" style="justify-content:space-between;margin-bottom:8px;">
-          <span>Search notes…</span>
+          <span>Search chats &amp; notes…</span>
           <span class="nav-tag">⌘K</span>
         </button>
 
@@ -1327,7 +1438,7 @@ function renderRealWorkspace() {
         ${navHtml}
 
         <div class="sidebar-footer">
-          <button type="button" class="btn btn-sm" id="btnLockSidebar">Lock Journal</button>
+          <button type="button" class="btn btn-sm" id="btnLockSidebar">Lock Vault</button>
         </div>
       </aside>
 
@@ -1405,6 +1516,7 @@ function renderDecoyWorkspace() {
 }
 
 function renderRealMainPanel() {
+  if (state.activeTab === "chat") return renderChatWorkspace();
   if (state.activeTab === "inner-hearth") return renderJournalSplit();
   if (state.activeTab === "family-estate") {
     return `
@@ -1962,6 +2074,786 @@ function renderFamilyEnvelopesPanel() {
   `;
 }
 
+function renderChatWorkspace() {
+  const highIsolation = Boolean(
+    state.status && state.status.mode === "real" && state.status.high_isolation_mode
+  );
+  const ai = state.aiStatus;
+  const lm = state.localModels;
+  const active = state.activeChatThread;
+  const q = state.chatSearchQuery.trim().toLowerCase();
+  const visibleThreads = q
+    ? state.chatThreads.filter(
+        (t) =>
+          (t.title || "").toLowerCase().includes(q) ||
+          (t.preview || "").toLowerCase().includes(q)
+      )
+    : state.chatThreads;
+
+  const recModelId = (lm && lm.recommended_model_id) || "qwen3-8b-q4";
+  const recModel =
+    (lm && lm.models && lm.models.find((m) => m.id === recModelId)) ||
+    (lm && lm.models && lm.models.find((m) => m.kind === "chat_llm")) ||
+    null;
+  const installedChatModels = (lm && lm.models ? lm.models : []).filter(
+    (m) => m.kind === "chat_llm" && m.installed
+  );
+  const isDownloading = Boolean(state.downloadingModelId);
+  const dlProg = isDownloading && state.downloadProgress ? state.downloadProgress : null;
+  const localReady = Boolean(ai && ai.available);
+  const homeBoxUrl = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
+  const homeBoxReady = Boolean(state.homeBoxAiStatus && state.homeBoxAiStatus.available);
+
+  let readinessHtml = "";
+  if (state.chatTier === "on_device_silicon" && !localReady) {
+    if (isDownloading) {
+      readinessHtml = `
+        <div class="chat-readiness-strip">
+          <div style="flex:1;min-width:220px;">
+            <strong>Downloading verified local model…</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+              Pinned SHA-256 verified before launch. Runs 100% offline forever after download.
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
+              <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${dlProg ? dlProg.pct : 2}%;background:var(--gold);"></div></div>
+              <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${dlProg ? `${dlProg.pct}% (${fmtBytes(dlProg.downloaded_bytes)})` : "Starting…"}</span>
+            </div>
+          </div>
+          <button type="button" class="btn btn-danger btn-sm" id="btnCancelModelDlChat">Cancel</button>
+        </div>
+      `;
+    } else if (installedChatModels.length > 0) {
+      const startTarget = installedChatModels[0];
+      readinessHtml = `
+        <div class="chat-readiness-strip">
+          <div>
+            <strong>Local model ready on disk: ${esc(startTarget.display_name)}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);">
+              Start Vahren's built-in Apple Silicon Metal engine (127.0.0.1 loopback, zero internet).
+            </div>
+          </div>
+          <button type="button" class="btn btn-gold btn-sm" id="btnChatStartInstalled" data-model-id="${esc(startTarget.id)}" ${state.busy ? "disabled" : ""}>
+            ${state.busy ? "Starting…" : "Start Local AI"}
+          </button>
+        </div>
+      `;
+    } else {
+      const ramLabel = lm && lm.system_ram_gb ? `${lm.system_ram_gb} GB Mac` : "your Mac";
+      const recName = recModel ? recModel.display_name : "Qwen 3 8B Everyday (5.0 GB)";
+      readinessHtml = `
+        <div class="chat-readiness-strip">
+          <div style="flex:1;min-width:240px;">
+            <strong>1-Click Private Local AI Setup (${esc(ramLabel)})</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+              Recommended for this Mac: <strong>${esc(recName)}</strong> (SHA-256 verified, Apache-2.0, zero account, runs 100% offline after download).
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}" ${state.busy ? "disabled" : ""}>
+              Download &amp; Start Recommended Model
+            </button>
+            <button type="button" class="btn btn-sm" id="btnChatProbeLocal">Detect Ollama / LM Studio</button>
+          </div>
+        </div>
+      `;
+    }
+  } else if (state.chatTier === "home_box_lan" && !homeBoxReady) {
+    readinessHtml = `
+      <div class="chat-readiness-strip">
+        <div style="flex:1;min-width:240px;">
+          <strong>Home Box LAN GPU Offload</strong>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+            ${
+              homeBoxUrl
+                ? `Configured Home Box: <code>${esc(homeBoxUrl)}</code>. Click Probe to check available larger local models over your LAN or Tailscale.`
+                : "Configure your Home Box LAN address in Settings -> Home Box to offload larger models to your own desktop or Mac Studio."
+            }
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          ${
+            homeBoxUrl
+              ? `<button type="button" class="btn btn-gold btn-sm" id="btnProbeHomeBoxAi" ${state.homeBoxProbing ? "disabled" : ""}>${state.homeBoxProbing ? "Checking…" : "Probe Home Box GPU"}</button>`
+              : `<button type="button" class="btn btn-sm" id="btnChatGoSettings">Open Settings</button>`
+          }
+        </div>
+      </div>
+    `;
+  }
+
+  const threadListHtml = visibleThreads
+    .map((t) => {
+      const isActive = active && active.id === t.id ? "active" : "";
+      const tagList = Array.isArray(t.tags) ? t.tags : [];
+      const sourceLabel = tagList.includes("chatgpt")
+        ? "ChatGPT"
+        : tagList.includes("claude")
+          ? "Claude"
+          : "";
+      const sourceBadge = sourceLabel
+        ? `<span class="nav-tag">${esc(sourceLabel)}</span>`
+        : "";
+      const preview = highIsolation
+        ? "Click to open (1 thread at a time)"
+        : t.preview || "Empty chat";
+      return `
+        <div class="entry-card ${isActive}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
+          <div class="chat-thread-card-head">
+            <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
+            <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">✕</button>
+          </div>
+          <div class="entry-card-preview">${esc(preview)}</div>
+          <div class="entry-card-meta">
+            <span>${esc(fmtDate(t.updated_at))}</span>
+            <span class="nav-tag">${t.message_count || 0} msg</span>
+            ${sourceBadge}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const activePayload = active && active.payload ? active.payload : null;
+  const useMem = activePayload ? Boolean(activePayload.use_vault_memory) : false;
+  const pinnedIds =
+    activePayload && Array.isArray(activePayload.pinned_record_ids)
+      ? activePayload.pinned_record_ids
+      : [];
+  const activeEngineBadge =
+    state.chatTier === "home_box_lan"
+      ? homeBoxReady
+        ? `<span class="nav-tag emerald">Home Box · ${esc(state.homeBoxAiStatus.active_model || "LAN GPU")}</span>`
+        : `<span class="nav-tag gold">Home Box Offline</span>`
+      : localReady
+        ? `<span class="nav-tag emerald">Offline · ${esc(ai.active_model || "Local Silicon")}</span>`
+        : `<span class="nav-tag">Setup Needed</span>`;
+
+  const messages = activePayload && Array.isArray(activePayload.messages) ? activePayload.messages : [];
+  let messagesHtml = "";
+  if (messages.length === 0 && !state.chatStreaming) {
+    messagesHtml = `
+      <div class="chat-empty-card">
+        <div class="eyebrow emerald" style="margin-bottom:6px;">ENCRYPTED PRIVATE AI · ZERO CLOUD LOGS</div>
+        <h2>Ask anything privately.</h2>
+        <p>
+          Every prompt runs on your own hardware and saves inside your post-quantum encrypted vault alongside My Vault. No cloud account. No training. No third-party server holds a copy.
+        </p>
+        <div class="starter-grid">
+          ${CHAT_STARTERS.map(
+            (st, idx) => `
+            <button type="button" class="starter-card" data-chat-starter="${idx}">
+              <strong>${esc(st.title)}</strong>
+              <span>${esc(st.sub)}</span>
+            </button>
+          `
+          ).join("")}
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:12px;border-top:1px solid var(--border);">
+          <span style="font-size:12.5px;color:var(--text-muted);">Bring your history home offline:</span>
+          <button type="button" class="btn btn-sm" id="btnChatImportChatGpt">Import ChatGPT History…</button>
+          <button type="button" class="btn btn-sm" id="btnChatImportClaude">Import Claude History…</button>
+        </div>
+      </div>
+    `;
+  } else {
+    messagesHtml = messages
+      .map((m) => {
+        const isUser = m.role === "user";
+        const contentHtml = isUser ? esc(m.content) : renderSafeMarkdown(m.content);
+        const tierLabel =
+          m.tier === "home_box_lan"
+            ? "Home Box LAN GPU"
+            : m.tier === "apple_foundation"
+              ? "Apple Foundation Models"
+              : m.tier === "imported"
+                ? "Imported Offline"
+                : "On-Device Silicon";
+        const cites = Array.isArray(m.citations) ? m.citations : [];
+        const citationsHtml =
+          cites.length > 0
+            ? `<div class="chat-citations-row">
+                ${cites
+                  .map(
+                    (c) => `
+                  <button type="button" class="chat-citation-pill" data-jump-note="${esc(c.record_id)}" title="${esc(c.snippet || "")}">
+                    <span>Vault Source: ${esc(c.title)}</span>
+                  </button>
+                `
+                  )
+                  .join("")}
+              </div>`
+            : "";
+        const metaHtml = isUser
+          ? `<div class="chat-msg-meta"><span>${esc(fmtDate(m.created_at))}</span></div>`
+          : `<div class="chat-msg-meta">
+               <span>${esc(m.model || "Local AI")} · ${esc(tierLabel)}</span>
+               <span>· ${esc(fmtDate(m.created_at))}</span>
+               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;" data-copy-msg="${esc(m.id)}">Copy</button>
+               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;" data-promote-msg="${esc(m.id)}">Save to Vault</button>
+             </div>`;
+        return `
+          <div class="chat-msg-row ${isUser ? "user" : "assistant"}">
+            <div class="chat-bubble">
+              ${contentHtml}
+              ${citationsHtml}
+            </div>
+            ${metaHtml}
+          </div>
+        `;
+      })
+      .join("");
+
+    if (state.chatStreaming) {
+      messagesHtml += `
+        <div class="chat-msg-row assistant">
+          <div class="chat-bubble" id="chatStreamingBody">
+            ${state.chatStreamingText ? renderSafeMarkdown(state.chatStreamingText) : `<span style="color:var(--text-muted);">Thinking privately on your hardware…</span>`}
+          </div>
+          <div class="chat-msg-meta">
+            <span>Streaming locally…</span>
+          </div>
+        </div>
+      `;
+    }
+  }
+
+  const pinnedBarHtml =
+    pinnedIds.length > 0
+      ? `<div class="chat-pinned-bar">
+           <span style="color:var(--text-muted);font-weight:600;">Pinned in RAM:</span>
+           ${pinnedIds
+             .map((pid) => {
+               const meta = state.attachableNotes.find((n) => n.id === pid);
+               const label = meta ? meta.title : pid.slice(0, 10);
+               return `<button type="button" class="chat-citation-pill" data-unpin-note="${esc(pid)}" title="Click to unpin">${esc(label)} ✕</button>`;
+             })
+             .join("")}
+         </div>`
+      : "";
+
+  return `
+    <div class="chat-workspace">
+      <section class="entry-list-col">
+        <div class="list-header">
+          <div class="list-header-top">
+            <h2>Private Chat</h2>
+            <button type="button" class="btn btn-primary btn-sm" id="btnNewChatThread">+ New</button>
+          </div>
+          <input id="chatSearchInput" class="input" type="search" value="${esc(state.chatSearchQuery)}" placeholder="Search chats…" />
+        </div>
+        <div class="entry-list-scroll" id="chatThreadListScroll">
+          ${
+            threadListHtml ||
+            `<div class="empty-state">No chats yet. Start your first private conversation on the right.</div>`
+          }
+        </div>
+      </section>
+
+      <main class="chat-stage">
+        <div class="chat-toolbar">
+          <div class="chat-toolbar-left">
+            <input id="chatThreadTitle" class="chat-title-input" type="text" value="${esc(active ? active.title : "New Private Chat")}" placeholder="Chat title…" ${!active ? "disabled" : ""} />
+            ${activeEngineBadge}
+          </div>
+          <div class="chat-toolbar-controls">
+            <select id="chatTierSelect" class="chat-tier-select" aria-label="Inference tier">
+              <option value="on_device_silicon" ${state.chatTier === "on_device_silicon" ? "selected" : ""}>On-Device Silicon (Offline)</option>
+              <option value="home_box_lan" ${state.chatTier === "home_box_lan" ? "selected" : ""}>Home Box LAN GPU</option>
+            </select>
+            <button type="button" class="chat-toggle-pill ${useMem ? "active" : ""}" id="btnToggleVaultMemory" title="${highIsolation ? "Bulk Vault Memory scan is paused in Assume-Spyware Mode (use Attach Note / PDF instead)" : "Search relevant notes from My Vault strictly in RAM for this chat"}">
+              <span>${useMem ? "✓ Vault Memory On" : "Vault Memory"}</span>
+              ${highIsolation ? `<span style="opacity:0.75;">(Paused)</span>` : ""}
+            </button>
+            <button type="button" class="btn btn-sm" id="btnChatAttachNotes">
+              Attach Note / PDF${pinnedIds.length ? ` (${pinnedIds.length})` : ""}
+            </button>
+            ${
+              active && messages.length > 0
+                ? `<button type="button" class="btn btn-sm" id="btnChatSealCounsel">Seal for Counsel…</button>`
+                : ""
+            }
+          </div>
+        </div>
+
+        ${readinessHtml}
+
+        <div class="chat-messages" id="chatMessagesScroll">
+          ${messagesHtml}
+        </div>
+
+        ${pinnedBarHtml}
+
+        <div class="chat-composer-wrap">
+          <form id="chatComposerForm" class="chat-composer">
+            <textarea id="chatPromptInput" rows="2" placeholder="Message Vahren Private AI… (Enter to send, Shift+Enter for new line)" ${state.chatStreaming ? "disabled" : ""}>${esc(state.chatPromptDraft)}</textarea>
+            ${
+              state.chatStreaming
+                ? `<button type="button" class="btn btn-danger" id="btnChatStop">Stop</button>`
+                : `<button type="submit" class="btn btn-primary" id="btnChatSend">Send</button>`
+            }
+          </form>
+        </div>
+      </main>
+    </div>
+  `;
+}
+
+function bindChatWorkspaceEvents() {
+  const scrollEl = document.getElementById("chatMessagesScroll");
+  if (scrollEl && state.activeChatThread && state.activeChatThread.payload?.messages?.length > 0) {
+    scrollEl.scrollTop = scrollEl.scrollHeight;
+  }
+
+  document.getElementById("btnNewChatThread")?.addEventListener("click", async () => {
+    try {
+      const created = await invoke("create_chat_thread", {
+        title: "New Private Chat",
+        modelHint: null,
+        useVaultMemory: false,
+      });
+      state.activeChatThread = created;
+      state.chatPromptDraft = "";
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      render();
+      document.getElementById("chatPromptInput")?.focus();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("chatSearchInput")?.addEventListener("input", (e) => {
+    state.chatSearchQuery = e.target.value;
+    render();
+    const el = document.getElementById("chatSearchInput");
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+
+  document.querySelectorAll("[data-chat-id]").forEach((card) => {
+    card.addEventListener("click", async (e) => {
+      if (e.target.closest("[data-chat-del]")) return;
+      const tid = card.getAttribute("data-chat-id");
+      if (!tid || state.chatStreaming) return;
+      try {
+        state.activeChatThread = await invoke("open_chat_thread", { threadId: tid });
+        if (state.attachableNotes.length === 0) {
+          state.attachableNotes = await invoke("list_attachable_vault_notes").catch(() => []);
+        }
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-chat-del]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const tid = btn.getAttribute("data-chat-del");
+      if (!tid || state.chatStreaming) return;
+      try {
+        await invoke("delete_chat_thread", { threadId: tid, permanent: false });
+        if (state.activeChatThread && state.activeChatThread.id === tid) {
+          state.activeChatThread = null;
+        }
+        await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+        scheduleIcloudSync();
+        showToast("Chat moved to Trash.", "info");
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+
+  document.getElementById("chatThreadTitle")?.addEventListener("change", async (e) => {
+    if (!state.activeChatThread) return;
+    const nextTitle = e.target.value.trim();
+    if (!nextTitle) return;
+    try {
+      state.activeChatThread = await invoke("update_chat_thread_settings", {
+        threadId: state.activeChatThread.id,
+        title: nextTitle,
+        useVaultMemory: null,
+        pinnedRecordIds: null,
+        modelHint: null,
+      });
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      scheduleIcloudSync();
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("chatTierSelect")?.addEventListener("change", async (e) => {
+    state.chatTier = e.target.value;
+    if (state.chatTier === "home_box_lan") {
+      const url = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
+      if (url && !state.homeBoxAiStatus) {
+        state.homeBoxProbing = true;
+        render();
+        try {
+          state.homeBoxAiStatus = await invoke("probe_home_box_ai_cmd", { relayUrl: url });
+        } catch {
+          state.homeBoxAiStatus = null;
+        } finally {
+          state.homeBoxProbing = false;
+        }
+      }
+    }
+    render();
+  });
+
+  document.getElementById("btnProbeHomeBoxAi")?.addEventListener("click", async () => {
+    const url = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
+    if (!url) return;
+    state.homeBoxProbing = true;
+    render();
+    try {
+      state.homeBoxAiStatus = await invoke("probe_home_box_ai_cmd", { relayUrl: url });
+      showToast(
+        state.homeBoxAiStatus.available
+          ? `Home Box GPU ready (${state.homeBoxAiStatus.active_model || "local model"}).`
+          : "Home Box reachable, but no local LLM is running on it yet.",
+        state.homeBoxAiStatus.available ? "success" : "info"
+      );
+    } catch (err) {
+      state.homeBoxAiStatus = null;
+      showToast(String(err), "error");
+    } finally {
+      state.homeBoxProbing = false;
+      render();
+    }
+  });
+
+  document.getElementById("btnChatGoSettings")?.addEventListener("click", async () => {
+    state.activeTab = "settings";
+    try {
+      state.syncConfig = await invoke("get_sync_config");
+    } catch {}
+    render();
+  });
+
+  document.getElementById("btnChatProbeLocal")?.addEventListener("click", async () => {
+    try {
+      state.aiStatus = await invoke("probe_local_ai");
+      state.localModels = await invoke("local_models_status");
+      showToast(
+        state.aiStatus.available
+          ? `Connected to ${state.aiStatus.active_model || "local AI"}.`
+          : "No local LLM detected yet. Click Download & Start Recommended Model for 1-click setup.",
+        state.aiStatus.available ? "success" : "info"
+      );
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("btnChatStartInstalled")?.addEventListener("click", async (e) => {
+    const modelId = e.currentTarget.getAttribute("data-model-id");
+    if (!modelId) return;
+    state.busy = true;
+    render();
+    try {
+      state.localModels = await invoke("start_managed_local_ai", { modelId });
+      state.aiStatus = await invoke("probe_local_ai");
+      showToast("On-device Metal AI engine started (100% offline).", "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.busy = false;
+      render();
+    }
+  });
+
+  document.getElementById("btnChatDownloadStart")?.addEventListener("click", async (e) => {
+    const modelId = e.currentTarget.getAttribute("data-model-id");
+    if (!modelId) return;
+    state.downloadingModelId = modelId;
+    state.downloadProgress = { pct: 1, downloaded_bytes: 0 };
+    render();
+    try {
+      state.localModels = await invoke("download_on_device_model", { modelId });
+      state.downloadingModelId = null;
+      state.downloadProgress = null;
+      state.busy = true;
+      render();
+      state.localModels = await invoke("start_managed_local_ai", { modelId });
+      state.aiStatus = await invoke("probe_local_ai");
+      showToast("Verified local model downloaded and started privately on your Mac.", "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.downloadingModelId = null;
+      state.downloadProgress = null;
+      state.busy = false;
+      render();
+    }
+  });
+
+  document.getElementById("btnCancelModelDlChat")?.addEventListener("click", () => {
+    invoke("cancel_model_download").catch(() => {});
+  });
+
+  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", async () => {
+    try {
+      if (!state.activeChatThread) {
+        state.activeChatThread = await invoke("create_chat_thread", {
+          title: "New Private Chat",
+          modelHint: null,
+          useVaultMemory: true,
+        });
+      } else {
+        state.activeChatThread = await invoke("update_chat_thread_settings", {
+          threadId: state.activeChatThread.id,
+          title: null,
+          useVaultMemory: !(state.activeChatThread.payload && state.activeChatThread.payload.use_vault_memory),
+          pinnedRecordIds: null,
+          modelHint: null,
+        });
+      }
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("btnChatAttachNotes")?.addEventListener("click", async () => {
+    try {
+      if (!state.activeChatThread) {
+        state.activeChatThread = await invoke("create_chat_thread", {
+          title: "New Private Chat",
+          modelHint: null,
+          useVaultMemory: false,
+        });
+      }
+      state.attachableNotes = await invoke("list_attachable_vault_notes");
+      openModal({
+        type: "chat_pin_notes",
+        selectedIds: [...(state.activeChatThread.payload?.pinned_record_ids || [])],
+      });
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.querySelectorAll("[data-unpin-note]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.activeChatThread) return;
+      const pid = btn.getAttribute("data-unpin-note");
+      const nextPins = (state.activeChatThread.payload?.pinned_record_ids || []).filter((id) => id !== pid);
+      try {
+        state.activeChatThread = await invoke("update_chat_thread_settings", {
+          threadId: state.activeChatThread.id,
+          title: null,
+          useVaultMemory: null,
+          pinnedRecordIds: nextPins,
+          modelHint: null,
+        });
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+
+  document.getElementById("btnChatSealCounsel")?.addEventListener("click", () => {
+    if (!state.activeChatThread) return;
+    openModal({
+      type: "counsel",
+      id: state.activeChatThread.id,
+      chamber: "inner-hearth",
+      title: state.activeChatThread.title || "Private Chat",
+    });
+  });
+
+  document.querySelectorAll("[data-chat-starter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const idx = Number(btn.getAttribute("data-chat-starter"));
+      const starter = CHAT_STARTERS[idx];
+      if (!starter) return;
+      state.chatPromptDraft = starter.prompt;
+      render();
+      const input = document.getElementById("chatPromptInput");
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    });
+  });
+
+  document.getElementById("btnChatImportChatGpt")?.addEventListener("click", async () => {
+    try {
+      const res = await invoke("import_chatgpt_dialog");
+      if (res) {
+        await loadChatThreads({ keepActive: false, autoSelectFirst: true });
+        scheduleIcloudSync();
+        showToast(`Imported ${res.imported} ChatGPT conversations into Private Chat (${res.skipped_duplicates} already existed).`, "success");
+        render();
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.getElementById("btnChatImportClaude")?.addEventListener("click", async () => {
+    try {
+      const res = await invoke("import_claude_dialog");
+      if (res) {
+        await loadChatThreads({ keepActive: false, autoSelectFirst: true });
+        scheduleIcloudSync();
+        showToast(`Imported ${res.imported} Claude conversations into Private Chat (${res.skipped_duplicates} already existed).`, "success");
+        render();
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
+  document.querySelectorAll("[data-jump-note]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const noteId = btn.getAttribute("data-jump-note");
+      if (!noteId) return;
+      state.activeTab = "inner-hearth";
+      state.listSubView = "active";
+      await loadActiveChamber();
+      await openRecordOnDemand(noteId, false);
+      render();
+    });
+  });
+
+  document.querySelectorAll("[data-copy-msg]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mid = btn.getAttribute("data-copy-msg");
+      const msg = state.activeChatThread?.payload?.messages?.find((m) => m.id === mid);
+      if (!msg) return;
+      try {
+        await navigator.clipboard.writeText(msg.content);
+        showToast("Copied reply to clipboard.", "success");
+      } catch {
+        showToast("Could not access clipboard.", "error");
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-promote-msg]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mid = btn.getAttribute("data-promote-msg");
+      if (!state.activeChatThread || !mid) return;
+      try {
+        const rec = await invoke("promote_chat_message_to_note", {
+          threadId: state.activeChatThread.id,
+          messageId: mid,
+        });
+        scheduleIcloudSync();
+        showToast(`Saved "${rec.title}" to My Vault.`, "success");
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+
+  document.getElementById("btnChatStop")?.addEventListener("click", () => {
+    invoke("cancel_local_ai").catch(() => {});
+  });
+
+  const promptInput = document.getElementById("chatPromptInput");
+  promptInput?.addEventListener("input", (e) => {
+    state.chatPromptDraft = e.target.value;
+  });
+  promptInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      document.getElementById("chatComposerForm")?.requestSubmit();
+    }
+  });
+
+  document.getElementById("chatComposerForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (state.chatStreaming) return;
+    const text = (state.chatPromptDraft || "").trim();
+    if (!text) return;
+
+    try {
+      if (!state.activeChatThread) {
+        state.activeChatThread = await invoke("create_chat_thread", {
+          title: "New Private Chat",
+          modelHint: null,
+          useVaultMemory: false,
+        });
+      }
+      const threadId = state.activeChatThread.id;
+      const useVaultMemory = Boolean(state.activeChatThread.payload?.use_vault_memory);
+      const pinnedRecordIds = state.activeChatThread.payload?.pinned_record_ids || [];
+      const homeBoxUrl =
+        state.chatTier === "home_box_lan"
+          ? (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || null
+          : null;
+
+      // Optimistically show the user's message while streaming starts
+      const prevPayload = state.activeChatThread.payload || {
+        format: "VHRNCHAT1",
+        use_vault_memory: useVaultMemory,
+        pinned_record_ids: pinnedRecordIds,
+        messages: [],
+      };
+      state.activeChatThread = {
+        ...state.activeChatThread,
+        payload: {
+          ...prevPayload,
+          messages: [
+            ...(prevPayload.messages || []),
+            {
+              id: `pending-${Date.now()}`,
+              role: "user",
+              content: text,
+              created_at: Math.floor(Date.now() / 1000),
+              citations: [],
+            },
+          ],
+        },
+      };
+      state.chatPromptDraft = "";
+      state.chatStreaming = true;
+      state.chatStreamingText = "";
+      render();
+
+      const res = await invoke("send_chat_message_streaming", {
+        threadId,
+        prompt: text,
+        useVaultMemory,
+        pinnedRecordIds,
+        inferenceTier: state.chatTier,
+        homeBoxUrl,
+        preferredModel: state.status?.preferred_ai_model || null,
+      });
+      state.chatStreaming = false;
+      state.chatStreamingText = "";
+      state.activeChatThread = res.thread;
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      scheduleIcloudSync();
+      render();
+      document.getElementById("chatPromptInput")?.focus();
+    } catch (err) {
+      state.chatStreaming = false;
+      state.chatStreamingText = "";
+      if (state.activeChatThread) {
+        state.activeChatThread = await invoke("open_chat_thread", {
+          threadId: state.activeChatThread.id,
+        }).catch(() => state.activeChatThread);
+      }
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+      showToast(String(err), "error");
+      render();
+    }
+  });
+}
+
 function renderSettingsPanel() {
   const s = state.status;
   const tid = state.touchId || {};
@@ -2354,6 +3246,7 @@ function renderSettingsPanel() {
         <div style="display:flex;flex-wrap:wrap;gap:10px;">
           <button type="button" class="btn btn-sm" id="btnImportMd">Import Markdown / Obsidian…</button>
           <button type="button" class="btn btn-sm" id="btnImportChatGpt">Import ChatGPT Export…</button>
+          <button type="button" class="btn btn-sm" id="btnImportClaude">Import Claude Export…</button>
           <button type="button" class="btn btn-sm" id="btnImportVahren">Import Vahren Backup (.json)…</button>
         </div>
       </div>
@@ -2697,6 +3590,15 @@ function renderModal() {
           const id = btn.getAttribute("data-jump-id");
           closeModal();
           await flushSaveSilent();
+          if (id && id.startsWith("chat-") && state.status && state.status.mode === "real") {
+            state.activeTab = "chat";
+            await loadChatThreads({ keepActive: false, autoSelectFirst: false });
+            try {
+              state.activeChatThread = await invoke("open_chat_thread", { threadId: id });
+            } catch {}
+            render();
+            return;
+          }
           state.activeTab = ch;
           if (ch === "family-estate") state.familySubTab = "notes";
           state.listSubView = "active";
@@ -2720,7 +3622,7 @@ function renderModal() {
               <button type="button" class="cmd-item" data-jump-chamber="${esc(h.chamber)}" data-jump-id="${esc(h.id)}">
                 <div>
                   <strong>${esc(h.title)}</strong>
-                  <small>${esc(chamberDisplayName(h.chamber))} · ${esc(h.snippet || "…")}</small>
+                  <small>${esc(h.id && h.id.startsWith("chat-") ? "Private Chat" : chamberDisplayName(h.chamber))} · ${esc(h.id && h.id.startsWith("chat-") ? "Encrypted conversation" : h.snippet || "…")}</small>
                 </div>
                 <span class="nav-tag">${esc(fmtDate(h.updated_at))}</span>
               </button>
@@ -3253,7 +4155,7 @@ function renderModal() {
       closeModal();
       try {
         const res = await invoke("export_counsel_handoff_dialog", {
-          chamber: state.activeTab,
+          chamber: state.modal.chamber || state.activeTab,
           recordIds: [recId],
           recipientRole: role,
           senderNote: note,
@@ -3262,6 +4164,80 @@ function renderModal() {
         if (res) {
           showToast(`Encrypted counsel packet saved (BLAKE3: ${res.packet_digest_hex.slice(0, 14)}…).`, "success");
         }
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  } else if (state.modal.type === "chat_pin_notes") {
+    const selected = new Set(state.modal.selectedIds || []);
+    const items = state.attachableNotes || [];
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:560px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Attach Vault Notes &amp; PDFs (In-RAM Only)</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
+          </div>
+          <p style="font-size:13px;color:var(--text-secondary);margin-top:0;">
+            Selected notes and their attached PDFs are decrypted strictly in volatile RAM during this chat turn. Zero disk index or temp files are ever written.
+          </p>
+          <div style="max-height:320px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
+            ${
+              items.length === 0
+                ? `<div class="empty-state" style="padding:18px;">No notes in My Vault yet. Add a note or PDF in My Vault first.</div>`
+                : items
+                    .map(
+                      (n) => `
+                  <label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-base);cursor:pointer;">
+                    <input type="checkbox" data-pin-checkbox="${esc(n.id)}" ${selected.has(n.id) ? "checked" : ""} />
+                    <div style="flex:1;min-width:0;">
+                      <div style="font-weight:600;font-size:13.5px;color:var(--text-primary);">${esc(n.title || "Untitled Note")}</div>
+                      <div style="font-size:11.5px;color:var(--text-muted);">${esc(fmtDate(n.updated_at))}${n.attachment_count ? ` · ${n.attachment_count} attachment${n.attachment_count === 1 ? "" : "s"} / PDF` : ""}</div>
+                    </div>
+                  </label>
+                `
+                    )
+                    .join("")
+            }
+          </div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btnSaveChatPins">Apply Pinned Sources</button>
+            <button type="button" class="btn" id="btnClearChatPins">Clear All</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnClearChatPins")?.addEventListener("click", async () => {
+      if (!state.activeChatThread) return;
+      try {
+        state.activeChatThread = await invoke("update_chat_thread_settings", {
+          threadId: state.activeChatThread.id,
+          title: null,
+          useVaultMemory: null,
+          pinnedRecordIds: [],
+          modelHint: null,
+        });
+        closeModal();
+        render();
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+    document.getElementById("btnSaveChatPins")?.addEventListener("click", async () => {
+      if (!state.activeChatThread) return;
+      const checked = Array.from(document.querySelectorAll("[data-pin-checkbox]:checked")).map((el) =>
+        el.getAttribute("data-pin-checkbox")
+      );
+      try {
+        state.activeChatThread = await invoke("update_chat_thread_settings", {
+          threadId: state.activeChatThread.id,
+          title: null,
+          useVaultMemory: null,
+          pinnedRecordIds: checked,
+          modelHint: null,
+        });
+        closeModal();
+        render();
       } catch (err) {
         showToast(String(err), "error");
       }
@@ -3745,6 +4721,9 @@ function bindEntryCardClicks() {
 
 function bindWorkspaceEvents() {
   bindThemeSwitchEvents();
+  if (state.activeTab === "chat" && state.status && state.status.mode === "real") {
+    bindChatWorkspaceEvents();
+  }
   document.getElementById("btnOpenCmdPalette")?.addEventListener("click", openCmdPalette);
 
   document.getElementById("btnExitProof")?.addEventListener("click", () => {
@@ -3791,7 +4770,14 @@ function bindWorkspaceEvents() {
       state.selectedId = null;
       state.searchQuery = "";
       state.transientGuide = null;
-      if (isJournalTab(state.activeTab)) {
+      if (state.activeTab === "chat") {
+        await loadChatThreads({ keepActive: true, autoSelectFirst: true });
+        try {
+          state.aiStatus = await invoke("probe_local_ai");
+          state.localModels = await invoke("local_models_status");
+          state.attachableNotes = await invoke("list_attachable_vault_notes");
+        } catch {}
+      } else if (isJournalTab(state.activeTab)) {
         await loadActiveChamber();
       } else if (state.activeTab === "settings") {
         try {
@@ -4878,7 +5864,21 @@ function bindWorkspaceEvents() {
   document.getElementById("btnImportChatGpt")?.addEventListener("click", async () => {
     try {
       const res = await invoke("import_chatgpt_dialog");
-      if (res) showToast(`Imported ${res.imported} conversations into My Journal.`, "success");
+      if (res) {
+        scheduleIcloudSync();
+        showToast(`Imported ${res.imported} ChatGPT chats into Private Chat (${res.skipped_duplicates} already existed).`, "success");
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnImportClaude")?.addEventListener("click", async () => {
+    try {
+      const res = await invoke("import_claude_dialog");
+      if (res) {
+        scheduleIcloudSync();
+        showToast(`Imported ${res.imported} Claude chats into Private Chat (${res.skipped_duplicates} already existed).`, "success");
+      }
     } catch (err) {
       showToast(String(err), "error");
     }
@@ -5355,6 +6355,16 @@ function scrubAllSensitiveUiState() {
   state.transientGuide = null;
   state.isStreamingAi = false;
   state.streamingText = "";
+  state.chatThreads = [];
+  state.chatTrashedThreads = [];
+  state.activeChatThread = null;
+  state.chatSearchQuery = "";
+  state.chatPromptDraft = "";
+  state.chatStreaming = false;
+  state.chatStreamingText = "";
+  state.attachableNotes = [];
+  state.homeBoxAiStatus = null;
+  state.homeBoxProbing = false;
   state.memoryOverview = null;
   state.relatedMemories = [];
   state.memoryDrawerOpen = false;
@@ -5437,6 +6447,15 @@ listenEvent("ai-token", (ev) => {
   if (el) el.textContent = state.streamingText;
 });
 
+listenEvent("chat-token", (ev) => {
+  if (!state.chatStreaming) return;
+  state.chatStreamingText += String(ev.payload || "");
+  const el = document.getElementById("chatStreamingBody");
+  if (el) el.innerHTML = renderSafeMarkdown(state.chatStreamingText);
+  const scroller = document.getElementById("chatMessagesScroll");
+  if (scroller) scroller.scrollTop = scroller.scrollHeight;
+});
+
 listenEvent("ai-weekly-token", (ev) => {
   if (!state.modal || state.modal.type !== "weekly" || state.modal.summary) return;
   state.streamingText += String(ev.payload || "");
@@ -5499,14 +6518,14 @@ document.addEventListener("visibilitychange", () => {
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    !state.dirty &&
-    state.selectedId
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
     state.draftBody = "";
     state.attachments = [];
     state.diskProof = null;
+    if (!state.chatStreaming) state.activeChatThread = null;
     render();
     return;
   }
@@ -5524,14 +6543,14 @@ window.addEventListener("blur", () => {
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    !state.dirty &&
-    state.selectedId
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
     state.draftBody = "";
     state.attachments = [];
     state.diskProof = null;
+    if (!state.chatStreaming) state.activeChatThread = null;
     render();
   }
 });

@@ -41,6 +41,8 @@ struct RelayState {
     service_name: String,
     /// Authoritative clock override strictly for deterministic unit tests (never settable via HTTP).
     test_clock_day: Option<u64>,
+    /// Optional loopback AI port override strictly for deterministic LAN GPU tests.
+    test_ai_port: Option<u16>,
 }
 
 impl RelayState {
@@ -83,6 +85,7 @@ impl RelayState {
             hsm_gates: HashMap::new(),
             service_name,
             test_clock_day: None,
+            test_ai_port: None,
         })
     }
 
@@ -441,6 +444,29 @@ fn lock_state(state: &Arc<Mutex<RelayState>>) -> std::sync::MutexGuard<'_, Relay
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn home_box_local_ai_config(
+    state: &Arc<Mutex<RelayState>>,
+    preferred_model: Option<String>,
+) -> vahren_vault::local_ai::LocalAiConfig {
+    let mut cfg = vahren_vault::local_ai::LocalAiConfig {
+        preferred_model,
+        ..vahren_vault::local_ai::LocalAiConfig::default()
+    };
+    if let Some(port) = lock_state(state).test_ai_port {
+        cfg.ollama_port = 1;
+        cfg.openai_compat_ports = vec![port];
+        return cfg;
+    }
+    if let Ok(port_str) = std::env::var("VAHREN_NODE_AI_PORT")
+        && let Ok(port) = port_str.trim().parse::<u16>()
+        && port > 0
+    {
+        cfg.ollama_port = 1;
+        cfg.openai_compat_ports = vec![port];
+    }
+    cfg
+}
+
 fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     let Ok((method, full_path, body)) = read_http_request(&mut stream) else {
         write_http_response(&mut stream, 400, "text/plain", b"Malformed HTTP request");
@@ -463,6 +489,75 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
         let h = lock_state(&state).health(local_ai_reachable);
         let json = serde_json::to_vec(&h).unwrap_or_default();
         write_http_response(&mut stream, 200, "application/json", &json);
+        return;
+    }
+
+    // Home Sanctuary Box LAN GPU AI endpoints: /v1/ai/models and /v1/ai/chat
+    // Proxies strictly to this Home Box's own 127.0.0.1 loopback LLM (zero prompt logging, zero DB persistence).
+    if path == "/v1/ai/models" && method == "GET" {
+        let cfg = home_box_local_ai_config(&state, None);
+        let status = vahren_vault::local_ai::probe_local_ai(&cfg);
+        let json = serde_json::to_vec(&status).unwrap_or_default();
+        write_http_response(&mut stream, 200, "application/json", &json);
+        return;
+    }
+
+    if path == "/v1/ai/chat" && method == "POST" {
+        #[derive(serde::Deserialize)]
+        struct LanChatReq {
+            #[serde(default)]
+            system_prompt: String,
+            #[serde(default)]
+            model: Option<String>,
+            messages: Vec<vahren_vault::local_ai::ChatTurn>,
+        }
+        let Ok(req) = serde_json::from_slice::<LanChatReq>(&body) else {
+            write_http_response(&mut stream, 400, "text/plain", b"Invalid LAN AI chat JSON");
+            return;
+        };
+        if req.messages.is_empty() {
+            write_http_response(&mut stream, 400, "text/plain", b"messages cannot be empty");
+            return;
+        }
+        let cfg = home_box_local_ai_config(&state, req.model);
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(180)));
+        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n";
+        if stream.write_all(header.as_bytes()).is_err() {
+            return;
+        }
+        let _ = stream.flush();
+
+        let cancel = AtomicBool::new(false);
+        let res = vahren_vault::local_ai::stream_local_chat_messages(
+            &req.system_prompt,
+            &req.messages,
+            &cfg,
+            &cancel,
+            |tok| {
+                let line = serde_json::json!({ "token": tok }).to_string() + "\n";
+                if stream.write_all(line.as_bytes()).is_err() || stream.flush().is_err() {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+            },
+        );
+        match res {
+            Ok(done) => {
+                let tail = serde_json::json!({
+                    "done": true,
+                    "model": done.model,
+                    "engine": format!("home-box ({})", done.engine),
+                    "cancelled": done.cancelled
+                })
+                .to_string()
+                    + "\n";
+                let _ = stream.write_all(tail.as_bytes());
+            }
+            Err(err) => {
+                let tail = serde_json::json!({ "error": err }).to_string() + "\n";
+                let _ = stream.write_all(tail.as_bytes());
+            }
+        }
+        let _ = stream.flush();
         return;
     }
 
@@ -736,6 +831,11 @@ impl RunningRelayServer {
     /// Never exposed over HTTP.
     pub fn set_test_clock_day(&self, day: Option<u64>) {
         lock_state(&self.state).test_clock_day = day;
+    }
+
+    /// Sets a loopback LLM test port strictly for deterministic Home Box LAN GPU tests.
+    pub fn set_test_ai_port(&self, port: Option<u16>) {
+        lock_state(&self.state).test_ai_port = port;
     }
 
     pub fn stop(&mut self) {

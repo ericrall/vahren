@@ -1,0 +1,396 @@
+import Foundation
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// Single conversation turn passed to an on-device or Home Box LAN inference engine.
+public struct ChatTurnInput: Codable, Sendable, Equatable {
+    public let role: String
+    public let content: String
+
+    public init(role: String, content: String) {
+        self.role = role
+        self.content = content
+    }
+}
+
+/// Completed assistant response returned by on-device Apple Foundation Models or Home Box LAN GPU.
+public struct LocalChatCompletion: Sendable, Equatable {
+    public let response: String
+    public let model: String
+    public let tier: ChatInferenceTier
+    public let engine: String
+
+    public init(response: String, model: String, tier: ChatInferenceTier, engine: String) {
+        self.response = response
+        self.model = model
+        self.tier = tier
+        self.engine = engine
+    }
+}
+
+/// Response payload matching Rust `vahren_vault::local_ai::LocalAiStatus` returned by `GET /v1/ai/models`.
+public struct HomeBoxAIModelsStatus: Codable, Sendable, Equatable {
+    public let available: Bool
+    public let endpoint: String
+    public let activeModel: String?
+    public let models: [String]
+    public let detail: String
+
+    enum CodingKeys: String, CodingKey {
+        case available
+        case endpoint
+        case activeModel = "active_model"
+        case models
+        case detail
+    }
+
+    public init(
+        available: Bool,
+        endpoint: String,
+        activeModel: String?,
+        models: [String],
+        detail: String
+    ) {
+        self.available = available
+        self.endpoint = endpoint
+        self.activeModel = activeModel
+        self.models = models
+        self.detail = detail
+    }
+}
+
+public enum LocalChatError: LocalizedError, Sendable {
+    case appleFoundationUnavailable(String)
+    case homeBoxURLMissing
+    case homeBoxInvalidURL
+    case homeBoxBlockedInOfflineMode
+    case decoyModeForbidden
+    case homeBoxHTTPError(Int)
+    case homeBoxStreamError(String)
+    case emptyResponse
+
+    public var errorDescription: String? {
+        switch self {
+        case .appleFoundationUnavailable(let detail):
+            return detail
+        case .homeBoxURLMissing:
+            return "Set your Home Box LAN address in Settings -> Home Box before using Home Box GPU offload."
+        case .homeBoxInvalidURL:
+            return "Home Box address must be a valid http:// LAN or Tailscale URL."
+        case .homeBoxBlockedInOfflineMode:
+            return "Home Box LAN offload is blocked in Offline Phone mode. Use On-Device iPhone AI instead."
+        case .decoyModeForbidden:
+            return "Private Chat is unavailable in Travel Decoy mode."
+        case .homeBoxHTTPError(let code):
+            return "Home Box GPU returned HTTP \(code)."
+        case .homeBoxStreamError(let message):
+            return "Home Box GPU error: \(message)"
+        case .emptyResponse:
+            return "The local model returned an empty reply."
+        }
+    }
+}
+
+/// Pure-Swift volatile-RAM retriever over unlocked Vault Notes (zero disk index, zero temp files).
+public enum InRAMVaultRetriever {
+    private static let stopWords: Set<String> = [
+        "the", "and", "for", "with", "that", "this", "from", "have", "your", "about",
+        "into", "what", "when", "where", "which", "would", "could", "should", "there",
+        "their", "been", "were", "will", "just", "than", "then", "also", "some", "more",
+        "only", "very", "here", "make", "like", "know", "take", "over", "such", "does",
+    ]
+
+    public static func buildContext(
+        entries: [JournalEntry],
+        pinnedRecordIds: [String],
+        query: String,
+        useVaultMemory: Bool,
+        maxChars: Int = 6_000
+    ) -> (contextBlock: String, citations: [ChatCitation]) {
+        let notes = entries.filter { !ChatThreadCodec.isChatEntry($0) }
+        guard !notes.isEmpty else { return ("", []) }
+
+        var blocks: [String] = []
+        var citations: [ChatCitation] = []
+        var usedChars = 0
+        var seenIds: Set<String> = []
+
+        func appendSource(note: JournalEntry, label: String, maxSnippetChars: Int) {
+            guard !seenIds.contains(note.id), usedChars < maxChars else { return }
+            let remaining = maxChars - usedChars
+            guard remaining > 120 else { return }
+            let trimmedBody = note.body.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedBody.isEmpty else { return }
+            let clip = String(trimmedBody.prefix(min(maxSnippetChars, remaining - 80)))
+            let header = "[\(label): \(note.title)]"
+            let block = "\(header)\n\(clip)"
+            blocks.append(block)
+            usedChars += block.count
+            seenIds.insert(note.id)
+
+            let shortSnippet = clip
+                .components(separatedBy: .whitespacesAndNewlines)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+            citations.append(ChatCitation(
+                recordId: note.id,
+                title: note.title,
+                snippet: String(shortSnippet.prefix(140))
+            ))
+        }
+
+        // 1. Explicitly pinned Vault Notes always take priority
+        let notesById = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
+        for pinId in pinnedRecordIds {
+            if let pinned = notesById[pinId] {
+                appendSource(note: pinned, label: "Pinned Vault Note", maxSnippetChars: 2_200)
+            }
+        }
+
+        // 2. Optional in-RAM lexical relevance scan across My Vault
+        if useVaultMemory {
+            let queryTerms = tokenize(query)
+            if !queryTerms.isEmpty {
+                let scored: [(JournalEntry, Double)] = notes.compactMap { note in
+                    guard !seenIds.contains(note.id) else { return nil }
+                    let score = lexicalScore(queryTerms: queryTerms, note: note)
+                    return score > 0 ? (note, score) : nil
+                }
+                .sorted { lhs, rhs in
+                    if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                    return lhs.0.updatedAt > rhs.0.updatedAt
+                }
+                for (note, _) in scored.prefix(4) {
+                    appendSource(note: note, label: "Vault Memory", maxSnippetChars: 1_200)
+                }
+            }
+        }
+
+        return (blocks.joined(separator: "\n\n"), citations)
+    }
+
+    private static func tokenize(_ text: String) -> [String] {
+        text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 3 && !stopWords.contains($0) }
+    }
+
+    private static func lexicalScore(queryTerms: [String], note: JournalEntry) -> Double {
+        let titleTokens = Set(tokenize(note.title))
+        let tagTokens = Set(note.tags.map { $0.lowercased() })
+        let bodyTokens = tokenize(note.body)
+        guard !bodyTokens.isEmpty || !titleTokens.isEmpty else { return 0 }
+
+        var counts: [String: Int] = [:]
+        for tok in bodyTokens {
+            counts[tok, default: 0] += 1
+        }
+        let docLenNorm = max(1.0, log(Double(bodyTokens.count + 10)))
+        var score = 0.0
+        for term in Set(queryTerms) {
+            if titleTokens.contains(term) { score += 3.0 }
+            if tagTokens.contains(term) { score += 2.5 }
+            if let tf = counts[term] {
+                score += (Double(min(tf, 6)) * 1.4) / docLenNorm
+            }
+        }
+        return score
+    }
+}
+
+/// Strictly on-device Apple Foundation Models wrapper (`iOS 26+` / `macOS 26+`), explicitly bound to
+/// `SystemLanguageModel.default` (never Private Cloud Compute) so it works 100% offline.
+public enum AppleFoundationChatEngine {
+    public struct Availability: Sendable, Equatable {
+        public let isAvailable: Bool
+        public let detail: String
+
+        public init(isAvailable: Bool, detail: String) {
+            self.isAvailable = isAvailable
+            self.detail = detail
+        }
+    }
+
+    public static func checkAvailability() -> Availability {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            switch SystemLanguageModel.default.availability {
+            case .available:
+                return Availability(
+                    isAvailable: true,
+                    detail: "On-device Apple Foundation Model is ready (100% offline)."
+                )
+            case .unavailable(let reason):
+                return Availability(
+                    isAvailable: false,
+                    detail: "On-device Apple Foundation Model is unavailable on this device (\(String(describing: reason))). You can still use Home Box LAN GPU offload or sync chats from your Mac."
+                )
+            }
+        }
+        #endif
+        return Availability(
+            isAvailable: false,
+            detail: "On-device Apple Foundation Models require iOS 26+ with Apple Intelligence hardware. You can still use Home Box LAN GPU offload or sync encrypted chats from your Mac."
+        )
+    }
+
+    public static func streamChat(
+        systemPrompt: String,
+        turns: [ChatTurnInput],
+        onSnapshot: @Sendable (String) async -> Void
+    ) async throws -> LocalChatCompletion {
+        #if canImport(FoundationModels)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            let status = checkAvailability()
+            guard status.isAvailable else {
+                throw LocalChatError.appleFoundationUnavailable(status.detail)
+            }
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default,
+                instructions: systemPrompt
+            )
+            let composedPrompt = composeMultiTurnPrompt(turns)
+            var latest = ""
+            let stream = session.streamResponse(to: composedPrompt)
+            for try await snapshot in stream {
+                try Task.checkCancellation()
+                latest = snapshot.content
+                await onSnapshot(latest)
+            }
+            let trimmed = latest.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                throw LocalChatError.emptyResponse
+            }
+            return LocalChatCompletion(
+                response: trimmed,
+                model: "Apple On-Device Model",
+                tier: .appleFoundation,
+                engine: "apple-foundation-models (offline)"
+            )
+        }
+        #endif
+        throw LocalChatError.appleFoundationUnavailable(checkAvailability().detail)
+    }
+
+    static func composeMultiTurnPrompt(_ turns: [ChatTurnInput]) -> String {
+        guard turns.count > 1 else {
+            return turns.last?.content ?? ""
+        }
+        let history = turns.dropLast().suffix(10)
+        var parts: [String] = ["Conversation so far:"]
+        for t in history {
+            let speaker = t.role == "assistant" ? "Assistant" : "User"
+            parts.append("\(speaker): \(t.content)")
+        }
+        if let latest = turns.last {
+            parts.append("\nLatest message from User:\n\(latest.content)")
+        }
+        return parts.joined(separator: "\n")
+    }
+}
+
+/// Streaming client for the user's own Home Box (`vahren-node` / `vahren-relay`) LAN GPU endpoints
+/// (`GET /v1/ai/models` and NDJSON `POST /v1/ai/chat`).
+public struct HomeBoxLANChatClient: Sendable {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    public func probe(baseURL: String) async throws -> HomeBoxAIModelsStatus {
+        let endpoint = try normalizedURL(baseURL: baseURL, path: "/v1/ai/models")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 5
+        let (data, response) = try await session.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw LocalChatError.homeBoxHTTPError(http.statusCode)
+        }
+        return try JSONDecoder().decode(HomeBoxAIModelsStatus.self, from: data)
+    }
+
+    public func streamChat(
+        baseURL: String,
+        systemPrompt: String,
+        turns: [ChatTurnInput],
+        preferredModel: String? = nil,
+        onSnapshot: @Sendable (String) async -> Void
+    ) async throws -> LocalChatCompletion {
+        let endpoint = try normalizedURL(baseURL: baseURL, path: "/v1/ai/chat")
+        var req = URLRequest(url: endpoint)
+        req.httpMethod = "POST"
+        req.timeoutInterval = 180
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        struct WireRequest: Encodable {
+            let system_prompt: String
+            let model: String?
+            let messages: [ChatTurnInput]
+        }
+        struct StreamLine: Decodable {
+            let token: String?
+            let done: Bool?
+            let model: String?
+            let engine: String?
+            let error: String?
+        }
+
+        req.httpBody = try JSONEncoder().encode(WireRequest(
+            system_prompt: systemPrompt,
+            model: preferredModel,
+            messages: turns
+        ))
+
+        let (bytes, response) = try await session.bytes(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw LocalChatError.homeBoxHTTPError(http.statusCode)
+        }
+
+        var accumulated = ""
+        var resolvedModel = preferredModel ?? "home-box-llm"
+        var resolvedEngine = "home-box-lan"
+
+        for try await rawLine in bytes.lines {
+            try Task.checkCancellation()
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { continue }
+            guard let frame = try? JSONDecoder().decode(StreamLine.self, from: data) else { continue }
+            if let err = frame.error, !err.isEmpty {
+                throw LocalChatError.homeBoxStreamError(err)
+            }
+            if let tok = frame.token, !tok.isEmpty {
+                accumulated += tok
+                await onSnapshot(accumulated)
+            }
+            if frame.done == true {
+                if let m = frame.model, !m.isEmpty { resolvedModel = m }
+                if let e = frame.engine, !e.isEmpty { resolvedEngine = e }
+                break
+            }
+        }
+
+        let finalReply = accumulated.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !finalReply.isEmpty else {
+            throw LocalChatError.emptyResponse
+        }
+        return LocalChatCompletion(
+            response: finalReply,
+            model: resolvedModel,
+            tier: .homeBoxLan,
+            engine: resolvedEngine
+        )
+    }
+
+    private func normalizedURL(baseURL: String, path: String) throws -> URL {
+        let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !trimmed.isEmpty else { throw LocalChatError.homeBoxURLMissing }
+        guard trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://"),
+              let url = URL(string: trimmed + path)
+        else {
+            throw LocalChatError.homeBoxInvalidURL
+        }
+        return url
+    }
+}

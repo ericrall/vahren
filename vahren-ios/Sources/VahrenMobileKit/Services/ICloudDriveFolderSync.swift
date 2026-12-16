@@ -63,9 +63,9 @@ public struct ReplicatedJournalEntry: Sendable, Equatable {
     public let lamportTs: UInt64
     public let deviceId: String
     public var title: String
-    public let body: String
+    public var body: String
     public let tags: [String]
-    public let updatedAt: UInt64
+    public var updatedAt: UInt64
     public let deleted: Bool
 }
 
@@ -629,11 +629,25 @@ public enum ICloudDriveFolderSync {
                 return a.revHash > b.revHash
             }
 
-            let winner = frontier.removeFirst()
-            entries[winner.recordId] = winner
+            var winner = frontier.removeFirst()
 
+            var unmergedLosers: [ReplicatedJournalEntry] = []
             for loser in frontier {
                 if loser.deleted { continue }
+                if !winner.deleted,
+                   let mergedBody = ChatThreadCodec.tryMergeChatBodies(
+                       primary: winner.body,
+                       secondary: loser.body
+                   ) {
+                    winner.body = mergedBody
+                    winner.updatedAt = max(winner.updatedAt, loser.updatedAt)
+                    continue
+                }
+                unmergedLosers.append(loser)
+            }
+            entries[winner.recordId] = winner
+
+            for loser in unmergedLosers {
                 let differs = winner.deleted
                     || winner.title != loser.title
                     || winner.body != loser.body

@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod burst_ai;
+pub mod chat;
 pub mod counsel;
 pub mod crypto;
 pub mod export;
@@ -26,6 +27,12 @@ use std::sync::atomic::AtomicBool;
 use serde::{Deserialize, Serialize};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::chat::{
+    CHAT_THREAD_TAG, ChatCitation, ChatInferenceTier, ChatRole, ChatThreadPayload,
+    ChatThreadSummary, ChatThreadView, ChatTurnResult, decode_chat_thread_body,
+    derive_thread_title_from_prompt, encode_chat_thread_body, is_chat_record, make_chat_message,
+    new_chat_thread_id, summarize_chat_record, view_chat_record,
+};
 use crate::counsel::{
     CounselExportSummary, CounselRecipientRole, seal_counsel_handoff,
 };
@@ -35,8 +42,9 @@ use crate::crypto::{
     seal_touchid_root_wrap, seal_touchid_root_wrap_with_kek,
 };
 use crate::memory::{
-    MemoryMatch, MemoryOverview, PrivateContextWindow, build_memory_overview,
-    build_private_context_window, find_related_memories,
+    MemoryMatch, MemoryOverview, PrivateContextWindow, build_chat_rag_context,
+    build_memory_overview, build_private_context_window, extract_attachment_text_in_ram,
+    find_related_memories,
 };
 use crate::export::{SovereignExportSummary, export_json_to_path, export_markdown_to_path};
 use crate::heirloom::{
@@ -767,6 +775,10 @@ impl SanctuaryVault {
         probe_local_ai(&self.ai_config)
     }
 
+    pub fn local_ai_config(&self) -> LocalAiConfig {
+        self.ai_config.clone()
+    }
+
     pub fn reflect_on_entry(
         &self,
         chamber: &str,
@@ -908,6 +920,377 @@ impl SanctuaryVault {
             4,
             1200,
         ))
+    }
+
+    // -------------------------------------------------------------------------
+    // First-Class Multi-Turn Encrypted Private AI Chat (`VHRNCHAT1`)
+    // -------------------------------------------------------------------------
+
+    /// Lists all active and trashed encrypted chat threads inside `Inner Hearth`.
+    /// Honors Assume-Spyware Mode (`high_isolation_mode`) by omitting message previews from lists.
+    pub fn list_chat_threads(&self) -> Result<(Vec<ChatThreadSummary>, Vec<ChatThreadSummary>), String> {
+        let keys = self.require_real_keys()?;
+        let high_iso = self.store.load_real_config(keys)?.high_isolation_mode;
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        let active: Vec<ChatThreadSummary> = listed
+            .records
+            .iter()
+            .filter(|r| is_chat_record(r))
+            .map(|r| summarize_chat_record(r, high_iso))
+            .collect();
+        let trashed: Vec<ChatThreadSummary> = listed
+            .trashed_records
+            .iter()
+            .filter(|r| is_chat_record(r))
+            .map(|r| summarize_chat_record(r, high_iso))
+            .collect();
+        Ok((active, trashed))
+    }
+
+    /// Loads and decrypts a single encrypted `VHRNCHAT1` conversation thread.
+    pub fn open_chat_thread(&self, thread_id: &str) -> Result<ChatThreadView, String> {
+        let keys = self.require_real_keys()?;
+        let rec = self
+            .store
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        Ok(view_chat_record(&rec))
+    }
+
+    /// Creates a new empty encrypted `VHRNCHAT1` chat thread.
+    pub fn create_chat_thread(
+        &self,
+        title: Option<String>,
+        model_hint: Option<String>,
+        use_vault_memory: bool,
+    ) -> Result<ChatThreadView, String> {
+        let keys = self.require_real_keys()?;
+        let thread_id = new_chat_thread_id();
+        let clean_title = title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "New Private Chat".to_string());
+        let payload = ChatThreadPayload {
+            format: "VHRNCHAT1".into(),
+            model_hint,
+            use_vault_memory,
+            pinned_record_ids: Vec::new(),
+            source_external_id: None,
+            messages: Vec::new(),
+        };
+        let body = encode_chat_thread_body(&payload)?;
+        let rec = self.store.upsert_record(
+            keys,
+            RecordDraft {
+                chamber: CHAMBER_INNER_HEARTH,
+                existing_id: Some(&thread_id),
+                title: clean_title,
+                body,
+                use_pbee: false,
+                reflections: Vec::new(),
+                tags: vec![CHAT_THREAD_TAG.into()],
+                created_at_override: None,
+                trashed_at: None,
+            },
+        )?;
+        Ok(view_chat_record(&rec))
+    }
+
+    /// Updates a chat thread's title, Vault Memory toggle, or pinned Vault Note IDs.
+    pub fn update_chat_thread_settings(
+        &self,
+        thread_id: &str,
+        title: Option<String>,
+        use_vault_memory: Option<bool>,
+        pinned_record_ids: Option<Vec<String>>,
+        model_hint: Option<String>,
+    ) -> Result<ChatThreadView, String> {
+        let keys = self.require_real_keys()?;
+        let rec = self
+            .store
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
+        if let Some(v) = use_vault_memory {
+            payload.use_vault_memory = v;
+        }
+        if let Some(pins) = pinned_record_ids {
+            payload.pinned_record_ids = pins;
+        }
+        if let Some(mh) = model_hint {
+            let trimmed = mh.trim().to_string();
+            payload.model_hint = if trimmed.is_empty() { None } else { Some(trimmed) };
+        }
+        let next_title = title
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or(rec.title);
+        let body = encode_chat_thread_body(&payload)?;
+        let saved = self.store.upsert_record(
+            keys,
+            RecordDraft {
+                chamber: CHAMBER_INNER_HEARTH,
+                existing_id: Some(&rec.id),
+                title: next_title,
+                body,
+                use_pbee: false,
+                reflections: rec.reflections,
+                tags: if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
+                    rec.tags
+                } else {
+                    let mut t = rec.tags;
+                    t.push(CHAT_THREAD_TAG.into());
+                    t
+                },
+                created_at_override: Some(rec.created_at),
+                trashed_at: rec.trashed_at,
+            },
+        )?;
+        Ok(view_chat_record(&saved))
+    }
+
+    /// Moves a chat thread to Trash (or permanently shreds it when `permanent == true`).
+    pub fn delete_chat_thread(&self, thread_id: &str, permanent: bool) -> Result<(), String> {
+        let keys = self.require_real_keys()?;
+        if permanent {
+            let _ = self
+                .store
+                .permanently_shred_record(keys, CHAMBER_INNER_HEARTH, thread_id)?;
+        } else {
+            let _ = self
+                .store
+                .trash_record(keys, CHAMBER_INNER_HEARTH, thread_id)?;
+        }
+        Ok(())
+    }
+
+    /// Prepares the multi-turn system prompt, history turns, and volatile-RAM Vault & PDF RAG
+    /// citations for a chat turn, persisting the user's message immediately before inference runs.
+    pub fn prepare_chat_turn(
+        &self,
+        thread_id: &str,
+        user_prompt: &str,
+        use_vault_memory: bool,
+        pinned_record_ids: &[String],
+    ) -> Result<(ChatThreadView, String, Vec<crate::local_ai::ChatTurn>, Vec<ChatCitation>), String> {
+        let keys = self.require_real_keys()?;
+        let trimmed_prompt = user_prompt.trim();
+        if trimmed_prompt.is_empty() {
+            return Err("Enter a message before sending.".into());
+        }
+        let rec = self
+            .store
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
+        payload.use_vault_memory = use_vault_memory;
+        payload.pinned_record_ids = pinned_record_ids.to_vec();
+
+        let should_retitle = payload.messages.is_empty()
+            && (rec.title == "New Private Chat" || rec.title == "Private Chat" || rec.title.trim().is_empty());
+        let next_title = if should_retitle {
+            derive_thread_title_from_prompt(trimmed_prompt)
+        } else {
+            rec.title.clone()
+        };
+
+        let user_msg = make_chat_message(
+            ChatRole::User,
+            trimmed_prompt.to_string(),
+            None,
+            None,
+            Vec::new(),
+        );
+        payload.messages.push(user_msg);
+
+        let body = encode_chat_thread_body(&payload)?;
+        let saved = self.store.upsert_record(
+            keys,
+            RecordDraft {
+                chamber: CHAMBER_INNER_HEARTH,
+                existing_id: Some(&rec.id),
+                title: next_title,
+                body,
+                use_pbee: false,
+                reflections: rec.reflections,
+                tags: if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
+                    rec.tags
+                } else {
+                    let mut t = rec.tags;
+                    t.push(CHAT_THREAD_TAG.into());
+                    t
+                },
+                created_at_override: Some(rec.created_at),
+                trashed_at: None,
+            },
+        )?;
+
+        // Build strictly in-RAM Vault & PDF RAG context (zero disk indexes or temp files)
+        let cfg = self.store.load_real_config(keys)?;
+        let mut rag_block = String::new();
+        let mut citations: Vec<ChatCitation> = Vec::new();
+        if use_vault_memory || !pinned_record_ids.is_empty() {
+            let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+            let mut pinned_att_texts: Vec<(String, String, String)> = Vec::new();
+            for pid in pinned_record_ids {
+                if let Ok(atts) = self.store.list_attachments(keys, CHAMBER_INNER_HEARTH, pid) {
+                    for meta in atts.into_iter().take(4) {
+                        if let Ok((m, bytes)) =
+                            self.store.read_attachment_bytes(keys, CHAMBER_INNER_HEARTH, &meta.id)
+                            && let Ok(text) =
+                                extract_attachment_text_in_ram(&m.filename, &m.mime_type, &bytes)
+                        {
+                            pinned_att_texts.push((pid.clone(), m.filename, text));
+                        }
+                    }
+                }
+            }
+            let (block, cites) = build_chat_rag_context(
+                &listed.records,
+                pinned_record_ids,
+                &pinned_att_texts,
+                trimmed_prompt,
+                use_vault_memory,
+                cfg.high_isolation_mode,
+                9_000,
+            );
+            rag_block = block;
+            citations = cites;
+        }
+
+        let mut system_prompt = String::from(
+            "You are Vahren Private AI, running privately for the user with zero cloud logging or training. Be clear, direct, accurate, and grounded. Do not invent facts or claim legal/medical privilege. When private vault excerpts are provided below, ground your answer in them and cite their titles naturally.",
+        );
+        if !rag_block.is_empty() {
+            system_prompt.push_str("\n\n--- PRIVATE VAULT CONTEXT (LOCAL RAM ONLY) ---\n");
+            system_prompt.push_str(&rag_block);
+        }
+
+        // Keep up to the most recent 24 turns to fit cleanly within 16K-32K context windows
+        let start = payload.messages.len().saturating_sub(24);
+        let turns: Vec<crate::local_ai::ChatTurn> = payload.messages[start..]
+            .iter()
+            .map(|m| crate::local_ai::ChatTurn {
+                role: match m.role {
+                    ChatRole::User => "user".into(),
+                    ChatRole::Assistant => "assistant".into(),
+                    ChatRole::System => "system".into(),
+                },
+                content: m.content.clone(),
+            })
+            .collect();
+
+        Ok((view_chat_record(&saved), system_prompt, turns, citations))
+    }
+
+    /// Commits a completed assistant reply into the encrypted `VHRNCHAT1` chat thread.
+    #[allow(clippy::too_many_arguments)]
+    pub fn commit_assistant_reply(
+        &self,
+        thread_id: &str,
+        reply_text: String,
+        model: String,
+        tier: ChatInferenceTier,
+        citations: Vec<ChatCitation>,
+        cancelled: bool,
+        engine: String,
+    ) -> Result<ChatTurnResult, String> {
+        let keys = self.require_real_keys()?;
+        let rec = self
+            .store
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
+        let assistant_msg = make_chat_message(
+            ChatRole::Assistant,
+            reply_text,
+            Some(model),
+            Some(tier),
+            citations,
+        );
+        payload.messages.push(assistant_msg.clone());
+        let body = encode_chat_thread_body(&payload)?;
+        let saved = self.store.upsert_record(
+            keys,
+            RecordDraft {
+                chamber: CHAMBER_INNER_HEARTH,
+                existing_id: Some(&rec.id),
+                title: rec.title,
+                body,
+                use_pbee: false,
+                reflections: rec.reflections,
+                tags: rec.tags,
+                created_at_override: Some(rec.created_at),
+                trashed_at: None,
+            },
+        )?;
+        Ok(ChatTurnResult {
+            thread: view_chat_record(&saved),
+            assistant_message: assistant_msg,
+            cancelled,
+            engine,
+        })
+    }
+
+    /// Promotes one assistant reply (or full exchange) into a standalone encrypted Vault Note.
+    pub fn promote_chat_message_to_note(
+        &self,
+        thread_id: &str,
+        message_id: &str,
+    ) -> Result<JournalRecord, String> {
+        let keys = self.require_real_keys()?;
+        let rec = self
+            .store
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let payload = decode_chat_thread_body(&rec.body)
+            .ok_or_else(|| "Selected record is not a chat thread.".to_string())?;
+        let msg = payload
+            .messages
+            .iter()
+            .find(|m| m.id == message_id)
+            .ok_or_else(|| "Chat message not found.".to_string())?;
+        let note_title = format!("From Chat: {}", rec.title);
+        self.store.upsert_record(
+            keys,
+            RecordDraft {
+                chamber: CHAMBER_INNER_HEARTH,
+                existing_id: None,
+                title: note_title,
+                body: msg.content.clone(),
+                use_pbee: false,
+                reflections: Vec::new(),
+                tags: vec!["from-chat".into()],
+                created_at_override: None,
+                trashed_at: None,
+            },
+        )
+    }
+
+    /// Imports an Anthropic Claude `conversations.json` export 100% offline as encrypted chats.
+    pub fn import_claude_export(&self, path: impl AsRef<Path>) -> Result<ImportSummary, String> {
+        let keys = self.require_real_keys()?;
+        crate::import::import_claude_export(&self.store, keys, path.as_ref())
+    }
+
+    /// Returns lightweight metadata for non-chat Vault Notes (plus attachment counts) so the
+    /// Private Chat "Attach Note / PDF" picker can list selectable private sources cleanly.
+    pub fn list_attachable_vault_notes(&self) -> Result<Vec<(String, String, usize, u64)>, String> {
+        let keys = self.require_real_keys()?;
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        let mut out = Vec::new();
+        for rec in listed.records {
+            if is_chat_record(&rec) {
+                continue;
+            }
+            let att_count = self
+                .store
+                .list_attachments(keys, CHAMBER_INNER_HEARTH, &rec.id)
+                .map(|v| v.len())
+                .unwrap_or(0);
+            out.push((rec.id, rec.title, att_count, rec.updated_at));
+        }
+        Ok(out)
     }
 
     /// Exports selected entries + their attachments into a standalone `*.vahren-counsel` encrypted
@@ -2145,5 +2528,142 @@ mod tests {
         let fresh = vault.create_sanctuary("fresh-start-pass", None).unwrap();
         assert!(fresh.initialized);
         assert!(fresh.unlocked);
+    }
+
+    #[test]
+    fn encrypted_multi_turn_chat_rag_streaming_and_chatgpt_claude_import_end_to_end() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let dir = tempdir().unwrap();
+        let db_path = dir.path().join("chat-vault.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db_path, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("chat-master-pass", None).unwrap();
+
+        // 1. Add a private Vault Note + synthetic PDF attachment
+        let note = vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Lease Agreement Notes".into(),
+                "Landlord notice period is 60 days prior to renewal date.".into(),
+                false,
+            )
+            .unwrap();
+        let pdf_path = dir.path().join("lease.pdf");
+        std::fs::write(
+            &pdf_path,
+            b"%PDF-1.4\n1 0 obj\n<< /Length 64 >>\nstream\nBT (Security deposit is $3200 held in escrow.) Tj ET\nendstream\nendobj\n%%EOF\n",
+        )
+        .unwrap();
+        vault
+            .add_attachment(CHAMBER_INNER_HEARTH, &note.id, &pdf_path)
+            .unwrap();
+
+        // 2. Start an ephemeral mock OpenAI-compatible 127.0.0.1 server
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let srv = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 8192];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]);
+                if req.starts_with("GET /v1/models") {
+                    let body = r#"{"data":[{"id":"qwen3-8b-mock"}]}"#;
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                } else {
+                    assert!(req.contains("60 days"));
+                    assert!(req.contains("$3200"));
+                    let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Your lease requires \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"60 days notice and $3200 deposit.\"}}]}\n\ndata: [DONE]\n\n";
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        sse.len(),
+                        sse
+                    );
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            }
+        });
+
+        // 3. Create thread, prepare RAG turn, stream completion, commit reply, promote to note
+        let thread = vault.create_chat_thread(None, None, true).unwrap();
+        let (_pre, sys_prompt, turns, cites) = vault
+            .prepare_chat_turn(&thread.id, "What is my deposit and notice period?", true, std::slice::from_ref(&note.id))
+            .unwrap();
+        assert_eq!(cites.len(), 2);
+
+        let cfg = crate::local_ai::LocalAiConfig {
+            ollama_port: 1,
+            openai_compat_ports: vec![port],
+            preferred_model: None,
+        };
+        let cancel = AtomicBool::new(false);
+        let mut streamed = String::new();
+        let comp = crate::local_ai::stream_local_chat_messages(
+            &sys_prompt,
+            &turns,
+            &cfg,
+            &cancel,
+            |tok| streamed.push_str(tok),
+        )
+        .unwrap();
+        srv.join().unwrap();
+        assert_eq!(streamed, "Your lease requires 60 days notice and $3200 deposit.");
+
+        let committed = vault
+            .commit_assistant_reply(
+                &thread.id,
+                comp.response,
+                comp.model,
+                ChatInferenceTier::OnDeviceSilicon,
+                cites,
+                comp.cancelled,
+                comp.engine,
+            )
+            .unwrap();
+        assert_eq!(committed.thread.payload.messages.len(), 2);
+        assert_eq!(committed.thread.title, "What is my deposit and notice period?");
+
+        let promoted = vault
+            .promote_chat_message_to_note(&thread.id, &committed.assistant_message.id)
+            .unwrap();
+        assert!(promoted.body.contains("60 days notice"));
+
+        // 4. Import ChatGPT & Claude conversations.json into resumable threads with deduplication
+        let cgpt_path = dir.path().join("chatgpt.json");
+        std::fs::write(
+            &cgpt_path,
+            r#"[{"id":"cg-1","title":"Tax Strategy","create_time":1750000000,"current_node":"n2","mapping":{"n1":{"parent":null,"message":{"id":"m1","author":{"role":"user"},"create_time":1750000001,"content":{"parts":["Check Q4 estimated tax"]}}},"n2":{"parent":"n1","message":{"id":"m2","author":{"role":"assistant"},"create_time":1750000002,"metadata":{"model_slug":"gpt-5"},"content":{"parts":["Review safe harbor rules."]}}}}}]"#,
+        )
+        .unwrap();
+        let s1 = vault.import_chatgpt_export(&cgpt_path).unwrap();
+        assert_eq!(s1.imported, 1);
+        let s1_dup = vault.import_chatgpt_export(&cgpt_path).unwrap();
+        assert_eq!(s1_dup.imported, 0);
+        assert_eq!(s1_dup.skipped_duplicates, 1);
+
+        let claude_path = dir.path().join("claude.json");
+        std::fs::write(
+            &claude_path,
+            r#"[{"uuid":"cl-1","name":"Doctor Prep","created_at":"2026-06-15T10:00:00Z","chat_messages":[{"uuid":"cm1","sender":"human","text":"Questions for cardiologist?","created_at":"2026-06-15T10:01:00Z"},{"uuid":"cm2","sender":"assistant","text":"Ask about baseline ECG and lab cadence.","created_at":"2026-06-15T10:02:00Z"}]}]"#,
+        )
+        .unwrap();
+        let s2 = vault.import_claude_export(&claude_path).unwrap();
+        assert_eq!(s2.imported, 1);
+        let s2_dup = vault.import_claude_export(&claude_path).unwrap();
+        assert_eq!(s2_dup.skipped_duplicates, 1);
+
+        let (active_threads, _) = vault.list_chat_threads().unwrap();
+        assert_eq!(active_threads.len(), 3);
+
+        // Forensic check: vault passes all uniform 512B/4KiB encryption invariants!
+        let audit = vault.store.forensic_audit().unwrap();
+        assert!(audit.passed_all_forensic_checks);
     }
 }

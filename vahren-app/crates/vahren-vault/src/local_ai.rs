@@ -104,6 +104,20 @@ pub struct WeeklyThreadSummary {
     pub body: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatTurn {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalChatCompletion {
+    pub engine: String,
+    pub model: String,
+    pub response: String,
+    pub cancelled: bool,
+}
+
 /// Returns true if a model identifier is clearly an embedding / rerank model unsuitable for chat.
 pub fn is_embedding_model(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -413,6 +427,318 @@ pub fn generate_weekly_thread(
     }
 }
 
+/// Streams a multi-turn private chat completion token-by-token strictly over `127.0.0.1` loopback
+/// (Ollama `/api/chat` or OpenAI-compatible `/v1/chat/completions` such as bundled `llama-server`
+/// or LM Studio) with instant `AtomicBool` cancellation.
+pub fn stream_local_chat_messages(
+    system_prompt: &str,
+    turns: &[ChatTurn],
+    config: &LocalAiConfig,
+    cancel: &AtomicBool,
+    mut on_token: impl FnMut(&str),
+) -> Result<LocalChatCompletion, String> {
+    let status = probe_local_ai(config);
+    let mut messages: Vec<Value> = Vec::with_capacity(turns.len() + 1);
+    if !system_prompt.trim().is_empty() {
+        messages.push(serde_json::json!({
+            "role": "system",
+            "content": system_prompt,
+        }));
+    }
+    for turn in turns {
+        messages.push(serde_json::json!({
+            "role": turn.role,
+            "content": turn.content,
+        }));
+    }
+
+    match status.kind {
+        LocalAiKind::Ollama => {
+            let model = status.active_model.unwrap_or_else(|| "qwen3:8b".into());
+            let (text, cancelled) =
+                stream_ollama_chat(config.ollama_port, &model, &messages, cancel, &mut on_token)?;
+            if text.trim().is_empty() && !cancelled {
+                return Err("Local Ollama server returned an empty response.".into());
+            }
+            Ok(LocalChatCompletion {
+                engine: "ollama (127.0.0.1 loopback)".into(),
+                model,
+                response: text.trim().to_string(),
+                cancelled,
+            })
+        }
+        LocalAiKind::OpenAiCompat => {
+            let port = parse_loopback_port(&status.endpoint).unwrap_or(18434);
+            let model = status.active_model.unwrap_or_else(|| "local-model".into());
+            let (text, cancelled) =
+                stream_openai_messages(port, &model, &messages, cancel, &mut on_token)?;
+            if text.trim().is_empty() && !cancelled {
+                return Err("Local AI engine returned an empty response.".into());
+            }
+            Ok(LocalChatCompletion {
+                engine: format!("local-llm (127.0.0.1:{port})"),
+                model,
+                response: text.trim().to_string(),
+                cancelled,
+            })
+        }
+        LocalAiKind::OfflinePrompts => Err(
+            "No local AI model is running yet. Click Download & Start Local Model above (zero terminal required), or start Ollama / LM Studio on this Mac."
+                .into(),
+        ),
+    }
+}
+
+fn stream_ollama_chat(
+    port: u16,
+    model: &str,
+    messages: &[Value],
+    cancel: &AtomicBool,
+    on_token: &mut impl FnMut(&str),
+) -> Result<(String, bool), String> {
+    let req_json = serde_json::json!({
+        "model": model,
+        "messages": messages,
+        "stream": true,
+        "options": { "temperature": 0.45 }
+    });
+    let mut accumulated = String::new();
+    let mut cancelled = false;
+
+    loopback_stream_lines(port, "/api/chat", &req_json.to_string(), cancel, |line| {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(tok) = val
+                .pointer("/message/content")
+                .or_else(|| val.get("response"))
+                .and_then(|v| v.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+                return false;
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            return false;
+        }
+        true
+    })?;
+
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    Ok((accumulated, cancelled))
+}
+
+fn stream_openai_messages(
+    port: u16,
+    model: &str,
+    messages: &[Value],
+    cancel: &AtomicBool,
+    on_token: &mut impl FnMut(&str),
+) -> Result<(String, bool), String> {
+    let req_json = serde_json::json!({
+        "model": model,
+        "temperature": 0.45,
+        "stream": true,
+        "messages": messages
+    });
+    let mut accumulated = String::new();
+    let mut cancelled = false;
+
+    loopback_stream_lines(
+        port,
+        "/v1/chat/completions",
+        &req_json.to_string(),
+        cancel,
+        |line| {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                return true;
+            }
+            let json_str = trimmed.strip_prefix("data:").map(str::trim).unwrap_or(trimmed);
+            if json_str == "[DONE]" {
+                return false;
+            }
+            if let Ok(val) = serde_json::from_str::<Value>(json_str)
+                && let Some(tok) = val
+                    .pointer("/choices/0/delta/content")
+                    .or_else(|| val.pointer("/choices/0/message/content"))
+                    .and_then(|v| v.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if cancel.load(Ordering::Relaxed) {
+                cancelled = true;
+                return false;
+            }
+            true
+        },
+    )?;
+
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    Ok((accumulated, cancelled))
+}
+
+/// Parses an explicit user-configured Home Box HTTP URL (`http://host:port`) into `(host, port)`.
+fn parse_home_box_host_port(base_url: &str) -> Result<(String, u16), String> {
+    let trimmed = base_url.trim().trim_end_matches('/');
+    let rest = trimmed
+        .strip_prefix("http://")
+        .ok_or_else(|| "Home Box URL must start with http:// (LAN or Tailscale address).".to_string())?;
+    let authority = rest.split('/').next().unwrap_or("").trim();
+    if authority.is_empty() {
+        return Err("Home Box URL is missing a hostname or IP address.".into());
+    }
+    if let Some((h, p_str)) = authority.rsplit_once(':')
+        && !h.is_empty()
+        && let Ok(port) = p_str.parse::<u16>()
+    {
+        return Ok((h.to_string(), port));
+    }
+    Ok((authority.to_string(), 80))
+}
+
+/// Probes a user-configured Home Box (`vahren-node`) for available LAN GPU models (`GET /v1/ai/models`).
+pub fn probe_home_box_ai(base_url: &str) -> Result<LocalAiStatus, String> {
+    let (host, port) = parse_home_box_host_port(base_url)?;
+    let mut stream = TcpStream::connect((host.as_str(), port))
+        .map_err(|e| format!("Could not reach Home Box at {host}:{port}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(4)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(4)));
+    let req = format!(
+        "GET /v1/ai/models HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n"
+    );
+    stream
+        .write_all(req.as_bytes())
+        .map_err(|e| format!("Home Box AI probe write failed: {e}"))?;
+    let mut raw = Vec::new();
+    let _ = stream.read_to_end(&mut raw);
+    let text = String::from_utf8_lossy(&raw);
+    let (_, body) = text
+        .split_once("\r\n\r\n")
+        .ok_or_else(|| "Malformed HTTP response from Home Box AI probe.".to_string())?;
+    serde_json::from_str::<LocalAiStatus>(body)
+        .map_err(|e| format!("Invalid Home Box AI status JSON: {e}"))
+}
+
+/// Streams a multi-turn private chat completion from the user's own Home Box (`vahren-node`)
+/// over LAN / Tailscale (`POST /v1/ai/chat`, NDJSON streaming) with zero cloud dependency.
+pub fn stream_home_box_chat_messages(
+    base_url: &str,
+    system_prompt: &str,
+    turns: &[ChatTurn],
+    preferred_model: Option<&str>,
+    cancel: &AtomicBool,
+    mut on_token: impl FnMut(&str),
+) -> Result<LocalChatCompletion, String> {
+    let (host, port) = parse_home_box_host_port(base_url)?;
+    let mut stream = TcpStream::connect((host.as_str(), port))
+        .map_err(|e| format!("Could not reach Home Box GPU at {host}:{port}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(180)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+
+    let req_body = serde_json::json!({
+        "system_prompt": system_prompt,
+        "model": preferred_model,
+        "messages": turns,
+    })
+    .to_string();
+    let body_bytes = req_body.as_bytes();
+    let mut wire = format!(
+        "POST /v1/ai/chat HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body_bytes.len()
+    )
+    .into_bytes();
+    wire.extend_from_slice(body_bytes);
+    stream
+        .write_all(&wire)
+        .map_err(|e| format!("Home Box AI request write failed: {e}"))?;
+    let _ = stream.flush();
+
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader
+        .read_line(&mut status_line)
+        .map_err(|e| format!("Home Box AI header read failed: {e}"))?;
+    let status_code: u16 = status_line
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    if !(200..300).contains(&status_code) {
+        return Err(format!("Home Box AI returned HTTP {status_code}."));
+    }
+    loop {
+        let mut hdr = String::new();
+        let n = reader.read_line(&mut hdr).unwrap_or(0);
+        if n == 0 || hdr == "\r\n" || hdr == "\n" {
+            break;
+        }
+    }
+
+    let mut accumulated = String::new();
+    let mut model = preferred_model.unwrap_or("home-box-llm").to_string();
+    let mut engine = format!("home-box ({host}:{port})");
+    let mut cancelled = false;
+
+    let mut line = String::new();
+    while !cancel.load(Ordering::Relaxed) {
+        line.clear();
+        let n = reader.read_line(&mut line).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(err) = val.get("error").and_then(|e| e.as_str()) {
+                return Err(format!("Home Box AI error: {err}"));
+            }
+            if let Some(tok) = val.get("token").and_then(|t| t.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+                if let Some(m) = val.get("model").and_then(|m| m.as_str()) {
+                    model = m.to_string();
+                }
+                if let Some(e) = val.get("engine").and_then(|e| e.as_str()) {
+                    engine = e.to_string();
+                }
+                break;
+            }
+        }
+    }
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    if accumulated.trim().is_empty() && !cancelled {
+        return Err("Home Box GPU returned an empty response.".into());
+    }
+    Ok(LocalChatCompletion {
+        engine,
+        model,
+        response: accumulated.trim().to_string(),
+        cancelled,
+    })
+}
+
 fn stream_ollama_generate(
     port: u16,
     model: &str,
@@ -531,8 +857,8 @@ fn loopback_stream_lines(
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(2))
         .map_err(|e| format!("Loopback 127.0.0.1:{port} unreachable: {e}"))?;
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(180)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let body_bytes = json_body.as_bytes();
     let mut wire = format!(

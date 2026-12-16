@@ -1716,4 +1716,101 @@ mod tests {
         assert_eq!(from_ios.body, "IPHONE_SWIFT_NEW_NOTE_5521");
         assert_eq!(from_ios.tags, vec!["mobile", "synced"]);
     }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn live_rust_mac_to_swift_iphone_chat_thread_concurrent_merge_interop() {
+        let ios_pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../vahren-ios");
+        if !ios_pkg.join("Package.swift").is_file() {
+            return;
+        }
+        let shared = tempfile::tempdir().unwrap();
+        let target = shared.path().join("Vahren");
+        let mac_dir = tempfile::tempdir().unwrap();
+        let mut mac_vault = SanctuaryVault::open_with_kdf(
+            mac_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac_vault.create_sanctuary("mac-chat-master-pass", None).unwrap();
+
+        // 1. Mac creates a VHRNCHAT1 thread with Turn 1 and syncs to shared folder
+        let thread = mac_vault
+            .create_chat_thread(Some("Private Health Prep".into()), Some("qwen3-8b-q4".into()), false)
+            .unwrap();
+        mac_vault
+            .prepare_chat_turn(&thread.id, "Mac initial private prompt", false, &[])
+            .unwrap();
+        mac_vault
+            .commit_assistant_reply(
+                &thread.id,
+                "Mac initial local reply.".into(),
+                "qwen3-8b-q4".into(),
+                vahren_vault::chat::ChatInferenceTier::OnDeviceSilicon,
+                Vec::new(),
+                false,
+                "local-llm".into(),
+            )
+            .unwrap();
+
+        let (env, split_code) = crate::backup_key::seal_split_backup_key(&mac_vault).unwrap();
+        let rep1 = sync_vault_with_folder(&mut mac_vault, &target.to_string_lossy(), true).unwrap();
+        assert_eq!(rep1.pushed_inner_frames, 1);
+        crate::backup_key::write_backup_key_and_trust_card(&target, &env, &rep1.synced_at_utc)
+            .unwrap();
+
+        // 2. While iPhone pulls and appends Turn 2 offline, Mac ALSO appends Turn 3 offline!
+        let out = Command::new("swift")
+            .arg("test")
+            .arg("--filter")
+            .arg("liveRustSwiftChatThreadConcurrentMergeInterop")
+            .current_dir(&ios_pkg)
+            .env("VAHREN_CHAT_INTEROP_DIR", &target)
+            .env("VAHREN_CHAT_INTEROP_CODE", split_code.as_str())
+            .output()
+            .expect("failed running swift chat interop test");
+        assert!(
+            out.status.success(),
+            "Swift chat interop failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+
+        // Concurrent Mac offline append BEFORE pulling iPhone's frame!
+        mac_vault
+            .prepare_chat_turn(&thread.id, "Mac concurrent offline prompt", false, &[])
+            .unwrap();
+        mac_vault
+            .commit_assistant_reply(
+                &thread.id,
+                "Mac concurrent offline reply.".into(),
+                "qwen3-8b-q4".into(),
+                vahren_vault::chat::ChatInferenceTier::OnDeviceSilicon,
+                Vec::new(),
+                false,
+                "local-llm".into(),
+            )
+            .unwrap();
+
+        // 3. Mac syncs: concurrent Mac + iPhone chat turns MUST merge with ALL 6 messages & ZERO conflicts!
+        let rep2 = sync_vault_with_folder(&mut mac_vault, &target.to_string_lossy(), false).unwrap();
+        assert_eq!(
+            rep2.conflict_copies_created, 0,
+            "Concurrent Mac + iPhone chat turns must merge without creating conflict copies!"
+        );
+        let merged = mac_vault.open_chat_thread(&thread.id).unwrap();
+        let contents: Vec<&str> = merged
+            .payload
+            .messages
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
+        assert_eq!(contents.len(), 6, "Expected all 6 messages across Mac + iPhone, got: {contents:?}");
+        assert!(contents.contains(&"Mac initial private prompt"));
+        assert!(contents.contains(&"Mac initial local reply."));
+        assert!(contents.contains(&"iPhone offline follow-up question"));
+        assert!(contents.contains(&"iPhone on-device reply."));
+        assert!(contents.contains(&"Mac concurrent offline prompt"));
+        assert!(contents.contains(&"Mac concurrent offline reply."));
+    }
 }

@@ -3,7 +3,7 @@ import Testing
 @testable import VahrenMobileKit
 
 /// Deterministic in-memory Apple iCloud Keychain KEK store for `swift test` runs.
-private final class InMemoryCloudKeychainStore: CloudKeychainKEKStoring, @unchecked Sendable {
+final class InMemoryCloudKeychainStore: CloudKeychainKEKStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [String: Data] = [:]
 

@@ -6,9 +6,12 @@
 //! writing cadence, and bounded local-AI context windows for `127.0.0.1` models.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read;
 
+use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
 
+use crate::chat::{ChatCitation, is_chat_record};
 use crate::crypto::format_iso_utc;
 use crate::store::JournalRecord;
 
@@ -120,7 +123,7 @@ fn record_term_weights(rec: &JournalRecord) -> HashMap<String, f32> {
 pub fn build_memory_overview(records: &[JournalRecord]) -> MemoryOverview {
     let active: Vec<&JournalRecord> = records
         .iter()
-        .filter(|r| r.trashed_at.is_none())
+        .filter(|r| r.trashed_at.is_none() && !is_chat_record(r))
         .collect();
 
     if active.is_empty() {
@@ -229,7 +232,7 @@ pub fn find_related_memories(
 ) -> Vec<MemoryMatch> {
     let active: Vec<&JournalRecord> = records
         .iter()
-        .filter(|r| r.trashed_at.is_none())
+        .filter(|r| r.trashed_at.is_none() && !is_chat_record(r))
         .collect();
     if active.is_empty() || max_results == 0 {
         return Vec::new();
@@ -351,6 +354,377 @@ pub fn build_private_context_window(
     }
 }
 
+/// Extracts readable text from a PDF byte buffer strictly in volatile RAM (zero temp files on
+/// disk, zero unsafe code, handles both raw and `/FlateDecode` compressed content streams).
+pub fn extract_pdf_text_in_ram(pdf_bytes: &[u8]) -> Result<String, String> {
+    if pdf_bytes.len() < 5 || !pdf_bytes.windows(5).take(1024).any(|w| w == b"%PDF-") {
+        return Err("Attachment is not a valid PDF document.".into());
+    }
+    const MAX_OUT_CHARS: usize = 36_000;
+    const MAX_STREAM_INFLATE: u64 = 4 * 1024 * 1024;
+    let mut collected = String::new();
+
+    // Scan all `stream ... endstream` sections in the PDF
+    let mut pos = 0usize;
+    while pos < pdf_bytes.len() && collected.len() < MAX_OUT_CHARS {
+        let Some(rel_start) = find_subslice(&pdf_bytes[pos..], b"stream") else {
+            break;
+        };
+        let stream_kw = pos + rel_start;
+        // Skip false matches inside `endstream`
+        if stream_kw >= 3 && &pdf_bytes[stream_kw - 3..stream_kw] == b"end" {
+            pos = stream_kw + 6;
+            continue;
+        }
+        let mut data_start = stream_kw + 6;
+        if data_start < pdf_bytes.len() && pdf_bytes[data_start] == b'\r' {
+            data_start += 1;
+        }
+        if data_start < pdf_bytes.len() && pdf_bytes[data_start] == b'\n' {
+            data_start += 1;
+        }
+        let Some(rel_end) = find_subslice(&pdf_bytes[data_start..], b"endstream") else {
+            break;
+        };
+        let mut data_end = data_start + rel_end;
+        while data_end > data_start
+            && matches!(pdf_bytes[data_end - 1], b'\n' | b'\r')
+        {
+            data_end -= 1;
+        }
+        let raw_stream = &pdf_bytes[data_start..data_end];
+        let dict_window_start = stream_kw.saturating_sub(256);
+        let dict_slice = &pdf_bytes[dict_window_start..stream_kw];
+        let looks_flate = find_subslice(dict_slice, b"FlateDecode").is_some();
+
+        let decoded: Vec<u8> = if looks_flate {
+            let mut dec = ZlibDecoder::new(raw_stream).take(MAX_STREAM_INFLATE);
+            let mut out = Vec::new();
+            if dec.read_to_end(&mut out).is_ok() && !out.is_empty() {
+                out
+            } else {
+                Vec::new()
+            }
+        } else {
+            raw_stream.to_vec()
+        };
+
+        if !decoded.is_empty() {
+            extract_pdf_text_operators(&decoded, &mut collected, MAX_OUT_CHARS);
+        }
+        pos = data_start + rel_end + 9;
+    }
+
+    let cleaned = normalize_extracted_text(&collected);
+    if cleaned.is_empty() {
+        return Err("No selectable text found in this PDF (it may be a scanned image PDF).".into());
+    }
+    Ok(cleaned)
+}
+
+/// Extracts UTF-8 text from plain text, Markdown, JSON, CSV, or PDF attachments strictly in RAM.
+pub fn extract_attachment_text_in_ram(
+    filename: &str,
+    mime_type: &str,
+    bytes: &[u8],
+) -> Result<String, String> {
+    let lower_name = filename.to_ascii_lowercase();
+    let lower_mime = mime_type.to_ascii_lowercase();
+    if lower_mime.contains("pdf") || lower_name.ends_with(".pdf") {
+        return extract_pdf_text_in_ram(bytes);
+    }
+    if lower_mime.starts_with("text/")
+        || lower_mime.contains("json")
+        || lower_mime.contains("xml")
+        || lower_name.ends_with(".md")
+        || lower_name.ends_with(".txt")
+        || lower_name.ends_with(".csv")
+        || lower_name.ends_with(".json")
+    {
+        let text = String::from_utf8_lossy(bytes);
+        let trimmed: String = text.trim().chars().take(36_000).collect();
+        if trimmed.is_empty() {
+            return Err("Text attachment is empty.".into());
+        }
+        return Ok(trimmed);
+    }
+    Err(format!(
+        "Attachment '{filename}' ({mime_type}) is binary and does not contain extractable text."
+    ))
+}
+
+/// Builds bounded, volatile-RAM Vault & PDF RAG context plus explicit source citations for a
+/// private chat turn. When `high_isolation` is true, automatic BM25 scanning across all notes is
+/// skipped and only explicitly pinned notes/PDFs enter the prompt.
+pub fn build_chat_rag_context(
+    records: &[JournalRecord],
+    pinned_record_ids: &[String],
+    pinned_attachments: &[(String, String, String)], // (record_id, filename, extracted_text)
+    query: &str,
+    auto_memory: bool,
+    high_isolation: bool,
+    max_chars: usize,
+) -> (String, Vec<ChatCitation>) {
+    let note_records: Vec<JournalRecord> = records
+        .iter()
+        .filter(|r| r.trashed_at.is_none() && !is_chat_record(r))
+        .cloned()
+        .collect();
+
+    let mut prompt_block = String::new();
+    let mut citations: Vec<ChatCitation> = Vec::new();
+    let mut seen_ids: HashSet<String> = HashSet::new();
+
+    // 1. Always include user-pinned vault notes first
+    for pid in pinned_record_ids {
+        if let Some(rec) = note_records.iter().find(|r| &r.id == pid) {
+            let excerpt: String = rec.body.trim().chars().take(2400).collect();
+            let block = format!(
+                "### Pinned Vault Note: {} ({})\n{}\n\n",
+                rec.title,
+                format_iso_utc(rec.updated_at).get(..10).unwrap_or(""),
+                excerpt
+            );
+            if prompt_block.len() + block.len() <= max_chars {
+                prompt_block.push_str(&block);
+                seen_ids.insert(rec.id.clone());
+                citations.push(ChatCitation {
+                    record_id: rec.id.clone(),
+                    title: rec.title.clone(),
+                    snippet: rec.body.trim().chars().take(140).collect(),
+                });
+            }
+        }
+    }
+
+    // 2. Include extracted text from encrypted attachments belonging to pinned records (in RAM)
+    for (rec_id, fname, text) in pinned_attachments {
+        let excerpt: String = text.trim().chars().take(3200).collect();
+        let block = format!("### Pinned Document Attachment: {fname}\n{excerpt}\n\n");
+        if prompt_block.len() + block.len() <= max_chars {
+            prompt_block.push_str(&block);
+            citations.push(ChatCitation {
+                record_id: rec_id.clone(),
+                title: format!("PDF/Doc: {fname}"),
+                snippet: excerpt.chars().take(140).collect(),
+            });
+        }
+    }
+
+    // 3. Optional automatic in-RAM BM25 retrieval across vault notes (disabled in High Isolation)
+    if auto_memory && !high_isolation && !query.trim().is_empty() && prompt_block.len() < max_chars {
+        let remaining = max_chars.saturating_sub(prompt_block.len());
+        let ctx = build_private_context_window(&note_records, None, query, &[], 4, remaining);
+        for m in ctx.related {
+            if seen_ids.contains(&m.record_id) {
+                continue;
+            }
+            if let Some(rec) = note_records.iter().find(|r| r.id == m.record_id) {
+                let excerpt: String = rec.body.trim().chars().take(1200).collect();
+                let block = format!(
+                    "### Related Vault Memory: {} ({})\n{}\n\n",
+                    rec.title,
+                    m.created_utc.get(..10).unwrap_or(&m.created_utc),
+                    excerpt
+                );
+                if prompt_block.len() + block.len() > max_chars {
+                    break;
+                }
+                prompt_block.push_str(&block);
+                seen_ids.insert(m.record_id.clone());
+                citations.push(ChatCitation {
+                    record_id: m.record_id,
+                    title: m.title,
+                    snippet: m.snippet,
+                });
+            }
+        }
+    }
+
+    (prompt_block, citations)
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > haystack.len() {
+        return None;
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn extract_pdf_text_operators(stream: &[u8], out: &mut String, max_chars: usize) {
+    let mut i = 0usize;
+    let len = stream.len();
+    let mut in_text_obj = false;
+    while i < len && out.len() < max_chars {
+        if !in_text_obj {
+            if i + 2 <= len
+                && &stream[i..i + 2] == b"BT"
+                && (i == 0 || !stream[i - 1].is_ascii_alphanumeric())
+                && (i + 2 == len || !stream[i + 2].is_ascii_alphanumeric())
+            {
+                in_text_obj = true;
+                i += 2;
+                continue;
+            }
+            i += 1;
+            continue;
+        }
+        if i + 2 <= len
+            && &stream[i..i + 2] == b"ET"
+            && (i == 0 || !stream[i - 1].is_ascii_alphanumeric())
+            && (i + 2 == len || !stream[i + 2].is_ascii_alphanumeric())
+        {
+            in_text_obj = false;
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            i += 2;
+            continue;
+        }
+        match stream[i] {
+            b'(' => {
+                let (text, next_i) = parse_pdf_literal_string(stream, i);
+                if !text.is_empty() {
+                    out.push_str(&text);
+                }
+                i = next_i;
+            }
+            b'<' if i + 1 < len && stream[i + 1] != b'<' => {
+                let (text, next_i) = parse_pdf_hex_string(stream, i);
+                if !text.is_empty() {
+                    out.push_str(&text);
+                }
+                i = next_i;
+            }
+            b'T' if i + 1 < len && matches!(stream[i + 1], b'd' | b'D' | b'*') => {
+                if !out.ends_with('\n') && !out.ends_with(' ') {
+                    out.push(' ');
+                }
+                i += 2;
+            }
+            _ => i += 1,
+        }
+    }
+}
+
+fn parse_pdf_literal_string(stream: &[u8], start: usize) -> (String, usize) {
+    let mut i = start + 1;
+    let mut depth = 1usize;
+    let mut raw: Vec<u8> = Vec::new();
+    while i < stream.len() && depth > 0 {
+        let b = stream[i];
+        if b == b'\\' && i + 1 < stream.len() {
+            let next = stream[i + 1];
+            match next {
+                b'n' => {
+                    raw.push(b'\n');
+                    i += 2;
+                }
+                b'r' => {
+                    raw.push(b'\r');
+                    i += 2;
+                }
+                b't' => {
+                    raw.push(b'\t');
+                    i += 2;
+                }
+                b'(' | b')' | b'\\' => {
+                    raw.push(next);
+                    i += 2;
+                }
+                b'0'..=b'7' => {
+                    let mut val = (next - b'0') as u32;
+                    let mut adv = 2;
+                    for k in 0..2 {
+                        if i + 2 + k < stream.len()
+                            && (b'0'..=b'7').contains(&stream[i + 2 + k])
+                        {
+                            val = (val << 3) + (stream[i + 2 + k] - b'0') as u32;
+                            adv += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    raw.push((val & 0xFF) as u8);
+                    i += adv;
+                }
+                _ => {
+                    raw.push(next);
+                    i += 2;
+                }
+            }
+        } else if b == b'(' {
+            depth += 1;
+            raw.push(b);
+            i += 1;
+        } else if b == b')' {
+            depth -= 1;
+            if depth > 0 {
+                raw.push(b);
+            }
+            i += 1;
+        } else {
+            raw.push(b);
+            i += 1;
+        }
+    }
+    (decode_pdf_bytes_to_string(&raw), i)
+}
+
+fn parse_pdf_hex_string(stream: &[u8], start: usize) -> (String, usize) {
+    let mut i = start + 1;
+    let mut hex_digits: Vec<u8> = Vec::new();
+    while i < stream.len() && stream[i] != b'>' {
+        if stream[i].is_ascii_hexdigit() {
+            hex_digits.push(stream[i]);
+        }
+        i += 1;
+    }
+    if i < stream.len() && stream[i] == b'>' {
+        i += 1;
+    }
+    if hex_digits.len() % 2 == 1 {
+        hex_digits.push(b'0');
+    }
+    let bytes = hex::decode(&hex_digits).unwrap_or_default();
+    (decode_pdf_bytes_to_string(&bytes), i)
+}
+
+fn decode_pdf_bytes_to_string(raw: &[u8]) -> String {
+    if raw.len() >= 2 && raw[0] == 0xFE && raw[1] == 0xFF {
+        let u16s: Vec<u16> = raw[2..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_be_bytes)
+            .collect();
+        return String::from_utf16_lossy(&u16s);
+    }
+    raw.iter()
+        .map(|&b| {
+            if b == b'\n' || b == b'\r' || b == b'\t' || (0x20..=0x7E).contains(&b) {
+                b as char
+            } else if b >= 0xA0 {
+                char::from(b)
+            } else {
+                ' '
+            }
+        })
+        .collect()
+}
+
+fn normalize_extracted_text(s: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in s.lines() {
+        let compact = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if !compact.is_empty() {
+            lines.push(compact);
+        }
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,5 +797,58 @@ mod tests {
         );
         assert_eq!(ctx.matched_count, 1);
         assert!(ctx.formatted_prompt_context.contains("Burnout at the hospital"));
+    }
+
+    #[test]
+    fn pdf_in_ram_extraction_handles_flatedecode_and_chat_rag_citations() {
+        use flate2::Compression;
+        use flate2::write::ZlibEncoder;
+        use std::io::Write;
+
+        let content = b"BT /F1 12 Tf (Confidential Lab Result: Vitamin D 42 ng/mL) Tj T* (Follow up with clinician in 90 days.) Tj ET";
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(content).unwrap();
+        let compressed = enc.finish().unwrap();
+
+        let mut pdf = b"%PDF-1.4\n1 0 obj\n<< /Length 99 /Filter /FlateDecode >>\nstream\n".to_vec();
+        pdf.extend_from_slice(&compressed);
+        pdf.extend_from_slice(b"\nendstream\nendobj\n%%EOF\n");
+
+        let extracted = extract_pdf_text_in_ram(&pdf).unwrap();
+        assert!(extracted.contains("Confidential Lab Result: Vitamin D 42 ng/mL"));
+        assert!(extracted.contains("Follow up with clinician in 90 days."));
+
+        let recs = vec![sample_rec(
+            "r1",
+            "Annual Physical Notes",
+            "Doctor asked me to monitor vitamin levels and sleep quality.",
+            &["health"],
+            1_750_000_000,
+        )];
+        let (rag_block, cites) = build_chat_rag_context(
+            &recs,
+            &["r1".into()],
+            &[("r1".into(), "lab-report.pdf".into(), extracted)],
+            "What were my lab results?",
+            true,
+            false,
+            8000,
+        );
+        assert!(rag_block.contains("Annual Physical Notes"));
+        assert!(rag_block.contains("Vitamin D 42 ng/mL"));
+        assert_eq!(cites.len(), 2);
+
+        // In High Isolation mode, auto_memory does not scan unpinned notes
+        let (iso_block, iso_cites) = build_chat_rag_context(
+            &recs,
+            &[],
+            &[],
+            "vitamin levels sleep quality",
+            true,
+            true,
+            8000,
+        );
+        assert!(iso_block.is_empty());
+        assert!(iso_cites.is_empty());
     }
 }

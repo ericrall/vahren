@@ -42,3 +42,4 @@ node_modules/
 dist/
 *.dmg
 vahren-app/.sparkle-cache/
+vahren-app/.llama-cache/

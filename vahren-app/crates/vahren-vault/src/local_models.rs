@@ -31,6 +31,8 @@ pub struct CuratedModelSpec {
     pub kind: ModelKind,
     pub filename: &'static str,
     pub download_url: &'static str,
+    pub expected_sha256: &'static str,
+    pub min_ram_gb: u64,
     pub approx_bytes: u64,
     pub min_valid_bytes: u64,
     pub recommended: bool,
@@ -43,6 +45,7 @@ pub struct InstalledModelInfo {
     pub tagline: String,
     pub kind: ModelKind,
     pub filename: String,
+    pub min_ram_gb: u64,
     pub approx_bytes: u64,
     pub recommended: bool,
     pub installed: bool,
@@ -58,29 +61,76 @@ pub struct LocalRuntimeStatus {
     pub whisper_cli_path: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub running_model_id: Option<String>,
+    pub system_ram_gb: u64,
+    pub recommended_model_id: String,
+    pub recommended_ctx_size: u32,
     pub models: Vec<InstalledModelInfo>,
 }
 
-/// Curated, zero-account, Apache/MIT/Llama-Community open-weight models suitable for laptops.
+/// Curated, zero-account, Apache-2.0 / Llama-Community open-weight models with upstream-pinned
+/// SHA-256 digests verified before execution (eliminates Trust-On-First-Use downloads).
 pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
-        id: "qwen2.5-1.5b-q4",
-        display_name: "Quick & Quiet AI (1.1 GB)",
-        tagline: "Fast, lightweight private reflections on any Mac — works 100% offline forever.",
+        id: "qwen3-4b-q4",
+        display_name: "Qwen 3 4B Fast (2.5 GB)",
+        tagline: "Fast private chat on any 8 GB+ Apple Silicon Mac. Works 100% offline.",
         kind: ModelKind::ChatLlm,
-        filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        download_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        approx_bytes: 1_117_320_736,
-        min_valid_bytes: 100_000_000,
+        filename: "Qwen3-4B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        expected_sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
+        min_ram_gb: 8,
+        approx_bytes: 2_497_280_256,
+        min_valid_bytes: 500_000_000,
+        recommended: false,
+    },
+    CuratedModelSpec {
+        id: "qwen3-8b-q4",
+        display_name: "Qwen 3 8B Everyday (5.0 GB)",
+        tagline: "Recommended balance of strong reasoning and speed for 16 GB+ Macs. Apache-2.0, 100% offline.",
+        kind: ModelKind::ChatLlm,
+        filename: "Qwen3-8B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+        expected_sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+        min_ram_gb: 16,
+        approx_bytes: 5_027_783_488,
+        min_valid_bytes: 1_000_000_000,
         recommended: true,
     },
     CuratedModelSpec {
+        id: "qwen3-14b-q4",
+        display_name: "Qwen 3 14B Deep Reasoning (9.0 GB)",
+        tagline: "High-accuracy local analysis for complex writing, contracts, and PDFs on 24 GB+ Macs.",
+        kind: ModelKind::ChatLlm,
+        filename: "Qwen3-14B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf",
+        expected_sha256: "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
+        min_ram_gb: 24,
+        approx_bytes: 9_001_752_960,
+        min_valid_bytes: 2_000_000_000,
+        recommended: false,
+    },
+    CuratedModelSpec {
+        id: "qwen2.5-1.5b-q4",
+        display_name: "Qwen 2.5 1.5B Compact (1.1 GB)",
+        tagline: "Ultra-lightweight offline fallback for constrained storage or older Macs.",
+        kind: ModelKind::ChatLlm,
+        filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        expected_sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+        min_ram_gb: 8,
+        approx_bytes: 1_117_320_736,
+        min_valid_bytes: 100_000_000,
+        recommended: false,
+    },
+    CuratedModelSpec {
         id: "llama-3.2-3b-q4",
-        display_name: "Thoughtful Companion AI (2.0 GB)",
-        tagline: "Deeper reflections and weekly threads on Apple Silicon Macs (8 GB+ RAM).",
+        display_name: "Llama 3.2 3B Compact (2.0 GB)",
+        tagline: "Fast alternative 3B open-weight model for 8 GB+ Macs.",
         kind: ModelKind::ChatLlm,
         filename: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         download_url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        expected_sha256: "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
+        min_ram_gb: 8,
         approx_bytes: 2_019_377_696,
         min_valid_bytes: 100_000_000,
         recommended: false,
@@ -88,15 +138,65 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
         id: "whisper-tiny-en",
         display_name: "Offline Voice-to-Text (78 MB)",
-        tagline: "Automatically transcribes your spoken voice notes strictly on your Mac.",
+        tagline: "Transcribes spoken voice notes strictly on your Mac with zero cloud upload.",
         kind: ModelKind::SpeechToText,
         filename: "ggml-tiny.en.bin",
         download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+        expected_sha256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+        min_ram_gb: 8,
         approx_bytes: 77_704_715,
         min_valid_bytes: 20_000_000,
         recommended: true,
     },
 ];
+
+/// Detects physical system RAM in GiB (strictly local OS query, zero telemetry).
+pub fn detect_system_ram_gb() -> u64 {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = std::process::Command::new("/usr/sbin/sysctl")
+            .args(["-n", "hw.memsize"])
+            .output()
+            && out.status.success()
+            && let Ok(s) = std::str::from_utf8(&out.stdout)
+            && let Ok(bytes) = s.trim().parse::<u64>()
+        {
+            return (bytes / (1024 * 1024 * 1024)).max(8);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
+            for line in meminfo.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:")
+                    && let Some(kb_str) = rest.split_whitespace().next()
+                    && let Ok(kb) = kb_str.parse::<u64>()
+                {
+                    return (kb / (1024 * 1024)).max(8);
+                }
+            }
+        }
+    }
+    16
+}
+
+pub fn recommended_chat_model_id(ram_gb: u64) -> &'static str {
+    if ram_gb >= 24 {
+        "qwen3-14b-q4"
+    } else if ram_gb >= 16 {
+        "qwen3-8b-q4"
+    } else {
+        "qwen3-4b-q4"
+    }
+}
+
+pub fn recommended_ctx_size(ram_gb: u64) -> u32 {
+    if ram_gb >= 24 {
+        32768
+    } else {
+        16384
+    }
+}
 
 pub fn find_model_spec(model_id: &str) -> Option<&'static CuratedModelSpec> {
     CURATED_MODELS.iter().find(|m| m.id == model_id)
@@ -138,7 +238,7 @@ pub fn verify_model_file_format_and_sha256(
         ModelKind::ChatLlm => {
             if &header != b"GGUF" {
                 return Err(
-                    "File is not a valid GGUF model (header mismatch — download may have been interrupted)."
+                    "File is not a valid GGUF model (header mismatch; download may have been interrupted)."
                         .into(),
                 );
             }
@@ -147,7 +247,7 @@ pub fn verify_model_file_format_and_sha256(
             // whisper.cpp GGML magic is 0x67676d6c ("lmgg" little-endian or "ggml" big-endian)
             if &header != b"lmgg" && &header != b"ggml" {
                 return Err(
-                    "File is not a valid Whisper GGML model (header mismatch — download may have been interrupted)."
+                    "File is not a valid Whisper GGML model (header mismatch; download may have been interrupted)."
                         .into(),
                 );
             }
@@ -180,7 +280,25 @@ pub fn write_model_sha_sidecar(
         .map_err(|e| format!("Failed writing model SHA-256 record: {e}"))
 }
 
-/// Re-verifies an already-installed model file against its recorded `.sha256` sidecar before execution.
+/// Verifies a freshly downloaded model file against its format header AND pinned upstream SHA-256.
+pub fn verify_downloaded_model_against_pin(
+    path: &Path,
+    spec: &CuratedModelSpec,
+) -> Result<String, String> {
+    let computed = verify_model_file_format_and_sha256(path, spec.kind, spec.min_valid_bytes)?;
+    if !spec.expected_sha256.is_empty() && !computed.eq_ignore_ascii_case(spec.expected_sha256) {
+        return Err(format!(
+            "Pinned SHA-256 verification failed for {} (expected {}, got {}). Refusing to load untrusted weights.",
+            spec.display_name,
+            &spec.expected_sha256[..12.min(spec.expected_sha256.len())],
+            &computed[..12.min(computed.len())]
+        ));
+    }
+    Ok(computed)
+}
+
+/// Re-verifies an already-installed model file against BOTH its pinned upstream SHA-256 and its
+/// recorded `.sha256` sidecar before execution.
 pub fn verify_installed_model_integrity(
     models_dir: &Path,
     spec: &CuratedModelSpec,
@@ -189,23 +307,23 @@ pub fn verify_installed_model_integrity(
     if !path.exists() {
         return Err(format!("{} is not downloaded yet.", spec.display_name));
     }
-    let computed = verify_model_file_format_and_sha256(&path, spec.kind, spec.min_valid_bytes)?;
+    let computed = verify_downloaded_model_against_pin(&path, spec)?;
     let sidecar = model_sha_sidecar_path(models_dir, spec);
     let raw = fs::read_to_string(&sidecar).map_err(|_| {
         format!(
-            "Missing SHA-256 verification sidecar for {} — please delete and re-download.",
+            "Missing SHA-256 verification sidecar for {} (please delete and re-download).",
             spec.display_name
         )
     })?;
     let recorded = raw.split_whitespace().next().ok_or_else(|| {
         format!(
-            "Empty SHA-256 verification sidecar for {} — please delete and re-download.",
+            "Empty SHA-256 verification sidecar for {} (please delete and re-download).",
             spec.display_name
         )
     })?;
     if !recorded.eq_ignore_ascii_case(&computed) {
         return Err(format!(
-            "Integrity check failed for {} (SHA-256 mismatch — please delete and re-download).",
+            "Integrity check failed for {} (SHA-256 mismatch; please delete and re-download).",
             spec.display_name
         ));
     }
@@ -214,6 +332,8 @@ pub fn verify_installed_model_integrity(
 
 /// Lists all curated models alongside their current local installation state.
 pub fn list_models_in_dir(models_dir: &Path) -> Vec<InstalledModelInfo> {
+    let ram_gb = detect_system_ram_gb();
+    let rec_chat_id = recommended_chat_model_id(ram_gb);
     CURATED_MODELS
         .iter()
         .map(|spec| {
@@ -235,14 +355,19 @@ pub fn list_models_in_dir(models_dir: &Path) -> Vec<InstalledModelInfo> {
             } else {
                 None
             };
+            let is_recommended = match spec.kind {
+                ModelKind::ChatLlm => spec.id == rec_chat_id,
+                ModelKind::SpeechToText => spec.recommended,
+            };
             InstalledModelInfo {
                 id: spec.id.to_string(),
                 display_name: spec.display_name.to_string(),
                 tagline: spec.tagline.to_string(),
                 kind: spec.kind,
                 filename: spec.filename.to_string(),
+                min_ram_gb: spec.min_ram_gb,
                 approx_bytes: spec.approx_bytes,
-                recommended: spec.recommended,
+                recommended: is_recommended,
                 installed,
                 disk_bytes,
                 sha256_short,
@@ -342,6 +467,13 @@ mod tests {
 
         let listed = list_models_in_dir(dir.path());
         assert!(listed.iter().any(|m| m.id == "qwen2.5-1.5b-q4" && m.installed));
+        // Pinned SHA-256 rejects a mismatched fake GGUF file before execution
+        assert!(verify_downloaded_model_against_pin(&gguf_path, spec_chat).is_err());
+        assert_eq!(recommended_chat_model_id(8), "qwen3-4b-q4");
+        assert_eq!(recommended_chat_model_id(16), "qwen3-8b-q4");
+        assert_eq!(recommended_chat_model_id(24), "qwen3-14b-q4");
+        assert_eq!(recommended_ctx_size(16), 16384);
+        assert_eq!(recommended_ctx_size(24), 32768);
         delete_model_files(dir.path(), spec_chat).unwrap();
         assert!(!gguf_path.exists());
     }

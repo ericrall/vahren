@@ -200,14 +200,25 @@ pub fn seal_counsel_handoff(
         sender_note: sender_note.trim().to_string(),
         entries: entries
             .iter()
-            .map(|r| CounselHandoffEntry {
-                id: r.id.clone(),
-                chamber: r.chamber.clone(),
-                title: r.title.clone(),
-                body: r.body.clone(),
-                created_utc: format_iso_utc(r.created_at),
-                updated_utc: format_iso_utc(r.updated_at),
-                tags: r.tags.clone(),
+            .map(|r| {
+                let rendered_body = crate::chat::decode_chat_thread_body(&r.body)
+                    .map(|p| crate::chat::render_chat_thread_markdown(&r.title, &p))
+                    .unwrap_or_else(|| r.body.clone());
+                let clean_tags: Vec<String> = r
+                    .tags
+                    .iter()
+                    .filter(|t| t.as_str() != crate::chat::CHAT_THREAD_TAG)
+                    .cloned()
+                    .collect();
+                CounselHandoffEntry {
+                    id: r.id.clone(),
+                    chamber: r.chamber.clone(),
+                    title: r.title.clone(),
+                    body: rendered_body,
+                    created_utc: format_iso_utc(r.created_at),
+                    updated_utc: format_iso_utc(r.updated_at),
+                    tags: clean_tags,
+                }
             })
             .collect(),
         attachments: attachments
