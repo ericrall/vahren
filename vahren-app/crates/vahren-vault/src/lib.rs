@@ -374,6 +374,22 @@ impl SanctuaryVault {
         self.status()
     }
 
+    /// Bootstraps a fresh uninitialized local vault from verified 64-byte Real root keys unwrapped
+    /// from an iPhone-created `Vahren-Backup-Key.vahren-key` when no Mac SQLite snapshot exists
+    /// yet, then keeps the vault unlocked so folder sync can immediately replay all `.vframe` notes.
+    pub fn initialize_from_verified_roots(
+        &mut self,
+        primary_root: [u8; 32],
+        secondary_root: [u8; 32],
+    ) -> Result<VaultStatus, String> {
+        let keys = self
+            .store
+            .initialize_vault_with_imported_roots(primary_root, secondary_root, self.kdf)?;
+        self.keys = Some(keys);
+        self.sync_ai_model_from_config();
+        self.status()
+    }
+
     /// Seals `<vault>.touchid-wrap` directly from currently unlocked Real keys under a newly
     /// enrolled 32-byte local Touch ID KEK (enables Touch ID on Mac #2 after iCloud Keychain restore
     /// even when the vault has no Slot 0 password).

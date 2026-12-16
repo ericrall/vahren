@@ -77,11 +77,12 @@ fn default_true() -> bool {
 
 /// Protection mode for the visible `Vahren-Backup-Key.vahren-key` file inside `iCloud Drive / Vahren/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum CloudBackupKeyMode {
     /// Random 256-bit wrapping key stored strictly in Apple E2EE iCloud Keychain (`kSecAttrSynchronizable`).
+    #[serde(rename = "icloud_keychain_e2ee")]
     IcloudKeychainE2ee,
     /// Zero-Apple-Keychain 2-of-2 Split: 256-bit Cloud Half in iCloud Drive + 160-bit Personal Half (`VHRN-K2-...`).
+    #[serde(rename = "split_2_of_2_zero_apple", alias = "split2_of2_zero_apple")]
     Split2Of2ZeroApple,
 }
 
@@ -705,11 +706,33 @@ impl EncryptedStore {
         &mut self,
         kdf: KdfParams,
     ) -> Result<UnlockedKeys, String> {
+        let real_keys = UnlockedKeys::generate(VaultMode::Real);
+        self.initialize_vault_with_imported_roots(
+            real_keys.primary_root,
+            real_keys.secondary_root,
+            kdf,
+        )
+    }
+
+    /// Initializes a fresh local vault using verified 64-byte Real root keys unwrapped from an
+    /// authenticated external Backup Key (for example, bootstrapping a fresh Mac from an
+    /// iPhone-created iCloud Drive vault that has `Vahren-Backup-Key.vahren-key` and `.vframe`
+    /// sync files without a prior Mac SQLite snapshot).
+    pub fn initialize_vault_with_imported_roots(
+        &mut self,
+        primary_root: [u8; 32],
+        secondary_root: [u8; 32],
+        kdf: KdfParams,
+    ) -> Result<UnlockedKeys, String> {
         if self.is_initialized()? {
             return Err("Vault is already initialized at this location".into());
         }
 
-        let real_keys = UnlockedKeys::generate(VaultMode::Real);
+        let real_keys = UnlockedKeys {
+            primary_root,
+            secondary_root,
+            mode: VaultMode::Real,
+        };
         for slot_id in 0..=2 {
             let chaff = random_chaff_header_slot(slot_id, kdf);
             self.write_header_slot(&chaff)?;

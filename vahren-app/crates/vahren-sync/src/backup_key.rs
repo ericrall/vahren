@@ -457,15 +457,15 @@ pub fn render_backup_trust_card_html(
             "badge-emerald",
             "iCloud Keychain E2EE · Verified",
             "Locked with Apple iCloud Keychain (End-to-End Encrypted)",
-            "This folder holds your encrypted vault (<code>vahren-vault-snapshot.db</code>) and your locked Backup Key (<code>Vahren-Backup-Key.vahren-key</code>). Standard iCloud Drive holds zero readable notes and zero unlock keys. Your random 256-bit unlock key lives separately in Apple's end-to-end encrypted iCloud Keychain, protected by your Mac or iPhone passcode.",
-            "Click <strong>Restore &amp; Unlock with iCloud Keychain</strong> and confirm with Touch ID or your Mac password. Make sure <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong> is turned on. Your Vault Backup Password or 24-word printed Backup Key also unlock this vault anytime.",
+            "This folder holds your encrypted vault and your locked Backup Key (<code>Vahren-Backup-Key.vahren-key</code>) for Mac and iPhone. Standard iCloud Drive holds zero readable notes and zero unlock keys. Your random 256-bit unlock key lives separately in Apple's end-to-end encrypted iCloud Keychain, protected by your Mac or iPhone passcode.",
+            "Click or tap <strong>Restore &amp; Unlock with iCloud Keychain</strong> and confirm with Face ID, Touch ID, or your device passcode. Make sure <strong>Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong> is turned on. Your Vault Backup Password or 24-word printed Backup Key also unlock this vault anytime.",
         ),
         CloudBackupKeyMode::Split2Of2ZeroApple => (
             "badge-gold",
             "2-of-2 Split Key · Zero Apple Keychain",
             "Locked with 2-of-2 Split Key (Zero Apple Keychain Dependency)",
-            "This folder holds your encrypted vault (<code>vahren-vault-snapshot.db</code>) and only the 256-bit Cloud Half inside <code>Vahren-Backup-Key.vahren-key</code>. By itself, this folder reveals zero readable notes and is missing your 160-bit Personal Half (<code>VHRN-K2-...</code>).",
-            "Click <strong>Restore from iCloud Drive (2-of-2 Split Key)</strong> and paste your saved <code>VHRN-K2-...</code> Personal Half from Apple Passwords, 1Password, or your printed wallet card. Your Vault Backup Password or 24-word printed Backup Key also unlock this vault anytime.",
+            "This folder holds your encrypted vault and only the 256-bit Cloud Half inside <code>Vahren-Backup-Key.vahren-key</code> for Mac and iPhone. By itself, this folder reveals zero readable notes and is missing your 160-bit Personal Half (<code>VHRN-K2-...</code>).",
+            "Click or tap <strong>Restore from iCloud Drive (2-of-2 Split Key)</strong> and paste your saved <code>VHRN-K2-...</code> Personal Half from Apple Passwords, 1Password, or your printed wallet card. Your Vault Backup Password or 24-word printed Backup Key also unlock this vault anytime.",
         ),
     };
 
@@ -680,10 +680,10 @@ pub fn render_backup_trust_card_html(
       </div>
     </div>
 
-    <h3>How to Restore on a New or Wiped Mac</h3>
+    <h3>How to Restore on a Mac or iPhone</h3>
     <ol class="steps">
-      <li><strong>Install Vahren</strong> on your Mac from <a href="https://vahren.rall.digital">vahren.rall.digital</a> (or run <code>brew install --cask ericrall/vahren/vahren</code>).</li>
-      <li><strong>Open Vahren</strong> while signed into iCloud Drive. Vahren automatically detects this folder (<code>vahren-vault-snapshot.db</code> and <code>Vahren-Backup-Key.vahren-key</code>) on the welcome screen.</li>
+      <li><strong>Install Vahren</strong> on your Mac from <a href="https://vahren.rall.digital">vahren.rall.digital</a> (or <code>brew install --cask ericrall/vahren/vahren</code>), or open Vahren on your iPhone.</li>
+      <li><strong>Open Vahren</strong> while signed into iCloud Drive. Vahren automatically detects this shared folder (<code>Vahren-Backup-Key.vahren-key</code> and encrypted sync frames) on the welcome screen.</li>
       <li>{step3_html}</li>
     </ol>
 

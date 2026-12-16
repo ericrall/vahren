@@ -39,6 +39,18 @@
 	<string>Vahren uses Face ID to unlock your encrypted local vault via a hardware-gated Keychain key.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Vahren uses your local Wi-Fi network only when you turn on Mac Key or test a local Home Box so your iPhone can hold encrypted second-half shares for your Mac.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.digital.rall.vahren</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Vahren</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

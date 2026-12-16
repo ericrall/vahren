@@ -7,6 +7,7 @@ description = "Zero-knowledge encrypted delta sync protocol, fork-preserving jou
 
 [dependencies]
 vahren-core = { path = "../../../vahren-core" }
+vahren-macos-keychain = { path = "../vahren-macos-keychain" }
 vahren-vault = { path = "../vahren-vault" }
 blake3 = "1.8.9"
 chacha20poly1305 = "0.10.1"

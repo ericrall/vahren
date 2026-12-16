@@ -13,6 +13,8 @@ private struct VaultPayload: Codable, Sendable {
     var entries: [JournalEntry]
     var presenceSlots: [String: Data]
     var relayURL: String?
+    var secondaryRoot: Data?
+    var icloudConfig: ICloudVaultSyncConfig?
 }
 
 private struct EncryptedVaultFile: Codable, Sendable {
@@ -69,7 +71,13 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             wrappedRoot: Self.randomBytes(count: 60)
         )
 
-        let emptyPayload = VaultPayload(entries: [], presenceSlots: [:])
+        let emptyPayload = VaultPayload(
+            entries: [],
+            presenceSlots: [:],
+            relayURL: nil,
+            secondaryRoot: Self.randomBytes(count: 32),
+            icloudConfig: nil
+        )
         let realCiphertext = try Self.encryptPayload(emptyPayload, rootKey: realRoot, mode: .real)
         let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
 
@@ -104,7 +112,13 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             wrappedRoot: Self.randomBytes(count: 60)
         )
 
-        let emptyPayload = VaultPayload(entries: [], presenceSlots: [:])
+        let emptyPayload = VaultPayload(
+            entries: [],
+            presenceSlots: [:],
+            relayURL: nil,
+            secondaryRoot: Self.randomBytes(count: 32),
+            icloudConfig: nil
+        )
         let realCiphertext = try Self.encryptPayload(emptyPayload, rootKey: realRoot, mode: .real)
         let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
 
@@ -161,16 +175,45 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         relayURL: String?,
         passphrase: String?
     ) async throws {
-        guard rootKey.count == 32 else { throw VaultEngineError.corruptVaultData }
+        let secRoot: Data
+        if activeSlotMode == .real, let existingSec = cachedPayload?.secondaryRoot, existingSec.count == 32 {
+            secRoot = existingSec
+        } else {
+            secRoot = Self.randomBytes(count: 32)
+        }
+        try await importVaultWithRoots(
+            primaryRoot: rootKey,
+            secondaryRoot: secRoot,
+            entries: entries,
+            relayURL: relayURL,
+            passphrase: passphrase
+        )
+    }
+
+    /// Initializes a new vault (or links an existing unlocked Real vault) using verified 64-byte
+    /// `(primaryRoot, secondaryRoot)` keys (for example, unwrapped from `Vahren-Backup-Key.vahren-key`
+    /// shared with macOS `Vahren.app`).
+    public func importVaultWithRoots(
+        primaryRoot: Data,
+        secondaryRoot: Data,
+        entries: [JournalEntry],
+        relayURL: String?,
+        passphrase: String?
+    ) async throws {
+        guard primaryRoot.count == 32, secondaryRoot.count == 32 else {
+            throw VaultEngineError.corruptVaultData
+        }
         var mergedById: [String: JournalEntry] = [:]
         var existingSlots: [String: Data] = [:]
         var existingRelay: String?
+        var existingICloud: ICloudVaultSyncConfig?
         if activeSlotMode == .real, let existing = cachedPayload {
             for e in existing.entries {
                 mergedById[e.id] = e
             }
             existingSlots = existing.presenceSlots
             existingRelay = existing.relayURL
+            existingICloud = existing.icloudConfig
         }
         for incoming in entries {
             if let current = mergedById[incoming.id], current.updatedAt > incoming.updatedAt {
@@ -185,7 +228,7 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         let realSlot: EncryptedHeaderSlot
         let hasPw: Bool
         if let pw = passphrase, pw.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 {
-            realSlot = try Self.sealSlot(slotIndex: 0, passphrase: pw, iterations: kdfIterations, rootKey: rootKey)
+            realSlot = try Self.sealSlot(slotIndex: 0, passphrase: pw, iterations: kdfIterations, rootKey: primaryRoot)
             hasPw = true
         } else {
             realSlot = EncryptedHeaderSlot(
@@ -200,8 +243,14 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             iterations: kdfIterations,
             wrappedRoot: Self.randomBytes(count: 60)
         )
-        let payload = VaultPayload(entries: sortedEntries, presenceSlots: existingSlots, relayURL: finalRelay)
-        let realCiphertext = try Self.encryptPayload(payload, rootKey: rootKey, mode: .real)
+        let payload = VaultPayload(
+            entries: sortedEntries,
+            presenceSlots: existingSlots,
+            relayURL: finalRelay,
+            secondaryRoot: secondaryRoot,
+            icloudConfig: existingICloud
+        )
+        let realCiphertext = try Self.encryptPayload(payload, rootKey: primaryRoot, mode: .real)
         let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
 
         let container = EncryptedVaultFile(
@@ -215,7 +264,7 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         try writeContainer(container)
 
         activeSlotMode = .real
-        activeRootKey = rootKey
+        activeRootKey = primaryRoot
         cachedPayload = payload
     }
 
@@ -271,6 +320,33 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             throw VaultEngineError.decoyRestricted
         }
         return root
+    }
+
+    public func exportRealSecondaryRootKey() async throws -> Data {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        if let existing = payload.secondaryRoot, existing.count == 32 {
+            return existing
+        }
+        // Lazily initialize EstateRoot on vaults created before Build 7
+        let fresh = Self.randomBytes(count: 32)
+        payload.secondaryRoot = fresh
+        try persistActivePayload(payload)
+        return fresh
+    }
+
+    public func getICloudSyncConfig() async -> ICloudVaultSyncConfig {
+        guard activeSlotMode == .real else { return ICloudVaultSyncConfig() }
+        return cachedPayload?.icloudConfig ?? ICloudVaultSyncConfig()
+    }
+
+    public func saveICloudSyncConfig(_ config: ICloudVaultSyncConfig) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        payload.icloudConfig = config
+        try persistActivePayload(payload)
     }
 
     public func changePassphrase(current: String, updated: String) async throws {
@@ -351,12 +427,45 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         } else {
             payload.entries.append(updated)
         }
+        if activeSlotMode == .real, var ic = payload.icloudConfig {
+            ic.trashedEntryIds.removeValue(forKey: updated.id)
+            payload.icloudConfig = ic
+        }
         try persistActivePayload(payload)
         return updated
     }
 
+    public func saveSyncedEntry(_ entry: JournalEntry) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        if let idx = payload.entries.firstIndex(where: { $0.id == entry.id }) {
+            payload.entries[idx] = entry
+        } else {
+            payload.entries.append(entry)
+        }
+        if var ic = payload.icloudConfig {
+            ic.trashedEntryIds.removeValue(forKey: entry.id)
+            payload.icloudConfig = ic
+        }
+        try persistActivePayload(payload)
+    }
+
     public func deleteEntry(id: String, in chamber: VaultChamber) async throws {
         guard var payload = cachedPayload else { throw VaultEngineError.vaultLocked }
+        payload.entries.removeAll { $0.id == id && $0.chamber == chamber }
+        if activeSlotMode == .real {
+            var ic = payload.icloudConfig ?? ICloudVaultSyncConfig()
+            ic.trashedEntryIds[id] = UInt64(max(0, Int64(Date().timeIntervalSince1970)))
+            payload.icloudConfig = ic
+        }
+        try persistActivePayload(payload)
+    }
+
+    public func deleteSyncedEntry(id: String, in chamber: VaultChamber) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
         payload.entries.removeAll { $0.id == id && $0.chamber == chamber }
         try persistActivePayload(payload)
     }

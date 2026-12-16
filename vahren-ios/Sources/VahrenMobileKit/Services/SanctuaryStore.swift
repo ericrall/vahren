@@ -102,6 +102,15 @@ public final class SanctuaryStore {
     public private(set) var isSyncingRelay = false
     public private(set) var activeTransferOffer: LocalTransferOffer?
     public private(set) var transferCompletedBanner: String?
+    public private(set) var icloudProbe: ICloudDriveContainerProbe = .unavailable
+    public private(set) var icloudSyncEnabled = false
+    public private(set) var icloudLastSyncUTC: String?
+    public private(set) var cloudBackupKeyMode: CloudBackupKeyMode?
+    public private(set) var cloudBackupKeyId: String?
+    public private(set) var cloudBackupKeyFingerprint: String?
+    public private(set) var isSyncingICloud = false
+    public private(set) var lastSplitPersonalHalfCode: String?
+    public private(set) var lastICloudSyncReport: ICloudFolderSyncReport?
     private var syncedInnerSeq: UInt64 = 0
     private var syncedInnerHeadHash: [UInt8] = UniformSyncEnvelope.genesisChainHash
     private var pushedEntryFingerprints: [String: Date] = [:]
@@ -111,6 +120,9 @@ public final class SanctuaryStore {
 
     private let engine: any VaultEngineProtocol
     private let keychain: KeychainKEKStore
+    private let cloudKeychain: any CloudKeychainKEKStoring
+    private let icloudFolderOverrideURL: URL?
+    private let localSupportDirectory: URL?
     private let relayClient: RelaySyncClient
     private let presenceServer: LocalPresenceServer
     private let transferServer = LocalTransferServer()
@@ -119,11 +131,17 @@ public final class SanctuaryStore {
     public init(
         engine: any VaultEngineProtocol = CryptoKitVaultEngine(),
         keychain: KeychainKEKStore = KeychainKEKStore(),
-        relayClient: RelaySyncClient = RelaySyncClient()
+        relayClient: RelaySyncClient = RelaySyncClient(),
+        cloudKeychain: any CloudKeychainKEKStoring = ICloudKeychainKEKStore(),
+        icloudFolderOverrideURL: URL? = nil,
+        localSupportDirectory: URL? = nil
     ) {
         self.engine = engine
         self.keychain = keychain
         self.relayClient = relayClient
+        self.cloudKeychain = cloudKeychain
+        self.icloudFolderOverrideURL = icloudFolderOverrideURL
+        self.localSupportDirectory = localSupportDirectory
         self.presenceServer = LocalPresenceServer(engine: engine)
         self.coldSanctuaryMode = UserDefaults.standard.bool(forKey: "vahren.coldSanctuaryMode")
         self.isFaceIdEnabled = keychain.isEnabled()
@@ -143,6 +161,20 @@ public final class SanctuaryStore {
         isInitialized = await engine.isInitialized()
         hasPassphrase = await engine.hasPassphrase()
         isFaceIdEnabled = keychain.isEnabled()
+        if !coldSanctuaryMode {
+            await refreshICloudProbe()
+        }
+    }
+
+    public func refreshICloudProbe() async {
+        guard !coldSanctuaryMode else {
+            icloudProbe = .unavailable
+            return
+        }
+        icloudProbe = await ICloudDriveFolderSync.probeContainer(
+            keychainStore: cloudKeychain,
+            overrideFolderURL: icloudFolderOverrideURL
+        )
     }
 
     public func createSanctuary(passphrase: String, enableBiometrics: Bool = false) async {
@@ -236,6 +268,11 @@ public final class SanctuaryStore {
             hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
+            if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
+                Task { [weak self] in
+                    await self?.syncICloudDriveNow(silent: true)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -253,6 +290,11 @@ public final class SanctuaryStore {
             hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
+            if icloudSyncEnabled && !coldSanctuaryMode {
+                Task { [weak self] in
+                    await self?.syncICloudDriveNow(silent: true)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -289,6 +331,12 @@ public final class SanctuaryStore {
         activeMode = .real
         journalEntries = []
         familyEntries = []
+        icloudSyncEnabled = false
+        icloudLastSyncUTC = nil
+        cloudBackupKeyMode = nil
+        cloudBackupKeyId = nil
+        cloudBackupKeyFingerprint = nil
+        lastSplitPersonalHalfCode = nil
         searchQuery = ""
         errorMessage = nil
     }
@@ -361,6 +409,11 @@ public final class SanctuaryStore {
             _ = try await engine.saveEntry(entry)
             syncStatus.pendingEncryptedFrames += 1
             await reloadChambers()
+            if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
+                Task { [weak self] in
+                    await self?.syncICloudDriveNow(silent: true)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -371,6 +424,11 @@ public final class SanctuaryStore {
         do {
             try await engine.deleteEntry(id: entry.id, in: entry.chamber)
             await reloadChambers()
+            if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
+                Task { [weak self] in
+                    await self?.syncICloudDriveNow(silent: true)
+                }
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -382,8 +440,22 @@ public final class SanctuaryStore {
             journalEntries = try await engine.listEntries(in: .myJournal)
             familyEntries = try await engine.listEntries(in: .familyFolder)
             presenceSlotCount = await engine.presenceSlotCount()
-            if activeMode == .real, let savedRelay = await engine.getRelayURL(), relayURL.isEmpty {
-                relayURL = savedRelay
+            if activeMode == .real {
+                if let savedRelay = await engine.getRelayURL(), relayURL.isEmpty {
+                    relayURL = savedRelay
+                }
+                let ic = await engine.getICloudSyncConfig()
+                icloudSyncEnabled = ic.enabled
+                icloudLastSyncUTC = ic.lastSyncUTC
+                cloudBackupKeyMode = ic.backupKeyMode
+                cloudBackupKeyId = ic.backupKeyId
+                cloudBackupKeyFingerprint = ic.backupKeyFingerprint
+            } else {
+                icloudSyncEnabled = false
+                icloudLastSyncUTC = nil
+                cloudBackupKeyMode = nil
+                cloudBackupKeyId = nil
+                cloudBackupKeyFingerprint = nil
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -891,6 +963,422 @@ public final class SanctuaryStore {
             }
         }
         await reloadChambers()
+    }
+
+    // MARK: - Shared Native iCloud Drive Container (Mac <-> iPhone E2EE Sync + Backup Key)
+
+    /// Mode A (Default): Enables shared `iCloud Drive / Vahren` E2EE sync + Apple iCloud Keychain
+    /// E2EE Backup Key (`VHRNICBK1`) so Mac and iPhone share encrypted notes seamlessly.
+    /// Structurally barred in Travel Decoy and Offline Phone modes.
+    @discardableResult
+    public func enableICloudDriveSyncWithKeychain() async -> Bool {
+        guard !coldSanctuaryMode else {
+            errorMessage = ICloudFolderSyncError.offlineModeForbidden.localizedDescription
+            return false
+        }
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = ICloudFolderSyncError.decoyForbidden.localizedDescription
+            return false
+        }
+        errorMessage = nil
+        statusMessage = nil
+        isSyncingICloud = true
+        defer { isSyncingICloud = false }
+
+        do {
+            guard let folderURL = await ICloudDriveFolderSync.resolveContainerDocumentsURL(
+                overrideFolderURL: icloudFolderOverrideURL
+            ) else {
+                throw ICloudFolderSyncError.icloudDriveUnavailable
+            }
+            let primaryRoot = try await engine.exportRealRootKey()
+            let secondaryRoot = try await engine.exportRealSecondaryRootKey()
+            var ic = await engine.getICloudSyncConfig()
+            let oldKeyId = ic.backupKeyId
+
+            let (env, kek32) = try CloudBackupKeyService.sealKeychainBackupKey(
+                primaryRoot: primaryRoot,
+                secondaryRoot: secondaryRoot
+            )
+            try await cloudKeychain.storeKEK(
+                keyId: env.keyId,
+                kek32: kek32,
+                reason: "Save your Vahren Backup Key to Apple iCloud Keychain"
+            )
+
+            ic.enabled = true
+            ic.backupKeyMode = .icloudKeychainE2ee
+            ic.backupKeyId = env.keyId
+            ic.backupKeyFingerprint = env.vaultFingerprint
+            try await engine.saveICloudSyncConfig(ic)
+
+            let nowUTC = CloudBackupKeyService.iso8601UTC(Date())
+            do {
+                try ICloudDriveFolderSync.ensureFolderLayout(folderURL)
+                try CloudBackupKeyService.writeEnvelopeAndTrustCard(
+                    in: folderURL,
+                    envelope: env,
+                    lastVerifiedUTC: nowUTC
+                )
+            } catch {
+                cloudKeychain.deleteKEK(keyId: env.keyId)
+                throw error
+            }
+            if let oldKeyId, oldKeyId != env.keyId {
+                cloudKeychain.deleteKEK(keyId: oldKeyId)
+            }
+            lastSplitPersonalHalfCode = nil
+
+            let report = try await runICloudDriveSyncPass(folderURL: folderURL)
+            await reloadChambers()
+            await refreshICloudProbe()
+            statusMessage = "iCloud Drive sync & Backup Key active (pushed \(report.pushedInnerFrames + report.pushedFamilyFrames), pulled \(report.pulledInnerFrames + report.pulledFamilyFrames))."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Mode B (Zero Apple Keychain Dependency): Enables shared `iCloud Drive / Vahren` E2EE sync
+    /// protected by a 2-of-2 Split Backup Key (`VHRN-K2-...`). Purges any prior Apple iCloud Keychain
+    /// wrapping key so Apple holds zero unlock keys.
+    public func enableICloudDriveSyncWithSplitKey() async -> String? {
+        guard !coldSanctuaryMode else {
+            errorMessage = ICloudFolderSyncError.offlineModeForbidden.localizedDescription
+            return nil
+        }
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = ICloudFolderSyncError.decoyForbidden.localizedDescription
+            return nil
+        }
+        errorMessage = nil
+        statusMessage = nil
+        isSyncingICloud = true
+        defer { isSyncingICloud = false }
+
+        do {
+            guard let folderURL = await ICloudDriveFolderSync.resolveContainerDocumentsURL(
+                overrideFolderURL: icloudFolderOverrideURL
+            ) else {
+                throw ICloudFolderSyncError.icloudDriveUnavailable
+            }
+            let primaryRoot = try await engine.exportRealRootKey()
+            let secondaryRoot = try await engine.exportRealSecondaryRootKey()
+            var ic = await engine.getICloudSyncConfig()
+            let oldKeyId = ic.backupKeyId
+
+            let (env, code) = try CloudBackupKeyService.sealSplitBackupKey(
+                primaryRoot: primaryRoot,
+                secondaryRoot: secondaryRoot
+            )
+            ic.enabled = true
+            ic.backupKeyMode = .split2Of2ZeroApple
+            ic.backupKeyId = env.keyId
+            ic.backupKeyFingerprint = env.vaultFingerprint
+            try await engine.saveICloudSyncConfig(ic)
+
+            let nowUTC = CloudBackupKeyService.iso8601UTC(Date())
+            try ICloudDriveFolderSync.ensureFolderLayout(folderURL)
+            try CloudBackupKeyService.writeEnvelopeAndTrustCard(
+                in: folderURL,
+                envelope: env,
+                lastVerifiedUTC: nowUTC
+            )
+            if let oldKeyId {
+                cloudKeychain.deleteKEK(keyId: oldKeyId)
+            }
+            lastSplitPersonalHalfCode = code
+
+            _ = try await runICloudDriveSyncPass(folderURL: folderURL)
+            await reloadChambers()
+            await refreshICloudProbe()
+            statusMessage = "2-of-2 Split Backup Key active. Save your VHRN-K2 code outside iCloud Drive."
+            return code
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    /// Runs a bidirectional encrypted frame sync pass against the shared `iCloud Drive / Vahren`
+    /// container for both My Vault and Shared Folder.
+    public func syncICloudDriveNow(silent: Bool = false) async {
+        guard !coldSanctuaryMode else {
+            if !silent { errorMessage = ICloudFolderSyncError.offlineModeForbidden.localizedDescription }
+            return
+        }
+        guard isUnlocked, activeMode == .real else {
+            if !silent { errorMessage = ICloudFolderSyncError.decoyForbidden.localizedDescription }
+            return
+        }
+        guard icloudSyncEnabled else { return }
+        if isSyncingICloud { return }
+
+        if !silent {
+            errorMessage = nil
+            statusMessage = nil
+        }
+        isSyncingICloud = true
+        defer { isSyncingICloud = false }
+
+        do {
+            guard let folderURL = await ICloudDriveFolderSync.resolveContainerDocumentsURL(
+                overrideFolderURL: icloudFolderOverrideURL
+            ) else {
+                throw ICloudFolderSyncError.icloudDriveUnavailable
+            }
+            let report = try await runICloudDriveSyncPass(folderURL: folderURL)
+            await reloadChambers()
+            if !silent {
+                let pulled = report.pulledInnerFrames + report.pulledFamilyFrames
+                let pushed = report.pushedInnerFrames + report.pushedFamilyFrames
+                if pulled > 0 || pushed > 0 {
+                    statusMessage = "iCloud Drive synced (pulled \(pulled), pushed \(pushed))."
+                } else {
+                    statusMessage = "iCloud Drive up to date."
+                }
+            }
+        } catch {
+            if !silent {
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    public func disableICloudDriveSync() async {
+        guard isUnlocked, activeMode == .real else { return }
+        errorMessage = nil
+        do {
+            var ic = await engine.getICloudSyncConfig()
+            ic.enabled = false
+            try await engine.saveICloudSyncConfig(ic)
+            icloudSyncEnabled = false
+            statusMessage = "iCloud Drive sync turned off on this iPhone. Your local notes remain intact."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func revokeICloudBackupKey() async -> Bool {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = ICloudFolderSyncError.decoyForbidden.localizedDescription
+            return false
+        }
+        guard hasPassphrase else {
+            errorMessage = "Add a Backup Passphrase before removing your iCloud Backup Key so you cannot lose access."
+            return false
+        }
+        errorMessage = nil
+        do {
+            var ic = await engine.getICloudSyncConfig()
+            if let oldId = ic.backupKeyId {
+                cloudKeychain.deleteKEK(keyId: oldId)
+            }
+            if let folderURL = await ICloudDriveFolderSync.resolveContainerDocumentsURL(
+                overrideFolderURL: icloudFolderOverrideURL
+            ) {
+                CloudBackupKeyService.removeEnvelopeAndTrustCard(in: folderURL)
+            }
+            ic.backupKeyMode = nil
+            ic.backupKeyId = nil
+            ic.backupKeyFingerprint = nil
+            try await engine.saveICloudSyncConfig(ic)
+            lastSplitPersonalHalfCode = nil
+            await reloadChambers()
+            await refreshICloudProbe()
+            statusMessage = "iCloud Backup Key removed from iCloud Keychain and iCloud Drive."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// 1-tap Welcome/Lock restore using Apple iCloud Keychain E2EE (`Vahren-Backup-Key.vahren-key`),
+    /// unwrapping `(primaryRoot, secondaryRoot)` from Mac/iCloud and immediately pulling all synced
+    /// `.vframe` notes across both chambers.
+    @discardableResult
+    public func restoreFromICloudKeychain(enableBiometrics: Bool = true) async -> Bool {
+        await restoreFromICloudInner(personalHalfCode: nil, enableBiometrics: enableBiometrics)
+    }
+
+    /// Welcome/Lock restore using a 2-of-2 Split Backup Key (`VHRN-K2-...`) paired with the Cloud Half
+    /// inside `Vahren-Backup-Key.vahren-key` (zero Apple Keychain dependency).
+    @discardableResult
+    public func restoreFromICloudSplitKey(
+        personalHalfCode: String,
+        enableBiometrics: Bool = true
+    ) async -> Bool {
+        await restoreFromICloudInner(personalHalfCode: personalHalfCode, enableBiometrics: enableBiometrics)
+    }
+
+    private func restoreFromICloudInner(
+        personalHalfCode: String?,
+        enableBiometrics: Bool
+    ) async -> Bool {
+        guard !coldSanctuaryMode else {
+            errorMessage = ICloudFolderSyncError.offlineModeForbidden.localizedDescription
+            return false
+        }
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+
+        do {
+            guard let folderURL = await ICloudDriveFolderSync.resolveContainerDocumentsURL(
+                overrideFolderURL: icloudFolderOverrideURL
+            ) else {
+                throw ICloudFolderSyncError.icloudDriveUnavailable
+            }
+            guard let env = try CloudBackupKeyService.readEnvelope(in: folderURL) else {
+                throw CloudBackupKeyError.corruptEnvelope("No Vahren-Backup-Key.vahren-key found in iCloud Drive / Vahren.")
+            }
+
+            // 1. Authenticate & unwrap BOTH 32B roots FIRST before mutating local disk!
+            let roots: (primaryRoot: Data, secondaryRoot: Data)
+            switch env.mode {
+            case .icloudKeychainE2ee:
+                let kek = try await cloudKeychain.readKEK(
+                    keyId: env.keyId,
+                    reason: "Unlock your Vahren iCloud Backup Key"
+                )
+                roots = try CloudBackupKeyService.openKeychainBackupKey(envelope: env, kek32: kek)
+            case .split2Of2ZeroApple:
+                let trimmed = personalHalfCode?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !trimmed.isEmpty else {
+                    throw CloudBackupKeyError.invalidSplitCode(
+                        "Enter your saved VHRN-K2-... Personal Half code to unlock this 2-of-2 Split Backup Key."
+                    )
+                }
+                roots = try CloudBackupKeyService.openSplitBackupKey(envelope: env, personalHalfCode: trimmed)
+            }
+
+            // 2. If vault already exists locally on this iPhone with matching root, just unlock;
+            //    otherwise initialize the local encrypted vault with the verified roots from Mac/iCloud.
+            if await engine.isInitialized() {
+                do {
+                    try await engine.unlockWithRootKey(roots.primaryRoot)
+                } catch {
+                    try await engine.importVaultWithRoots(
+                        primaryRoot: roots.primaryRoot,
+                        secondaryRoot: roots.secondaryRoot,
+                        entries: [],
+                        relayURL: nil,
+                        passphrase: nil
+                    )
+                }
+            } else {
+                try await engine.importVaultWithRoots(
+                    primaryRoot: roots.primaryRoot,
+                    secondaryRoot: roots.secondaryRoot,
+                    entries: [],
+                    relayURL: nil,
+                    passphrase: nil
+                )
+            }
+
+            var ic = await engine.getICloudSyncConfig()
+            ic.enabled = true
+            ic.backupKeyMode = env.mode
+            ic.backupKeyId = env.keyId
+            ic.backupKeyFingerprint = env.vaultFingerprint
+            try await engine.saveICloudSyncConfig(ic)
+
+            // 3. Immediately pull all encrypted `.vframe` notes across both chambers from iCloud Drive
+            let report = try await runICloudDriveSyncPass(folderURL: folderURL)
+
+            await finalizeImportedVault(
+                rootKey: roots.primaryRoot,
+                importedRelayURL: nil,
+                hasPassphrase: await engine.hasPassphrase(),
+                enableBiometrics: enableBiometrics
+            )
+            await refreshICloudProbe()
+            let totalNotes = journalEntries.count + familyEntries.count
+            statusMessage = "Restored & synced \(totalNotes) encrypted note\(totalNotes == 1 ? "" : "s") from iCloud Drive (pulled \(report.pulledInnerFrames + report.pulledFamilyFrames) frame\(report.pulledInnerFrames + report.pulledFamilyFrames == 1 ? "" : "s"))."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func runICloudDriveSyncPass(folderURL: URL) async throws -> ICloudFolderSyncReport {
+        let primaryRoot = try await engine.exportRealRootKey()
+        let secondaryRoot = try await engine.exportRealSecondaryRootKey()
+        let (ihKey, ihStream) = try UniformSyncEnvelope.deriveInnerHearthStream(primaryRoot: primaryRoot)
+        let (feKey, feStream) = try UniformSyncEnvelope.deriveFamilyEstateStream(estateRoot: secondaryRoot)
+        let deviceId = try ICloudDriveFolderSync.ensureLocalDeviceId(
+            primaryRoot: primaryRoot,
+            localSupportDirectory: localSupportDirectory
+        )
+
+        var ic = await engine.getICloudSyncConfig()
+        var cursors = ic.deviceCursors
+        let localJournal = try await engine.listEntries(in: .myJournal)
+        let localFamily = try await engine.listEntries(in: .familyFolder)
+
+        let ihOutcome = try ICloudDriveFolderSync.syncChamberFolder(
+            folderURL: folderURL,
+            deviceId: deviceId,
+            chamber: .myJournal,
+            syncKey: ihKey,
+            baseStreamId: ihStream,
+            localActive: localJournal,
+            localTrashed: ic.trashedEntryIds,
+            deviceCursors: &cursors
+        )
+        let feOutcome = try ICloudDriveFolderSync.syncChamberFolder(
+            folderURL: folderURL,
+            deviceId: deviceId,
+            chamber: .familyFolder,
+            syncKey: feKey,
+            baseStreamId: feStream,
+            localActive: localFamily,
+            localTrashed: ic.trashedEntryIds,
+            deviceCursors: &cursors
+        )
+
+        for entry in ihOutcome.updatedEntries {
+            try await engine.saveSyncedEntry(entry)
+        }
+        for delId in ihOutcome.deletedIds {
+            try await engine.deleteSyncedEntry(id: delId, in: .myJournal)
+        }
+        for entry in feOutcome.updatedEntries {
+            try await engine.saveSyncedEntry(entry)
+        }
+        for delId in feOutcome.deletedIds {
+            try await engine.deleteSyncedEntry(id: delId, in: .familyFolder)
+        }
+
+        let nowUTC = CloudBackupKeyService.iso8601UTC(Date())
+        ic = await engine.getICloudSyncConfig()
+        ic.enabled = true
+        ic.lastSyncUTC = nowUTC
+        ic.deviceCursors = cursors
+        try await engine.saveICloudSyncConfig(ic)
+
+        CloudBackupKeyService.refreshTrustCardIfPresent(in: folderURL, lastVerifiedUTC: nowUTC)
+
+        syncStatus.lastSyncedAt = Date()
+        syncStatus.pendingEncryptedFrames = 0
+
+        let report = ICloudFolderSyncReport(
+            folderPath: folderURL.path(),
+            deviceId: deviceId,
+            pulledInnerFrames: ihOutcome.pulledFrames,
+            pushedInnerFrames: ihOutcome.pushedFrames,
+            pulledFamilyFrames: feOutcome.pulledFrames,
+            pushedFamilyFrames: feOutcome.pushedFrames,
+            conflictsCreated: ihOutcome.conflictsCreated + feOutcome.conflictsCreated,
+            pendingICloudStubs: ihOutcome.pendingStubs + feOutcome.pendingStubs,
+            syncedAtUTC: nowUTC
+        )
+        lastICloudSyncReport = report
+        return report
     }
 
     public func markdownExportText() -> String {

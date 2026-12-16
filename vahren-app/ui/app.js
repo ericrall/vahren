@@ -894,23 +894,26 @@ function renderAuthScreen() {
           ${setupBodyHtml}
 
           ${
-            state.icloudProbe && state.icloudProbe.snapshot_found
+            state.icloudProbe && (state.icloudProbe.snapshot_found || state.icloudProbe.backup_key_found)
               ? (() => {
                   const p = state.icloudProbe;
                   const isKc = p.backup_key_found && p.backup_key_mode === "icloud_keychain_e2ee";
                   const isSplit = p.backup_key_found && p.backup_key_mode === "split_2_of_2_zero_apple";
                   const fpStr = p.backup_key_fingerprint ? ` · KEY FP ${esc(p.backup_key_fingerprint)}` : "";
+                  const sourceSummary = p.snapshot_found
+                    ? `Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""})`
+                    : `Encrypted iPhone / iCloud vault (${p.frame_count ? `${p.frame_count} sync frames` : "ready to sync"})`;
                   if (isKc && p.keychain_key_available) {
                     return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.48);background:rgba(16,185,129,0.08);">
                          <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; iCloud Backup Key${fpStr}</div>
                          <p style="margin:0 0 11px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""}) and your Apple iCloud Keychain E2EE unlock key are ready on this Mac.
+                           ${sourceSummary} and your Apple iCloud Keychain E2EE unlock key are ready on this Mac.
                          </p>
                          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                            <button type="button" class="btn btn-gold btn-sm" id="btnRestoreKeychainAuth" ${state.busy ? "disabled" : ""}>
                              ${state.busy ? "Restoring & unlocking…" : "Restore & Unlock with iCloud Keychain"}
                            </button>
-                           <button type="button" class="btn btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Unlock with Password Instead</button>
+                           ${p.snapshot_found ? `<button type="button" class="btn btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Unlock with Password Instead</button>` : ""}
                          </div>
                        </div>`;
                   }
@@ -918,24 +921,24 @@ function renderAuthScreen() {
                     return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.48);background:rgba(217,171,84,0.08);">
                          <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; 2-of-2 Split Backup Key${fpStr}</div>
                          <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           Cloud Half detected in iCloud Drive / Vahren. Paste your saved Personal Half (<code>VHRN-K2-...</code>) to restore and unlock on this Mac.
+                           ${sourceSummary} and Cloud Half detected in iCloud Drive / Vahren. Paste your saved Personal Half (<code>VHRN-K2-...</code>) to restore and unlock on this Mac.
                          </p>
                          <form id="splitRestoreFormAuth" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
                            <input id="splitCodeInputAuth" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-XXXXXX-XXXXXX-..." style="flex:1;min-width:220px;font-family:var(--font-mono);font-size:12px;" required />
                            <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>${state.busy ? "Unlocking…" : "Restore & Unlock"}</button>
                          </form>
-                         <button type="button" class="text-link-btn" id="btnRestoreFromIcloudAuth">Or restore and unlock with Password / 24-Word Backup Key</button>
+                         ${p.snapshot_found ? `<button type="button" class="text-link-btn" id="btnRestoreFromIcloudAuth">Or restore and unlock with Password / 24-Word Backup Key</button>` : ""}
                        </div>`;
                   }
                   if (isKc && !p.keychain_key_available) {
                     return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.45);background:rgba(217,171,84,0.08);">
                          <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Vault &amp; Locked Backup Key Found in iCloud Drive${fpStr}</div>
                          <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           Your iCloud Keychain unlock key has not synced to this Mac yet. Turn on <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong>, or restore and unlock with your Backup Password or 24-word Backup Key.
+                           Your iCloud Keychain unlock key has not synced to this Mac yet. Turn on <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong>${p.snapshot_found ? ", or restore and unlock with your Backup Password or 24-word Backup Key" : ""}.
                          </p>
                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
                            <button type="button" class="btn btn-sm" id="btnOpenIcloudSettingsAuth">Open iCloud Settings…</button>
-                           <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Restore &amp; Use Password / 24-Word Key</button>
+                           ${p.snapshot_found ? `<button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Restore &amp; Use Password / 24-Word Key</button>` : ""}
                          </div>
                        </div>`;
                   }
@@ -2234,7 +2237,7 @@ function renderSettingsPanel() {
 
       <div class="card">
         <h3>
-          iCloud Drive Backup &amp; Multi-Mac Sync
+          iCloud Drive Backup &amp; Mac / iPhone Sync
           ${
             s.icloud_folder_path
               ? `<span class="nav-tag emerald" style="margin-left:6px;">Active · Zero-Trust E2EE</span>`
@@ -2242,7 +2245,7 @@ function renderSettingsPanel() {
           }
         </h3>
         <p style="margin-bottom:12px;">
-          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically mirroring atomic encrypted snapshots, 4 KiB hash-chained sync frames, and a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card to iCloud Drive or any synced folder. Travel Decoy is structurally excluded.
+          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically syncing encrypted 4 KiB hash-chained frames, atomic snapshots, and a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card across your Mac and iPhone via Apple's shared <code>iCloud Drive / Vahren</code> container. Travel Decoy is structurally excluded.
         </p>
         ${
           s.icloud_folder_path

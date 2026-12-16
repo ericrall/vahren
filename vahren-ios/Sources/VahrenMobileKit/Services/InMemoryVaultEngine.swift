@@ -47,6 +47,8 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     private var presenceSlots: [String: Data] = [:]
     private var storedRelayURL: String?
     private var syntheticRoot = Data(repeating: 0x5A, count: 32)
+    private var syntheticSecondaryRoot = Data(repeating: 0x6B, count: 32)
+    private var icloudConfig = ICloudVaultSyncConfig()
 
     public init() {}
 
@@ -103,8 +105,27 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
         relayURL: String?,
         passphrase: String?
     ) async throws {
-        guard rootKey.count == 32 else { throw VaultEngineError.corruptVaultData }
-        syntheticRoot = rootKey
+        try await importVaultWithRoots(
+            primaryRoot: rootKey,
+            secondaryRoot: syntheticSecondaryRoot,
+            entries: entries,
+            relayURL: relayURL,
+            passphrase: passphrase
+        )
+    }
+
+    public func importVaultWithRoots(
+        primaryRoot: Data,
+        secondaryRoot: Data,
+        entries: [JournalEntry],
+        relayURL: String?,
+        passphrase: String?
+    ) async throws {
+        guard primaryRoot.count == 32, secondaryRoot.count == 32 else {
+            throw VaultEngineError.corruptVaultData
+        }
+        syntheticRoot = primaryRoot
+        syntheticSecondaryRoot = secondaryRoot
         initialized = true
         mode = .real
         if let passphrase, !passphrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -155,6 +176,20 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     public func exportRealRootKey() async throws -> Data {
         guard mode == .real else { throw VaultEngineError.decoyRestricted }
         return syntheticRoot
+    }
+
+    public func exportRealSecondaryRootKey() async throws -> Data {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        return syntheticSecondaryRoot
+    }
+
+    public func getICloudSyncConfig() async -> ICloudVaultSyncConfig {
+        mode == .real ? icloudConfig : ICloudVaultSyncConfig()
+    }
+
+    public func saveICloudSyncConfig(_ config: ICloudVaultSyncConfig) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        icloudConfig = config
     }
 
     public func changePassphrase(current: String, updated: String) async throws {
@@ -210,10 +245,17 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
         updated.updatedAt = Date()
         if mode == .real {
             realEntries[updated.id] = updated
+            icloudConfig.trashedEntryIds.removeValue(forKey: updated.id)
         } else {
             decoyEntries[updated.id] = updated
         }
         return updated
+    }
+
+    public func saveSyncedEntry(_ entry: JournalEntry) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        realEntries[entry.id] = entry
+        icloudConfig.trashedEntryIds.removeValue(forKey: entry.id)
     }
 
     public func deleteEntry(id: String, in chamber: VaultChamber) async throws {
@@ -221,11 +263,19 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
         if mode == .real {
             if realEntries[id]?.chamber == chamber {
                 realEntries.removeValue(forKey: id)
+                icloudConfig.trashedEntryIds[id] = UInt64(max(0, Int64(Date().timeIntervalSince1970)))
             }
         } else {
             if decoyEntries[id]?.chamber == chamber {
                 decoyEntries.removeValue(forKey: id)
             }
+        }
+    }
+
+    public func deleteSyncedEntry(id: String, in chamber: VaultChamber) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        if realEntries[id]?.chamber == chamber {
+            realEntries.removeValue(forKey: id)
         }
     }
 

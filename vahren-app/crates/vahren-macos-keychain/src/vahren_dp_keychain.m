@@ -581,3 +581,42 @@ int32_t vahren_dpkc_icloud_diag_roundtrip(char *detail_buf, size_t detail_cap) {
         return 0;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Shared Native iCloud Drive Ubiquity Container (iCloud.digital.rall.vahren)
+//
+// Resolves Apple's shared Mac <-> iPhone Ubiquity Container Documents directory
+// (`~/Library/Mobile Documents/iCloud~digital~rall~vahren/Documents`) so both
+// macOS Vahren.app and iOS Vahren automatically read/write the exact same
+// zero-trust encrypted folder visible as "iCloud Drive / Vahren".
+// ---------------------------------------------------------------------------
+
+static NSString *const kICloudUbiquityContainerID = @"iCloud.digital.rall.vahren";
+
+int32_t vahren_icloud_ubiquity_documents_path(char *path_buf, size_t path_cap) {
+    @autoreleasepool {
+        if (!path_buf || path_cap == 0) {
+            return -1;
+        }
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSURL *containerURL = [fm URLForUbiquityContainerIdentifier:kICloudUbiquityContainerID];
+        if (!containerURL) {
+            write_cstr(path_buf, path_cap, @"");
+            return -2;
+        }
+        NSURL *docsURL = [containerURL URLByAppendingPathComponent:@"Documents" isDirectory:YES];
+        NSError *err = nil;
+        if (![fm fileExistsAtPath:docsURL.path]) {
+            [fm createDirectoryAtURL:docsURL
+                withIntermediateDirectories:YES
+                                 attributes:nil
+                                      error:&err];
+        }
+        if (!docsURL.path || docsURL.path.length == 0) {
+            write_cstr(path_buf, path_cap, @"");
+            return -3;
+        }
+        write_cstr(path_buf, path_cap, docsURL.path);
+        return 0;
+    }
+}

@@ -4444,6 +4444,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vahren-core",
+ "vahren-macos-keychain",
  "vahren-vault",
  "zeroize",
 ]

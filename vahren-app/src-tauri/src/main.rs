@@ -2659,13 +2659,19 @@ async fn restore_and_unlock_from_icloud_inner(
     let code_z = personal_half_code.map(Zeroizing::new);
 
     // 1. Authenticate & unwrap roots FIRST so cancellation/typo never mutates local disk!
-    let roots = tauri::async_runtime::spawn_blocking(move || {
-        unwrap_cloud_backup_key_roots(&dir_for_unwrap, code_z.as_deref().map(String::as_str))
+    let (roots, env_meta) = tauri::async_runtime::spawn_blocking(move || {
+        let roots =
+            unwrap_cloud_backup_key_roots(&dir_for_unwrap, code_z.as_deref().map(String::as_str))?;
+        let env = read_backup_key_envelope(&dir_for_unwrap).ok().flatten();
+        Ok::<_, String>((roots, env))
     })
     .await
     .map_err(|e| format!("Backup Key unwrap task failed: {e}"))??;
 
-    // 2. Restore snapshot locally if this Mac does not have an initialized vault yet
+    // 2. Restore snapshot locally if this Mac does not have an initialized vault yet.
+    //    If the vault was created on iPhone first (Vahren-Backup-Key + frames/ with zero SQLite
+    //    snapshot yet), initialize a fresh local SQLite vault from the verified roots and pull
+    //    all encrypted iPhone frames seamlessly!
     let needs_restore = {
         let guard = state
             .vault
@@ -2673,12 +2679,19 @@ async fn restore_and_unlock_from_icloud_inner(
             .map_err(|_| "Vault lock poisoned".to_string())?;
         !guard.status()?.initialized
     };
+    let snap = dir.join(SNAPSHOT_FILENAME);
+    let snap_stub = dir.join(format!(".{SNAPSHOT_FILENAME}.icloud"));
+    let has_snapshot = snap.is_file() || snap_stub.is_file();
+    let mut bootstrap_from_roots = false;
     if needs_restore {
-        let snap = dir.join(SNAPSHOT_FILENAME);
-        install_restored_snapshot_into_app(app, state, snap).await?;
+        if has_snapshot {
+            install_restored_snapshot_into_app(app, state, snap).await?;
+        } else {
+            bootstrap_from_roots = true;
+        }
     }
 
-    // 3. Unlock with verified roots & pull any incremental encrypted sync frames
+    // 3. Unlock (or bootstrap) with verified roots & pull all encrypted sync frames
     let vault = state.vault.clone();
     let status = tauri::async_runtime::spawn_blocking(move || {
         let mut p = [0u8; 32];
@@ -2686,8 +2699,21 @@ async fn restore_and_unlock_from_icloud_inner(
         p.copy_from_slice(&roots[..32]);
         s.copy_from_slice(&roots[32..]);
         let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.unlock_with_verified_roots(p, s)?;
-        let _ = sync_vault_with_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL, false);
+        if bootstrap_from_roots {
+            guard.initialize_from_verified_roots(p, s)?;
+        } else {
+            guard.unlock_with_verified_roots(p, s)?;
+        }
+        if let Some(env) = env_meta
+            && let Ok(mut cfg) = guard.load_real_config()
+            && cfg.cloud_backup_key_mode.is_none()
+        {
+            cfg.cloud_backup_key_mode = Some(env.mode);
+            cfg.cloud_backup_key_id = Some(env.key_id);
+            cfg.cloud_backup_key_fingerprint = Some(env.vault_fingerprint);
+            let _ = guard.save_real_config(&cfg);
+        }
+        let _ = sync_vault_with_folder(&mut guard, ICLOUD_DEFAULT_SENTINEL, bootstrap_from_roots);
         guard.status()
     })
     .await
@@ -2927,13 +2953,16 @@ fn main() {
         return;
     }
     if std::env::var("VAHREN_DIAG_ICLOUD_KC").as_deref() == Ok("1") {
+        let ubiq = vahren_macos_keychain::icloud_ubiquity_documents_dir()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "NONE".to_string());
         match vahren_macos_keychain::icloud_diag_roundtrip() {
             Ok(msg) => {
-                println!("{msg}");
+                println!("{msg} | ubiquity_docs={ubiq}");
                 return;
             }
             Err(err) => {
-                eprintln!("ERR: {err}");
+                eprintln!("ERR: {err} | ubiquity_docs={ubiq}");
                 std::process::exit(1);
             }
         }

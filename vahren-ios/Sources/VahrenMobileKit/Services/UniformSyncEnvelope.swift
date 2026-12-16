@@ -145,7 +145,7 @@ public enum UniformSyncEnvelope {
         guard syncKey.count == 32, streamId.count == 32, prevFrameHash.count == 32 else {
             throw UniformSyncError.invalidKeyLength
         }
-        let jsonData = try JSONEncoder().encode(delta)
+        let jsonData = ICloudDriveFolderSync.canonicalRustSyncDeltaJSON(delta)
         let padded = padBucket(jsonData, bucketSize: bucketSize)
         var nonce = [UInt8](repeating: 0, count: 24)
         let status = SecRandomCopyBytes(kSecRandomDefault, nonce.count, &nonce)

@@ -54,9 +54,14 @@ use crate::envelope::{
     SyncScope, UniformSyncFrame, compute_delta_rev_hash, verify_and_decode_frames,
 };
 
-/// Portable sentinel stored inside encrypted `RealVaultConfig` when using macOS iCloud Drive's
-/// default `Vahren/` folder so a second Mac with a different macOS username resolves it seamlessly.
+/// Portable sentinel stored inside encrypted `RealVaultConfig` when using Apple's shared
+/// Mac + iPhone iCloud Drive Ubiquity Container (`iCloud.digital.rall.vahren/Documents`, shown
+/// visibly in Finder & iOS Files as `iCloud Drive / Vahren`).
 pub const ICLOUD_DEFAULT_SENTINEL: &str = "icloud://Vahren";
+
+/// Shared Apple iCloud Drive Ubiquity Container identifier used by both macOS and iOS builds.
+pub const ICLOUD_UBIQUITY_CONTAINER_ID: &str = "iCloud.digital.rall.vahren";
+const ICLOUD_UBIQUITY_DIR_NAME: &str = "iCloud~digital~rall~vahren";
 
 /// Single-file atomic `VACUUM INTO` snapshot filename stored inside the sync folder.
 pub const SNAPSHOT_FILENAME: &str = "vahren-vault-snapshot.db";
@@ -102,8 +107,8 @@ pub struct FolderSyncReport {
     pub synced_at_utc: String,
 }
 
-/// Returns the standard macOS iCloud Drive folder (`~/Library/Mobile Documents/com~apple~CloudDocs`)
-/// when present on disk.
+/// Returns the legacy macOS iCloud Drive root (`~/Library/Mobile Documents/com~apple~CloudDocs`)
+/// used by `v0.9.0`/`v0.10.0` before the shared Mac + iPhone Ubiquity Container (`v0.11.0`).
 pub fn default_icloud_drive_root() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
     let root = PathBuf::from(home)
@@ -117,6 +122,77 @@ pub fn default_icloud_drive_root() -> Option<PathBuf> {
     }
 }
 
+/// Returns the shared Mac + iPhone iCloud Drive Ubiquity Container `Documents` directory
+/// (`~/Library/Mobile Documents/iCloud~digital~rall~vahren/Documents`) when entitled or already
+/// materialized on disk, falling back to legacy `com~apple~CloudDocs/Vahren` on unentitled dev
+/// binaries.
+pub fn default_icloud_vahren_dir() -> Option<PathBuf> {
+    if let Some(ubiq_docs) = vahren_macos_keychain::icloud_ubiquity_documents_dir() {
+        return Some(ubiq_docs);
+    }
+    if let Some(home) = std::env::var_os("HOME") {
+        let ubiq = PathBuf::from(home)
+            .join("Library")
+            .join("Mobile Documents")
+            .join(ICLOUD_UBIQUITY_DIR_NAME)
+            .join("Documents");
+        if ubiq.is_dir() {
+            return Some(ubiq);
+        }
+    }
+    default_icloud_drive_root().map(|root| root.join("Vahren"))
+}
+
+fn dir_has_any_vahren_cloud_state(dir: &Path) -> bool {
+    dir.join(SNAPSHOT_FILENAME).is_file()
+        || dir.join(format!(".{SNAPSHOT_FILENAME}.icloud")).is_file()
+        || dir.join(BACKUP_KEY_FILENAME).is_file()
+        || dir.join(format!(".{BACKUP_KEY_FILENAME}.icloud")).is_file()
+        || count_vframe_files(&dir.join("frames")) > 0
+}
+
+fn copy_dir_missing_files(src: &Path, dst: &Path) {
+    let Ok(entries) = fs::read_dir(src) else {
+        return;
+    };
+    let _ = fs::create_dir_all(dst);
+    for entry in entries.flatten() {
+        let name_os = entry.file_name();
+        let Some(name) = name_os.to_str() else {
+            continue;
+        };
+        if name.starts_with('.') || name.contains(".tmp-") {
+            continue;
+        }
+        let src_path = entry.path();
+        let dst_path = dst.join(name);
+        if src_path.is_dir() {
+            copy_dir_missing_files(&src_path, &dst_path);
+        } else if src_path.is_file() && !dst_path.exists() {
+            let _ = fs::copy(&src_path, &dst_path);
+        }
+    }
+}
+
+/// Non-destructively mirrors an existing `v0.9.0`/`v0.10.0` `com~apple~CloudDocs/Vahren` folder
+/// into the shared `iCloud.digital.rall.vahren/Documents` container on first `v0.11.0` run so
+/// upgrading Mac users seamlessly share their vault with iPhone without losing a single file.
+fn migrate_legacy_clouddocs_if_needed(target_dir: &Path) {
+    let Some(legacy_root) = default_icloud_drive_root() else {
+        return;
+    };
+    let legacy_dir = legacy_root.join("Vahren");
+    if legacy_dir == target_dir || !legacy_dir.is_dir() {
+        return;
+    }
+    if dir_has_any_vahren_cloud_state(target_dir) {
+        return;
+    }
+    if dir_has_any_vahren_cloud_state(&legacy_dir) {
+        copy_dir_missing_files(&legacy_dir, target_dir);
+    }
+}
+
 /// Resolves a stored folder spec (`"icloud://Vahren"` or an explicit path) to a filesystem path.
 pub fn resolve_sync_folder_path(folder_spec: &str) -> Result<PathBuf, String> {
     let trimmed = folder_spec.trim();
@@ -124,24 +200,32 @@ pub fn resolve_sync_folder_path(folder_spec: &str) -> Result<PathBuf, String> {
         return Err("Sync folder path cannot be empty.".into());
     }
     if trimmed == ICLOUD_DEFAULT_SENTINEL {
-        let root = default_icloud_drive_root().ok_or_else(|| {
-            "iCloud Drive is not enabled on this Mac (~/Library/Mobile Documents/com~apple~CloudDocs was not found). Turn on iCloud Drive in macOS System Settings or choose another folder."
+        let dir = default_icloud_vahren_dir().ok_or_else(|| {
+            "iCloud Drive is not enabled on this Mac. Turn on iCloud Drive in macOS System Settings -> Apple Account -> iCloud, or choose another folder."
                 .to_string()
         })?;
-        return Ok(root.join("Vahren"));
+        migrate_legacy_clouddocs_if_needed(&dir);
+        return Ok(dir);
     }
     Ok(PathBuf::from(trimmed))
 }
 
-/// Probes macOS iCloud Drive (or `override_root` in tests) for an existing encrypted Vahren snapshot
-/// and sync frames so a second Mac can restore in 1 click on first launch.
+/// Probes macOS iCloud Drive (or `override_root` in tests) for an existing encrypted Vahren snapshot,
+/// Backup Key envelope, and sync frames so another Mac or iPhone vault can restore in 1 click.
 pub fn probe_icloud_drive(override_root: Option<&Path>) -> ICloudDriveProbe {
-    let root = match override_root {
-        Some(p) if p.is_dir() => Some(p.to_path_buf()),
+    let vahren_dir = match override_root {
+        Some(p) if p.is_dir() => Some(p.join("Vahren")),
         Some(_) => None,
-        None => default_icloud_drive_root(),
+        None => {
+            if let Some(dir) = default_icloud_vahren_dir() {
+                migrate_legacy_clouddocs_if_needed(&dir);
+                Some(dir)
+            } else {
+                None
+            }
+        }
     };
-    let Some(root_dir) = root else {
+    let Some(vahren_dir) = vahren_dir else {
         return ICloudDriveProbe {
             icloud_drive_available: false,
             default_folder_path: None,
@@ -160,7 +244,6 @@ pub fn probe_icloud_drive(override_root: Option<&Path>) -> ICloudDriveProbe {
         };
     };
 
-    let vahren_dir = root_dir.join("Vahren");
     let snap_path = vahren_dir.join(SNAPSHOT_FILENAME);
     let evicted_stub = vahren_dir.join(format!(".{SNAPSHOT_FILENAME}.icloud"));
 
@@ -476,11 +559,11 @@ fn ensure_sync_folder_layout(folder: &Path) -> Result<(), String> {
     let readme = folder.join(README_FILENAME);
     if !readme.exists() {
         let note = format!(
-            "Vahren Zero-Trust Encrypted Backup & Multi-Mac Sync Folder\n\n\
+            "Vahren Zero-Trust Encrypted Backup & Mac / iPhone Sync Folder\n\n\
 Double-click {TRUST_CARD_FILENAME} (when present) to view your verified Backup Key card and recovery steps offline.\n\
 Do not edit or rename files inside this folder.\n\
-All notes, attachments, snapshots, and Backup Key envelopes are encrypted on your Mac before syncing.\n\
-Open Vahren on a new Mac and choose \"Restore from iCloud Drive\" to unlock.\n"
+All notes, attachments, snapshots, and Backup Key envelopes are encrypted on your Mac or iPhone before syncing.\n\
+Open Vahren on any Mac or iPhone signed into iCloud to restore and unlock.\n"
         );
         let _ = write_file_atomic(&readme, note.as_bytes());
     }
@@ -1473,5 +1556,164 @@ mod tests {
         let list = vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
         assert_eq!(list.records.len(), 1);
         assert_eq!(list.records[0].body, "Original intact body");
+    }
+
+    #[test]
+    fn iphone_created_backup_key_and_frames_without_snapshot_bootstrap_fresh_mac() {
+        let sync_dir = tempfile::tempdir().unwrap();
+        let target = sync_dir.path().join("Vahren");
+        fs::create_dir_all(&target).unwrap();
+
+        // Simulate an iPhone creating a vault first: writes Vahren-Backup-Key.vahren-key + .vframe
+        // under an iOS peer directory with ZERO SQLite snapshot file.
+        let mut primary_root = [0u8; 32];
+        let mut secondary_root = [0u8; 32];
+        primary_root.copy_from_slice(&[0x31u8; 32]);
+        secondary_root.copy_from_slice(&[0x42u8; 32]);
+
+        let ios_db_dir = tempfile::tempdir().unwrap();
+        let mut ios_sim = SanctuaryVault::open_with_kdf(
+            ios_db_dir.path().join("ios-sim.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        ios_sim
+            .initialize_from_verified_roots(primary_root, secondary_root)
+            .unwrap();
+        ios_sim
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Written on iPhone First".into(),
+                "Synced from iPhone to a brand-new Mac with zero prior SQLite snapshot.".into(),
+                false,
+            )
+            .unwrap();
+        let (env, code) = crate::backup_key::seal_split_backup_key(&ios_sim).unwrap();
+        sync_vault_with_folder(&mut ios_sim, &target.to_string_lossy(), false).unwrap();
+        crate::backup_key::write_backup_key_and_trust_card(&target, &env, "2026-12-16T04:00:00Z")
+            .unwrap();
+        // Remove any snapshot so the folder strictly mirrors an iPhone-first vault
+        let _ = fs::remove_file(target.join(SNAPSHOT_FILENAME));
+        assert!(!target.join(SNAPSHOT_FILENAME).exists());
+
+        // Probe sees backup_key_found = true, snapshot_found = false, frame_count = 1
+        let probe = probe_icloud_drive(Some(sync_dir.path()));
+        assert!(!probe.snapshot_found);
+        assert!(probe.backup_key_found);
+        assert_eq!(probe.frame_count, 1);
+
+        // Fresh Mac unwraps Vahren-Backup-Key.vahren-key, bootstraps local SQLite from roots, and syncs
+        let read_env = crate::backup_key::read_backup_key_envelope(&target)
+            .unwrap()
+            .unwrap();
+        let roots = crate::backup_key::open_split_backup_key(&read_env, &code).unwrap();
+        let mut p = [0u8; 32];
+        let mut s = [0u8; 32];
+        p.copy_from_slice(&roots[..32]);
+        s.copy_from_slice(&roots[32..]);
+
+        let mac_dir = tempfile::tempdir().unwrap();
+        let mut mac_vault = SanctuaryVault::open_with_kdf(
+            mac_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac_vault.initialize_from_verified_roots(p, s).unwrap();
+        let rep = sync_vault_with_folder(&mut mac_vault, &target.to_string_lossy(), true).unwrap();
+        assert_eq!(rep.pulled_inner_frames, 1);
+        assert!(target.join(SNAPSHOT_FILENAME).is_file());
+
+        let records = mac_vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records;
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].title, "Written on iPhone First");
+        assert!(records[0].body.contains("brand-new Mac"));
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn live_rust_mac_to_swift_iphone_and_back_icloud_folder_interop() {
+        let ios_pkg = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../vahren-ios");
+        if !ios_pkg.join("Package.swift").is_file() {
+            return;
+        }
+        let shared = tempfile::tempdir().unwrap();
+        let target = shared.path().join("Vahren");
+        let mac_dir = tempfile::tempdir().unwrap();
+        let mut mac_vault = SanctuaryVault::open_with_kdf(
+            mac_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac_vault.create_sanctuary("mac-master-pass", None).unwrap();
+        mac_vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "From Mac Rust".into(),
+                "MAC_RUST_INITIAL_BODY_4412".into(),
+                false,
+            )
+            .unwrap();
+        mac_vault
+            .save_entry(
+                CHAMBER_FAMILY_ESTATE,
+                None,
+                "Family Binder Note".into(),
+                "MAC_FAMILY_BODY_3311".into(),
+                false,
+            )
+            .unwrap();
+
+        let (env, split_code) = crate::backup_key::seal_split_backup_key(&mac_vault).unwrap();
+        let rep1 = sync_vault_with_folder(&mut mac_vault, &target.to_string_lossy(), true).unwrap();
+        assert_eq!(rep1.pushed_inner_frames, 1);
+        assert_eq!(rep1.pushed_family_frames, 1);
+        crate::backup_key::write_backup_key_and_trust_card(&target, &env, &rep1.synced_at_utc)
+            .unwrap();
+
+        // Invoke Swift VahrenMobileKit against the exact Rust-generated iCloud Drive folder
+        let out = Command::new("swift")
+            .arg("test")
+            .arg("--filter")
+            .arg("liveRustSwiftICloudFolderInterop")
+            .current_dir(&ios_pkg)
+            .env("VAHREN_ICLOUD_INTEROP_DIR", &target)
+            .env("VAHREN_ICLOUD_INTEROP_CODE", split_code.as_str())
+            .output()
+            .expect("failed running swift interop test");
+        assert!(
+            out.status.success(),
+            "Swift interop failed:\nstdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+
+        // Now Mac (Rust) syncs again and pulls Swift's causal edit + new iPhone note with ZERO conflicts!
+        let rep2 =
+            sync_vault_with_folder(&mut mac_vault, &target.to_string_lossy(), false).unwrap();
+        assert_eq!(
+            rep2.pulled_inner_frames, 2,
+            "Mac should pull both Swift's edit and Swift's new note"
+        );
+        assert_eq!(
+            rep2.conflict_copies_created, 0,
+            "Causal edit from Swift must produce ZERO phantom conflicts (proves byte-for-byte rev_hash parity!)"
+        );
+
+        let records = mac_vault.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records;
+        assert_eq!(records.len(), 2);
+        let edited = records
+            .iter()
+            .find(|r| r.title == "From Mac Rust")
+            .expect("Mac note should remain");
+        assert_eq!(edited.body, "EDITED_CAUSALLY_ON_IPHONE_SWIFT_8899");
+        let from_ios = records
+            .iter()
+            .find(|r| r.title == "From iPhone Swift")
+            .expect("New iPhone note should appear on Mac");
+        assert_eq!(from_ios.body, "IPHONE_SWIFT_NEW_NOTE_5521");
+        assert_eq!(from_ios.tags, vec!["mobile", "synced"]);
     }
 }

@@ -90,6 +90,11 @@ mod imp {
             detail_buf: *mut std::ffi::c_char,
             detail_cap: usize,
         ) -> i32;
+
+        fn vahren_icloud_ubiquity_documents_path(
+            path_buf: *mut std::ffi::c_char,
+            path_cap: usize,
+        ) -> i32;
     }
 
     fn read_cstr(buf: &[std::ffi::c_char]) -> String {
@@ -296,6 +301,21 @@ mod imp {
             Err(msg)
         }
     }
+
+    pub fn icloud_ubiquity_documents_dir() -> Option<std::path::PathBuf> {
+        let mut buf = [0 as std::ffi::c_char; 1024];
+        #[allow(unsafe_code)]
+        let rc = unsafe { vahren_icloud_ubiquity_documents_path(buf.as_mut_ptr(), buf.len()) };
+        if rc != 0 {
+            return None;
+        }
+        let path = read_cstr(&buf);
+        if path.is_empty() {
+            None
+        } else {
+            Some(std::path::PathBuf::from(path))
+        }
+    }
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -349,11 +369,15 @@ mod imp {
     pub fn icloud_diag_roundtrip() -> Result<String, String> {
         Err("Apple iCloud Keychain is available on macOS only.".into())
     }
+
+    pub fn icloud_ubiquity_documents_dir() -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 pub use imp::{
     icloud_delete_kek, icloud_diag_roundtrip, icloud_has_kek, icloud_read_kek, icloud_store_kek,
-    purge, read_kek, status, store_kek,
+    icloud_ubiquity_documents_dir, purge, read_kek, status, store_kek,
 };
 
 #[cfg(test)]

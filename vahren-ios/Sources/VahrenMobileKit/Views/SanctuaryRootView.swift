@@ -180,6 +180,14 @@ public struct SanctuaryRootView: View {
             if newPhase == .background && store.isUnlocked {
                 allowCapturedReveal = false
                 Task { await store.lock() }
+            } else if newPhase == .active {
+                Task {
+                    if !store.isUnlocked {
+                        await store.refreshICloudProbe()
+                    } else if store.icloudSyncEnabled && !store.coldSanctuaryMode {
+                        await store.syncICloudDriveNow(silent: true)
+                    }
+                }
             }
         }
         #if os(iOS)

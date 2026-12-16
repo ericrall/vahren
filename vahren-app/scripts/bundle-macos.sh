@@ -22,7 +22,7 @@ if [ ! -d "$SPARKLE_CACHE/Sparkle.framework" ]; then
   tar -xf "$SPARKLE_CACHE/Sparkle-${SPARKLE_VERSION}.tar.xz" -C "$SPARKLE_CACHE"
 fi
 
-echo "Building Vahren v0.10.0 release binaries (desktop + standalone CLI + Home Box node)..."
+echo "Building Vahren v0.11.0 release binaries (desktop + standalone CLI + Home Box node)..."
 (cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
@@ -70,9 +70,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.10.0</string>
+  <string>0.11.0</string>
   <key>CFBundleVersion</key>
-  <string>12</string>
+  <string>13</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
@@ -101,6 +101,18 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <string>Vahren uses your Mac camera strictly offline to scan QR codes from an iPhone or Offline Phone.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Vahren uses your microphone strictly offline to record private voice memos encrypted on your Mac.</string>
+  <key>NSUbiquitousContainers</key>
+  <dict>
+    <key>iCloud.digital.rall.vahren</key>
+    <dict>
+      <key>NSUbiquitousContainerIsDocumentScopePublic</key>
+      <true/>
+      <key>NSUbiquitousContainerName</key>
+      <string>Vahren</string>
+      <key>NSUbiquitousContainerSupportedFolderLevels</key>
+      <string>Any</string>
+    </dict>
+  </dict>
 </dict>
 </plist>
 PLIST

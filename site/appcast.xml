@@ -6,27 +6,27 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.10.0</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.10.0</link>
-      <pubDate>Tue, 15 Dec 2026 22:47:28 +0000</pubDate>
-      <sparkle:version>12</sparkle:version>
-      <sparkle:shortVersionString>0.10.0</sparkle:shortVersionString>
+      <title>Vahren v0.11.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.11.0</link>
+      <pubDate>Wed, 16 Dec 2026 04:48:29 +0000</pubDate>
+      <sparkle:version>13</sparkle:version>
+      <sparkle:shortVersionString>0.11.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.10.0</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.11.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.10.0</h3>
-        <ul><li>Added confidence-inspiring Vahren-Backup-Key.html offline Trust &amp; Recovery Card (zero secrets, strict CSP) alongside Vahren-Backup-Key.vahren-key inside iCloud Drive / Vahren</li><li>Added 1-click Apple iCloud Keychain E2EE Backup Key default (unblocking Touch-ID-only vaults and 1-click Restore &amp; Unlock on Mac #2)</li><li>Added 1-click upgrade to Zero-Apple-Trust 2-of-2 Split Backup Key (VHRN-K2-... Personal Half + Cloud Half)</li><li>Preserves Vault Password (Slot 0) and printed 24-word Backup Key (Slot 2) independently</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.10.0">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.11.0</h3>
+        <ul><li>Seamless shared Mac and iPhone iCloud Drive E2EE sync via Apple Ubiquity Container (iCloud.digital.rall.vahren), automatic migration from v0.10.0 folders, iPhone-created vault bootstrap on Mac, and wire-compatible 2-of-2 Split Backup Key alignment.</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.11.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.10.0/Vahren-v0.10.0-macos-arm64.zip"
-        length="6663317"
+        url="https://github.com/ericrall/vahren/releases/download/v0.11.0/Vahren-v0.11.0-macos-arm64.zip"
+        length="6667193"
         type="application/octet-stream"
-        sparkle:edSignature="rA9fXAjAFdJW9SLtbccuCOpJsUXe7oLYzKsGh9qRRZ826TSEZIqM1M2SsU8M/fqGCeOvn5t/nn3KYeitUl3bDQ==" />
+        sparkle:edSignature="kTHYz+geFQ/6Dh4ROir4s3mfgVrTfT7YCitFo6k3mfV0KQfIkiJHUA4UJjDz6N6ADvjGhUNti6HL+lWOZ/zVDQ==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 3vXMv9lfyaXEsrXT7S6jvYnT1G/3eO7jx0gAVyCDvHtkM3bF1v+JwyAiDyQO3KJPSqpIoV8qA34KCnF8Gc06Dg==
-length: 2009
+edSignature: j3fJATBwkESIGxuN2ch31GzkxDfFIUOTPBCPSDYA4aXbvb/uqj2GsPOKlH4nYagDADJ3amlqkNXTLhlTgJmKAQ==
+length: 1723
 -->

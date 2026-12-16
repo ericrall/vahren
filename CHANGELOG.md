@@ -2,6 +2,18 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.11.0] (macOS) / 1.5.0 Build 7 (iOS TestFlight) - 2026-12-16
+### Added
+- **Seamless Shared Mac <-> iPhone iCloud Drive E2EE Sync (`iCloud.digital.rall.vahren`):**
+  - Enabled Apple's native shared Ubiquity Container (`iCloud.digital.rall.vahren`, publicly visible in Finder & the iOS Files app as `iCloud Drive / Vahren` via `NSUbiquitousContainers`) across BOTH the Apple-notarized macOS Developer ID build and the native SwiftUI iOS App Store/TestFlight build.
+  - **macOS (`v0.11.0`, build `13`):** Resolves the shared Ubiquity Container natively via `URLForUbiquityContainerIdentifier` in `vahren-macos-keychain`, automatically and non-destructively migrates any prior `v0.9.0`/`v0.10.0` `com~apple~CloudDocs/Vahren` folder, and supports 1-click bootstrapping of a fresh Mac directly from an iPhone-created iCloud vault (`initialize_from_verified_roots`, without requiring a prior SQLite snapshot).
+  - **iOS (`1.5.0`, Build `7`):** Built byte-for-byte Rust wire-compatible `CloudBackupKeyService.swift` (`VHRNICBK1` Mode A Apple iCloud Keychain E2EE sharing `digital.rall.vahren.icloud.backup.kek.v1` + Mode B Zero-Apple 2-of-2 Split `VHRN-K2-...`) and `ICloudDriveFolderSync.swift` (4 KiB-padded `XChaCha20-Poly1305` per-device hash-chained `.vframe` streams + deterministic causal-frontier merge across both My Vault and Shared Folder).
+  - Added 1-tap **Restore & Unlock with iCloud Keychain** / **2-of-2 Split** cards on the iOS Welcome & Lock screens, an **iCloud Drive & Mac Sync** Settings card, automatic background sync on unlock/save/delete/foreground return, and strict structural bans in Travel Decoy and Offline Phone modes.
+  - Added a live bidirectional **Rust (Mac) <-> Swift (iPhone)** cross-language interop test proving zero-conflict convergence and byte-for-byte `compute_delta_rev_hash` & `VHRNICBK1` compatibility.
+
+### Fixed
+- Aligned `CloudBackupKeyMode::Split2Of2ZeroApple` `serde` wire serialization explicitly to `"split_2_of_2_zero_apple"` (with backward-compatible alias `"split2_of2_zero_apple"` on both Rust and Swift) so 2-of-2 Split Backup Keys roundtrip cleanly across Mac UI, Rust core, and Swift iOS.
+
 ## [v0.10.0] (macOS) - 2026-12-15
 ### Added
 - **Confidence-Inspiring iCloud Drive Backup Key & Offline Trust Card (`vahren-sync::backup_key`, `vahren-macos-keychain`):**

@@ -13,6 +13,9 @@ public struct SettingsView: View {
     @State private var showReceiveTransfer = false
     @State private var showExportBackup = false
     @State private var showHomeBoxRecovery = false
+    @State private var showSplitCodeSheet = false
+    @State private var generatedSplitCode = ""
+    @State private var copiedSplitCode = false
     @State private var showMoreOptions = false
 
     @State private var curPw = ""
@@ -69,6 +72,95 @@ public struct SettingsView: View {
                         }
                     } header: {
                         Text("Protection")
+                    }
+
+                    Section("iCloud Drive & Mac Sync") {
+                        if store.coldSanctuaryMode {
+                            Label("Blocked in Offline Phone mode (zero cloud, zero radios).", systemImage: "airplane.circle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        } else if store.icloudSyncEnabled {
+                            LabeledContent("Folder", value: "iCloud Drive / Vahren")
+                            if let mode = store.cloudBackupKeyMode {
+                                LabeledContent(
+                                    "Backup Key",
+                                    value: mode == .icloudKeychainE2ee ? "iCloud Keychain E2EE" : "2-of-2 Split (Zero Apple)"
+                                )
+                            }
+                            if let fp = store.cloudBackupKeyFingerprint {
+                                LabeledContent("Key Fingerprint", value: fp)
+                                    .font(.caption.monospaced())
+                            }
+                            if let synced = store.icloudLastSyncUTC {
+                                LabeledContent("Last Synced", value: String(synced.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UTC")
+                                    .font(.caption)
+                            }
+
+                            Button {
+                                Task { await store.syncICloudDriveNow(silent: false) }
+                            } label: {
+                                HStack {
+                                    if store.isSyncingICloud {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "arrow.triangle.2.circlepath.icloud.fill")
+                                    }
+                                    Text(store.isSyncingICloud ? "Syncing with Mac..." : "Sync with Mac Now")
+                                }
+                            }
+                            .disabled(store.isSyncingICloud)
+
+                            if store.cloudBackupKeyMode == .icloudKeychainE2ee {
+                                Button("Upgrade to 2-of-2 Split Key (Zero Apple)", systemImage: "key.2.on.ring.fill") {
+                                    Task {
+                                        if let code = await store.enableICloudDriveSyncWithSplitKey() {
+                                            generatedSplitCode = code
+                                            copiedSplitCode = false
+                                            showSplitCodeSheet = true
+                                        }
+                                    }
+                                }
+                                .disabled(store.isSyncingICloud)
+                            } else {
+                                Button("Switch to iCloud Keychain E2EE", systemImage: "key.icloud.fill") {
+                                    Task { _ = await store.enableICloudDriveSyncWithKeychain() }
+                                }
+                                .disabled(store.isSyncingICloud)
+                            }
+
+                            Button("Turn Off iCloud Drive Sync", role: .destructive) {
+                                Task { await store.disableICloudDriveSync() }
+                            }
+                        } else {
+                            Text("Sync encrypted 4 KiB hash-chained frames and a verified Backup Key automatically between your Mac and iPhone via iCloud Drive / Vahren. Zero plaintext ever leaves your device; Travel Decoy never syncs.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+
+                            Button {
+                                Task { _ = await store.enableICloudDriveSyncWithKeychain() }
+                            } label: {
+                                HStack {
+                                    if store.isSyncingICloud {
+                                        ProgressView()
+                                    } else {
+                                        Image(systemName: "icloud.and.arrow.up.fill")
+                                    }
+                                    Text(store.isSyncingICloud ? "Setting Up iCloud Sync..." : "Turn On iCloud Drive Sync & Key")
+                                }
+                            }
+                            .disabled(store.isSyncingICloud)
+
+                            Button("Set Up 2-of-2 Split Key (Zero Apple Keychain)", systemImage: "key.2.on.ring.fill") {
+                                Task {
+                                    if let code = await store.enableICloudDriveSyncWithSplitKey() {
+                                        generatedSplitCode = code
+                                        copiedSplitCode = false
+                                        showSplitCodeSheet = true
+                                    }
+                                }
+                            }
+                            .disabled(store.isSyncingICloud)
+                        }
                     }
 
                     Section("Devices & Camera QR") {
@@ -224,6 +316,53 @@ public struct SettingsView: View {
             .sheet(isPresented: $showHomeBoxRecovery) {
                 HomeBoxRecoveryKeySheet(store: store) {
                     showHomeBoxRecovery = false
+                }
+            }
+            .sheet(isPresented: $showSplitCodeSheet) {
+                NavigationStack {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            Label("Zero-Apple 2-of-2 Split Backup Key Ready", systemImage: "checkmark.shield.fill")
+                                .font(.headline)
+                                .foregroundStyle(SanctuaryTheme.familySage)
+
+                            Text("Your 256-bit Cloud Half is saved in iCloud Drive / Vahren. Save this 160-bit Personal Half outside iCloud Drive (such as Apple Passwords, 1Password, or a printed wallet card). Both halves are required together to unlock your synced vault on a Mac or new iPhone.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+
+                            Text(generatedSplitCode)
+                                .font(.system(.callout, design: .monospaced).weight(.semibold))
+                                .textSelection(.enabled)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .fill(SanctuaryTheme.cardBackground)
+                                )
+
+                            #if os(iOS)
+                            Button {
+                                UIPasteboard.general.string = generatedSplitCode
+                                copiedSplitCode = true
+                            } label: {
+                                Label(copiedSplitCode ? "Copied Personal Half" : "Copy VHRN-K2 Code", systemImage: copiedSplitCode ? "checkmark" : "doc.on.doc")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SanctuaryTheme.vaultGold)
+                            #endif
+                        }
+                        .padding(20)
+                    }
+                    .navigationTitle("Save Your Personal Half")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done") { showSplitCodeSheet = false }
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $showAddBackupPassphrase) {
