@@ -2,6 +2,10 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.12.1] (macOS) - 2026-12-16
+### Added
+- **Bring Your Own Model (`Load Custom .gguf File...`) on macOS:** Added a native macOS file picker (`load_custom_gguf_dialog`, strictly gated behind unlocked Real mode with zero JS path injection) plus `verify_custom_gguf_file` (`GGUF` binary magic header + 16 MiB minimum size check) directly inside both the **Private Chat** bar and **Settings -> Private On-Device AI**. Users can now load any local `.gguf` file on their Mac (fine-tuned, coding, domain-specific, or community-modified/abliterated) straight onto Vahren's bundled Apple-notarized Metal `llama-server` (`127.0.0.1:18434`, 16K/32K context, `--ngl 99`, 100% offline, zero Ollama required) while Vahren's curated 1-click list remains strictly official upstream SHA-256-pinned weights.
+
 ## [v0.12.0] (macOS) / 1.6.0 Build 8 (iOS TestFlight) - 2026-12-16
 ### Added
 - **Private Encrypted AI Chat as Primary Experience (`VHRNCHAT1`, macOS + iOS):**

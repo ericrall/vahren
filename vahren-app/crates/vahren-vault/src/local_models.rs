@@ -61,6 +61,7 @@ pub struct LocalRuntimeStatus {
     pub whisper_cli_path: Option<String>,
     pub ffmpeg_path: Option<String>,
     pub running_model_id: Option<String>,
+    pub running_custom_model_name: Option<String>,
     pub system_ram_gb: u64,
     pub recommended_model_id: String,
     pub recommended_ctx_size: u32,
@@ -398,6 +399,47 @@ pub fn delete_model_files(models_dir: &Path, spec: &CuratedModelSpec) -> Result<
     Ok(())
 }
 
+/// Minimum size (16 MiB) for a user-supplied custom `.gguf` model file so tiny corrupt files
+/// or text files are rejected before launching `llama-server`.
+pub const MIN_CUSTOM_GGUF_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Verifies a user-selected custom `.gguf` file on disk (checks regular file, minimum size,
+/// and exact 4-byte `GGUF` magic header without executing or copying the file).
+pub fn verify_custom_gguf_file(path: &Path) -> Result<(String, u64), String> {
+    verify_custom_gguf_file_with_min(path, MIN_CUSTOM_GGUF_BYTES)
+}
+
+pub fn verify_custom_gguf_file_with_min(path: &Path, min_bytes: u64) -> Result<(String, u64), String> {
+    let meta = fs::metadata(path)
+        .map_err(|e| format!("Could not read selected GGUF file: {e}"))?;
+    if !meta.is_file() {
+        return Err("Selected path is not a regular file.".into());
+    }
+    let size = meta.len();
+    if size < min_bytes {
+        return Err(format!(
+            "Selected file is too small ({size} bytes) to be a valid GGUF model."
+        ));
+    }
+    let mut file = File::open(path)
+        .map_err(|e| format!("Could not open selected GGUF file: {e}"))?;
+    let mut magic = [0u8; 4];
+    file.read_exact(&mut magic)
+        .map_err(|e| format!("Could not read GGUF header: {e}"))?;
+    if &magic != b"GGUF" {
+        return Err(
+            "Selected file does not have a valid GGUF binary header (expected magic 'GGUF').".into(),
+        );
+    }
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "Custom Local Model.gguf".to_string());
+    Ok((name, size))
+}
+
 /// Resolves an optional helper binary (`llama-server`, `whisper-cli`, `ffmpeg`) checking
 /// the app bundle sibling directory first, then standard macOS/Linux system locations.
 pub fn find_helper_binary(name: &str) -> Option<PathBuf> {
@@ -474,6 +516,12 @@ mod tests {
         assert_eq!(recommended_chat_model_id(24), "qwen3-14b-q4");
         assert_eq!(recommended_ctx_size(16), 16384);
         assert_eq!(recommended_ctx_size(24), 32768);
+        // Custom GGUF verification accepts valid GGUF magic & rejects tiny/corrupt files
+        let (cname, csize) = verify_custom_gguf_file_with_min(&gguf_path, 64).unwrap();
+        assert_eq!(cname, spec_chat.filename);
+        assert_eq!(csize, fake_gguf.len() as u64);
+        assert!(verify_custom_gguf_file_with_min(&bad_path, 8).is_err());
+        assert!(verify_custom_gguf_file(&gguf_path).is_err()); // below 16 MiB minimum
         delete_model_files(dir.path(), spec_chat).unwrap();
         assert!(!gguf_path.exists());
     }

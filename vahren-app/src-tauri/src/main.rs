@@ -49,8 +49,8 @@ use vahren_vault::local_ai::{
 use vahren_vault::local_models::{
     LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files, detect_system_ram_gb,
     find_helper_binary, find_model_spec, list_models_in_dir, model_file_path,
-    recommended_chat_model_id, recommended_ctx_size, verify_downloaded_model_against_pin,
-    verify_installed_model_integrity, write_model_sha_sidecar,
+    recommended_chat_model_id, recommended_ctx_size, verify_custom_gguf_file,
+    verify_downloaded_model_against_pin, verify_installed_model_integrity, write_model_sha_sidecar,
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
@@ -73,6 +73,7 @@ use zeroize::Zeroizing;
 struct ManagedLlamaState {
     child: Option<Child>,
     model_id: Option<String>,
+    custom_model_name: Option<String>,
 }
 
 impl ManagedLlamaState {
@@ -82,6 +83,7 @@ impl ManagedLlamaState {
             let _ = child.wait();
         }
         self.model_id = None;
+        self.custom_model_name = None;
     }
 }
 
@@ -1514,19 +1516,21 @@ fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus,
     require_real_unlocked(&state.vault)?;
     let models_dir = default_models_dir();
     let _ = fs::create_dir_all(&models_dir);
-    let running_model_id = state
+    let (running_model_id, running_custom_model_name) = state
         .managed_llama
         .lock()
         .ok()
-        .and_then(|mut m| {
+        .map(|mut m| {
             if let Some(child) = m.child.as_mut()
                 && let Ok(Some(_)) = child.try_wait()
             {
                 m.child = None;
                 m.model_id = None;
+                m.custom_model_name = None;
             }
-            m.model_id.clone()
-        });
+            (m.model_id.clone(), m.custom_model_name.clone())
+        })
+        .unwrap_or((None, None));
     let ram_gb = detect_system_ram_gb();
     Ok(LocalRuntimeStatus {
         models_dir: models_dir.display().to_string(),
@@ -1534,6 +1538,7 @@ fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus,
         whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
         ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
         running_model_id,
+        running_custom_model_name,
         system_ram_gb: ram_gb,
         recommended_model_id: recommended_chat_model_id(ram_gb).to_string(),
         recommended_ctx_size: recommended_ctx_size(ram_gb),
@@ -1673,6 +1678,65 @@ fn delete_on_device_model(
     local_models_status(state)
 }
 
+fn spawn_managed_llama_blocking(
+    managed: &Arc<Mutex<ManagedLlamaState>>,
+    llama_bin: &std::path::Path,
+    model_path: &std::path::Path,
+    model_id: Option<String>,
+    custom_model_name: Option<String>,
+) -> Result<(), String> {
+    let ctx_size = recommended_ctx_size(detect_system_ram_gb()).to_string();
+    {
+        let mut guard = managed
+            .lock()
+            .map_err(|_| "Managed AI lock poisoned".to_string())?;
+        guard.stop();
+        let child = Command::new(llama_bin)
+            .args(["-m"])
+            .arg(model_path)
+            .args([
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &MANAGED_LLAMA_PORT.to_string(),
+                "--ctx-size",
+                &ctx_size,
+                "--ngl",
+                "99",
+                "--no-webui",
+            ])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Failed starting on-device AI engine: {e}"))?;
+        guard.child = Some(child);
+        guard.model_id = model_id;
+        guard.custom_model_name = custom_model_name;
+    }
+
+    // Wait cleanly up to 25 seconds for 127.0.0.1:18434 while ensuring OUR child stayed alive
+    let deadline = Instant::now() + Duration::from_secs(25);
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], MANAGED_LLAMA_PORT));
+    while Instant::now() < deadline {
+        if let Ok(mut guard) = managed.lock()
+            && let Some(child) = guard.child.as_mut()
+            && let Ok(Some(exit_status)) = child.try_wait()
+        {
+            guard.child = None;
+            guard.model_id = None;
+            guard.custom_model_name = None;
+            return Err(format!(
+                "On-device AI engine exited immediately ({exit_status}): verify the GGUF architecture is supported and port {MANAGED_LLAMA_PORT} is free."
+            ));
+        }
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    Err("On-device AI engine did not become ready in time.".into())
+}
+
 #[tauri::command]
 async fn start_managed_local_ai(
     state: State<'_, AppState>,
@@ -1692,59 +1756,54 @@ async fn start_managed_local_ai(
 
     tauri::async_runtime::spawn_blocking(move || {
         let model_path = verify_installed_model_integrity(&models_dir, spec)?;
-        let ctx_size = recommended_ctx_size(detect_system_ram_gb()).to_string();
-        {
-            let mut guard = managed
-                .lock()
-                .map_err(|_| "Managed AI lock poisoned".to_string())?;
-            guard.stop();
-            let child = Command::new(&llama_bin)
-                .args(["-m"])
-                .arg(&model_path)
-                .args([
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    &MANAGED_LLAMA_PORT.to_string(),
-                    "--ctx-size",
-                    &ctx_size,
-                    "--ngl",
-                    "99",
-                    "--no-webui",
-                ])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| format!("Failed starting on-device AI engine: {e}"))?;
-            guard.child = Some(child);
-            guard.model_id = Some(spec.id.to_string());
-        }
-
-        // Wait cleanly up to 20 seconds for 127.0.0.1:18434 while ensuring OUR child stayed alive
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], MANAGED_LLAMA_PORT));
-        while Instant::now() < deadline {
-            if let Ok(mut guard) = managed.lock()
-                && let Some(child) = guard.child.as_mut()
-                && let Ok(Some(exit_status)) = child.try_wait()
-            {
-                guard.child = None;
-                guard.model_id = None;
-                return Err(format!(
-                    "On-device AI engine exited immediately ({exit_status}): port {MANAGED_LLAMA_PORT} may already be in use."
-                ));
-            }
-            if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
-                return Ok::<(), String>(());
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        Err("On-device AI engine did not become ready in time.".into())
+        spawn_managed_llama_blocking(
+            &managed,
+            &llama_bin,
+            &model_path,
+            Some(spec.id.to_string()),
+            None,
+        )
     })
     .await
     .map_err(|e| format!("Failed launching on-device AI: {e}"))??;
 
     local_models_status(state)
+}
+
+#[tauri::command]
+async fn load_custom_gguf_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<LocalRuntimeStatus>, String> {
+    require_real_unlocked(&state.vault)?;
+    let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
+        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp`.".to_string()
+    })?;
+    let picked = run_on_main_dialog(app, || {
+        rfd::FileDialog::new()
+            .set_title("Choose Any Local GGUF Model (.gguf)")
+            .add_filter("GGUF Model", &["gguf"])
+            .pick_file()
+    })
+    .await?;
+    let Some(model_path) = picked else {
+        return Ok(None);
+    };
+    let managed = state.managed_llama.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (display_name, _) = verify_custom_gguf_file(&model_path)?;
+        spawn_managed_llama_blocking(
+            &managed,
+            &llama_bin,
+            &model_path,
+            Some("custom-gguf".to_string()),
+            Some(display_name),
+        )
+    })
+    .await
+    .map_err(|e| format!("Failed launching custom GGUF model: {e}"))??;
+
+    Ok(Some(local_models_status(state)?))
 }
 
 #[tauri::command]
@@ -3227,6 +3286,7 @@ fn main() {
         managed_llama: Arc::new(Mutex::new(ManagedLlamaState {
             child: None,
             model_id: None,
+            custom_model_name: None,
         })),
         touchid_epoch: Arc::new(AtomicU64::new(0)),
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
@@ -3303,6 +3363,7 @@ fn main() {
             cancel_model_download,
             delete_on_device_model,
             start_managed_local_ai,
+            load_custom_gguf_dialog,
             stop_managed_local_ai,
             cancel_local_ai,
             list_chat_threads,

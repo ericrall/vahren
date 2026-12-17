@@ -2132,9 +2132,12 @@ function renderChatWorkspace() {
               Start Vahren's built-in Apple Silicon Metal engine (127.0.0.1 loopback, zero internet).
             </div>
           </div>
-          <button type="button" class="btn btn-gold btn-sm" id="btnChatStartInstalled" data-model-id="${esc(startTarget.id)}" ${state.busy ? "disabled" : ""}>
-            ${state.busy ? "Starting…" : "Start Local AI"}
-          </button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnChatStartInstalled" data-model-id="${esc(startTarget.id)}" ${state.busy ? "disabled" : ""}>
+              ${state.busy ? "Starting…" : "Start Local AI"}
+            </button>
+            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load Custom .gguf…</button>
+          </div>
         </div>
       `;
     } else {
@@ -2152,6 +2155,7 @@ function renderChatWorkspace() {
             <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}" ${state.busy ? "disabled" : ""}>
               Download &amp; Start Recommended Model
             </button>
+            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load Custom .gguf…</button>
             <button type="button" class="btn btn-sm" id="btnChatProbeLocal">Detect Ollama / LM Studio</button>
           </div>
         </div>
@@ -2225,7 +2229,7 @@ function renderChatWorkspace() {
         ? `<span class="nav-tag emerald">Home Box · ${esc(state.homeBoxAiStatus.active_model || "LAN GPU")}</span>`
         : `<span class="nav-tag gold">Home Box Offline</span>`
       : localReady
-        ? `<span class="nav-tag emerald">Offline · ${esc(ai.active_model || "Local Silicon")}</span>`
+        ? `<span class="nav-tag emerald">Offline · ${esc((lm && lm.running_custom_model_name) || ai.active_model || "Local Silicon")}</span>`
         : `<span class="nav-tag">Setup Needed</span>`;
 
   const messages = activePayload && Array.isArray(activePayload.messages) ? activePayload.messages : [];
@@ -2368,6 +2372,11 @@ function renderChatWorkspace() {
               Attach Note / PDF${pinnedIds.length ? ` (${pinnedIds.length})` : ""}
             </button>
             ${
+              state.chatTier === "on_device_silicon" && localReady
+                ? `<button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load .gguf…</button>`
+                : ""
+            }
+            ${
               active && messages.length > 0
                 ? `<button type="button" class="btn btn-sm" id="btnChatSealCounsel">Seal for Counsel…</button>`
                 : ""
@@ -2396,6 +2405,28 @@ function renderChatWorkspace() {
       </main>
     </div>
   `;
+}
+
+async function triggerLoadCustomGguf() {
+  state.busy = true;
+  render();
+  try {
+    const updated = await invoke("load_custom_gguf_dialog");
+    if (updated) {
+      state.localModels = updated;
+      state.aiStatus = await invoke("probe_local_ai");
+      state.chatTier = "on_device_silicon";
+      showToast(
+        `Loaded custom GGUF model (${updated.running_custom_model_name || "local model"}) offline on Metal.`,
+        "success"
+      );
+    }
+  } catch (err) {
+    showToast(String(err), "error");
+  } finally {
+    state.busy = false;
+    render();
+  }
 }
 
 function bindChatWorkspaceEvents() {
@@ -2569,6 +2600,8 @@ function bindChatWorkspaceEvents() {
       render();
     }
   });
+
+  document.getElementById("btnChatLoadCustomGguf")?.addEventListener("click", triggerLoadCustomGguf);
 
   document.getElementById("btnChatDownloadStart")?.addEventListener("click", async (e) => {
     const modelId = e.currentTarget.getAttribute("data-model-id");
@@ -3314,6 +3347,29 @@ function renderSettingsPanel() {
               </div>`
             : ""
         }
+        <div style="margin:14px 0;padding:13px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-base);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <strong>Bring Your Own Model (Any Local .gguf File)</strong>
+            ${
+              state.localModels && state.localModels.running_custom_model_name
+                ? `<span class="nav-tag emerald">● Running: ${esc(state.localModels.running_custom_model_name)}</span>`
+                : `<span class="nav-tag">100% Offline Metal</span>`
+            }
+          </div>
+          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">
+            Run any local GGUF model on your Mac (fine-tuned, coding, domain-specific, or community-modified) directly inside Vahren's bundled Metal engine with zero Ollama required.
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnSettingsLoadCustomGguf" ${state.busy ? "disabled" : ""}>
+              ${state.busy ? "Loading…" : "Load Custom .gguf File…"}
+            </button>
+            ${
+              state.localModels && state.localModels.running_custom_model_name
+                ? `<button type="button" class="btn btn-sm" id="btnStopCustomGguf">Stop</button>`
+                : ""
+            }
+          </div>
+        </div>
         ${modelPickerHtml}
         <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
       </div>
@@ -5398,7 +5454,8 @@ function bindWorkspaceEvents() {
       }
     });
   });
-  document.getElementById("btnStopManagedAi")?.addEventListener("click", async () => {
+  document.getElementById("btnSettingsLoadCustomGguf")?.addEventListener("click", triggerLoadCustomGguf);
+  const stopManagedAiHandler = async () => {
     try {
       state.localModels = await invoke("stop_managed_local_ai");
       state.aiStatus = await invoke("probe_local_ai");
@@ -5407,7 +5464,9 @@ function bindWorkspaceEvents() {
     } catch (err) {
       showToast(String(err), "error");
     }
-  });
+  };
+  document.getElementById("btnStopManagedAi")?.addEventListener("click", stopManagedAiHandler);
+  document.getElementById("btnStopCustomGguf")?.addEventListener("click", stopManagedAiHandler);
   document.querySelectorAll("[data-delete-model]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const modelId = btn.getAttribute("data-delete-model");
