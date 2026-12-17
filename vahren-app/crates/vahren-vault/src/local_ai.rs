@@ -739,6 +739,140 @@ pub fn stream_home_box_chat_messages(
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppleFoundationStatus {
+    pub available: bool,
+    pub detail: String,
+}
+
+/// Probes the bundled `vahren-apple-ai` helper for native macOS 26+ Apple On-Device Foundation Models
+/// (strictly `SystemLanguageModel.default`, zero cloud, zero bytes downloaded).
+pub fn probe_macos_apple_foundation() -> AppleFoundationStatus {
+    let Some(bin) = crate::local_models::find_helper_binary("vahren-apple-ai") else {
+        return AppleFoundationStatus {
+            available: false,
+            detail: "Apple On-Device Model helper is available in the bundled macOS app on macOS 26+."
+                .into(),
+        };
+    };
+    let output = std::process::Command::new(bin)
+        .arg("status")
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .output();
+    match output {
+        Ok(out) if out.status.success() => {
+            serde_json::from_slice::<AppleFoundationStatus>(&out.stdout).unwrap_or(
+                AppleFoundationStatus {
+                    available: false,
+                    detail: "Could not read Apple On-Device Model status.".into(),
+                },
+            )
+        }
+        _ => AppleFoundationStatus {
+            available: false,
+            detail: "Apple On-Device Model is unavailable on this macOS version.".into(),
+        },
+    }
+}
+
+/// Streams a private multi-turn chat reply directly from macOS 26+ Apple On-Device Foundation Models
+/// via the bundled `vahren-apple-ai` helper over stdin/stdout (zero network, instant startup).
+pub fn stream_macos_apple_foundation_chat(
+    system_prompt: &str,
+    turns: &[ChatTurn],
+    cancel: &AtomicBool,
+    mut on_token: impl FnMut(&str),
+) -> Result<LocalChatCompletion, String> {
+    let bin = crate::local_models::find_helper_binary("vahren-apple-ai").ok_or_else(|| {
+        "Apple On-Device Model helper is not bundled in this build. Use a downloaded Qwen 3 model or custom .gguf instead.".to_string()
+    })?;
+    let mut child = std::process::Command::new(bin)
+        .arg("chat")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("Failed starting Apple On-Device Model helper: {e}"))?;
+
+    let req_json = serde_json::json!({
+        "system_prompt": system_prompt,
+        "messages": turns,
+    })
+    .to_string();
+
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(req_json.as_bytes())
+            .map_err(|e| format!("Failed writing request to Apple On-Device Model: {e}"))?;
+    }
+
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| "Apple On-Device Model helper stdout unavailable.".to_string())?;
+    let mut reader = BufReader::new(stdout);
+    let mut accumulated = String::new();
+    let mut model = "Apple On-Device Model".to_string();
+    let mut engine = "apple-foundation-models (macOS offline)".to_string();
+    let mut cancelled = false;
+    let mut line = String::new();
+
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            cancelled = true;
+            let _ = child.kill();
+            break;
+        }
+        line.clear();
+        let n = reader.read_line(&mut line).unwrap_or(0);
+        if n == 0 {
+            break;
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
+            if let Some(err) = val.get("error").and_then(|e| e.as_str())
+                && !err.is_empty()
+            {
+                let _ = child.wait();
+                return Err(err.to_string());
+            }
+            if let Some(tok) = val.get("token").and_then(|t| t.as_str())
+                && !tok.is_empty()
+            {
+                accumulated.push_str(tok);
+                on_token(tok);
+            }
+            if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+                if let Some(m) = val.get("model").and_then(|m| m.as_str()) {
+                    model = m.to_string();
+                }
+                if let Some(e) = val.get("engine").and_then(|e| e.as_str()) {
+                    engine = e.to_string();
+                }
+                break;
+            }
+        }
+    }
+    let _ = child.wait();
+
+    if cancel.load(Ordering::Relaxed) {
+        cancelled = true;
+    }
+    if accumulated.trim().is_empty() && !cancelled {
+        return Err("Apple On-Device Model returned an empty reply.".into());
+    }
+    Ok(LocalChatCompletion {
+        engine,
+        model,
+        response: accumulated.trim().to_string(),
+        cancelled,
+    })
+}
+
 fn stream_ollama_generate(
     port: u16,
     model: &str,

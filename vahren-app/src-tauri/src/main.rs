@@ -44,13 +44,15 @@ use vahren_vault::heirloom::{
 use vahren_vault::import::ImportSummary;
 use vahren_vault::local_ai::{
     LocalAiStatus, ReflectionLens, WeeklyThreadSummary, probe_home_box_ai,
-    stream_home_box_chat_messages, stream_local_chat_messages,
+    probe_macos_apple_foundation, stream_home_box_chat_messages, stream_local_chat_messages,
+    stream_macos_apple_foundation_chat,
 };
 use vahren_vault::local_models::{
-    LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files, detect_system_ram_gb,
-    find_helper_binary, find_model_spec, list_models_in_dir, model_file_path,
-    recommended_chat_model_id, recommended_ctx_size, verify_custom_gguf_file,
-    verify_downloaded_model_against_pin, verify_installed_model_integrity, write_model_sha_sidecar,
+    DownloadProgressInfo, LocalRuntimeStatus, MANAGED_LLAMA_PORT, ModelKind, delete_model_files,
+    detect_system_ram_gb, discard_partial_download, download_curated_model_parallel_resumable,
+    find_helper_binary, find_model_spec, list_models_in_dir, recommended_chat_model_id,
+    recommended_ctx_size, scan_existing_local_ggufs, verify_custom_gguf_file,
+    verify_installed_model_integrity,
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
@@ -100,6 +102,7 @@ struct AppState {
     managed_llama: Arc<Mutex<ManagedLlamaState>>,
     touchid_epoch: Arc<AtomicU64>,
     picked_shard_paths: Arc<Mutex<HashMap<String, PathBuf>>>,
+    scanned_gguf_paths: Arc<Mutex<HashMap<String, PathBuf>>>,
     active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>>,
     optical_decoder: Arc<Mutex<AnimatedUrDecoder>>,
     icloud_sync_in_flight: Arc<AtomicBool>,
@@ -136,11 +139,11 @@ struct AttachableVaultNote {
 }
 
 #[derive(Debug, Clone, Serialize)]
-struct ModelDownloadProgress {
-    model_id: String,
-    downloaded_bytes: u64,
-    total_bytes: u64,
-    pct: u8,
+struct ScannedGgufItem {
+    token: String,
+    display_name: String,
+    source_label: String,
+    size_bytes: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -1532,11 +1535,14 @@ fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus,
         })
         .unwrap_or((None, None));
     let ram_gb = detect_system_ram_gb();
+    let af = probe_macos_apple_foundation();
     Ok(LocalRuntimeStatus {
         models_dir: models_dir.display().to_string(),
         llama_server_path: find_helper_binary("llama-server").map(|p| p.display().to_string()),
         whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
         ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
+        apple_foundation_available: af.available,
+        apple_foundation_detail: af.detail,
         running_model_id,
         running_custom_model_name,
         system_ram_gb: ram_gb,
@@ -1552,6 +1558,18 @@ fn cancel_model_download(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
+fn discard_partial_model_download(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<LocalRuntimeStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let spec = find_model_spec(&model_id)
+        .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
+    discard_partial_download(&default_models_dir(), spec)?;
+    local_models_status(state)
+}
+
+#[tauri::command]
 async fn download_on_device_model(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -1561,102 +1579,95 @@ async fn download_on_device_model(
     let spec = find_model_spec(&model_id)
         .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
     let models_dir = default_models_dir();
-    fs::create_dir_all(&models_dir)
-        .map_err(|e| format!("Failed creating local models directory: {e}"))?;
-    let part_path = models_dir.join(format!("{}.part", spec.filename));
-    let final_path = model_file_path(&models_dir, spec);
     let cancel = state.model_download_cancel.clone();
     cancel.store(false, Ordering::Relaxed);
     let app_for_task = app.clone();
 
     tauri::async_runtime::spawn_blocking(move || {
-        let _ = fs::remove_file(&part_path);
-        let curl_bin = if std::path::Path::new("/usr/bin/curl").exists() {
-            "/usr/bin/curl"
-        } else {
-            "curl"
-        };
-        let mut child = Command::new(curl_bin)
-            .args([
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--retry",
-                "2",
-                "--connect-timeout",
-                "20",
-                "-o",
-            ])
-            .arg(&part_path)
-            .arg(spec.download_url)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| format!("Could not start download helper (curl): {e}"))?;
-
-        loop {
-            if cancel.load(Ordering::Relaxed) {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = fs::remove_file(&part_path);
-                return Err("Download cancelled.".into());
-            }
-            let downloaded = fs::metadata(&part_path).map(|m| m.len()).unwrap_or(0);
-            let pct = downloaded
-                .saturating_mul(100)
-                .checked_div(spec.approx_bytes)
-                .unwrap_or(0)
-                .min(99) as u8;
-            let _ = app_for_task.emit(
-                "model-download-progress",
-                ModelDownloadProgress {
-                    model_id: spec.id.to_string(),
-                    downloaded_bytes: downloaded,
-                    total_bytes: spec.approx_bytes,
-                    pct,
-                },
-            );
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if !status.success() {
-                        let _ = fs::remove_file(&part_path);
-                        return Err(
-                            "Download did not finish. Please check your internet connection and try again."
-                                .into(),
-                        );
-                    }
-                    break;
-                }
-                Ok(None) => std::thread::sleep(Duration::from_millis(250)),
-                Err(e) => {
-                    let _ = child.kill();
-                    let _ = fs::remove_file(&part_path);
-                    return Err(format!("Download monitor failed: {e}"));
-                }
-            }
-        }
-
-        let sha = verify_downloaded_model_against_pin(&part_path, spec).inspect_err(|_| {
-            let _ = fs::remove_file(&part_path);
+        download_curated_model_parallel_resumable(&models_dir, spec, &cancel, |ev| {
+            let _ = app_for_task.emit("model-download-progress", ev);
         })?;
-        fs::rename(&part_path, &final_path)
-            .map_err(|e| format!("Failed finalizing model file: {e}"))?;
-        write_model_sha_sidecar(&models_dir, spec, &sha)?;
         let _ = app_for_task.emit(
             "model-download-progress",
-            ModelDownloadProgress {
+            DownloadProgressInfo {
                 model_id: spec.id.to_string(),
+                phase: "starting".into(),
                 downloaded_bytes: spec.approx_bytes,
                 total_bytes: spec.approx_bytes,
                 pct: 100,
+                bytes_per_sec: 0,
+                eta_secs: Some(0),
             },
         );
         Ok::<(), String>(())
     })
     .await
     .map_err(|e| format!("Model download task failed: {e}"))??;
+
+    local_models_status(state)
+}
+
+#[tauri::command]
+async fn scan_existing_local_ggufs_cmd(
+    state: State<'_, AppState>,
+) -> Result<Vec<ScannedGgufItem>, String> {
+    require_real_unlocked(&state.vault)?;
+    let home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .ok_or_else(|| "Home directory unavailable.".to_string())?;
+    let scanned_map = state.scanned_gguf_paths.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let candidates = scan_existing_local_ggufs(&home);
+        let mut items = Vec::with_capacity(candidates.len());
+        let mut map = scanned_map
+            .lock()
+            .map_err(|_| "Scanned GGUF map lock poisoned".to_string())?;
+        map.clear();
+        for cand in candidates {
+            let token = vahren_vault::crypto::new_record_id();
+            map.insert(token.clone(), PathBuf::from(&cand.path));
+            items.push(ScannedGgufItem {
+                token,
+                display_name: cand.display_name,
+                source_label: cand.source_label,
+                size_bytes: cand.size_bytes,
+            });
+        }
+        Ok(items)
+    })
+    .await
+    .map_err(|e| format!("Local GGUF scan failed: {e}"))?
+}
+
+#[tauri::command]
+async fn start_scanned_local_gguf(
+    state: State<'_, AppState>,
+    token: String,
+) -> Result<LocalRuntimeStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
+        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp`.".to_string()
+    })?;
+    let model_path = state
+        .scanned_gguf_paths
+        .lock()
+        .map_err(|_| "Scanned GGUF map lock poisoned".to_string())?
+        .get(&token)
+        .cloned()
+        .ok_or_else(|| "Scanned model reference expired. Click Scan Existing Models again.".to_string())?;
+    let managed = state.managed_llama.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (display_name, _) = verify_custom_gguf_file(&model_path)?;
+        spawn_managed_llama_blocking(
+            &managed,
+            &llama_bin,
+            &model_path,
+            Some("custom-gguf".to_string()),
+            Some(display_name),
+        )
+    })
+    .await
+    .map_err(|e| format!("Failed launching scanned GGUF model: {e}"))??;
 
     local_models_status(state)
 }
@@ -2057,6 +2068,7 @@ async fn send_chat_message_streaming(
     cancel.store(false, Ordering::Relaxed);
     let tier = match inference_tier.as_deref() {
         Some("home_box_lan") => ChatInferenceTier::HomeBoxLan,
+        Some("apple_foundation") => ChatInferenceTier::AppleFoundation,
         _ => ChatInferenceTier::OnDeviceSilicon,
     };
     let use_mem = use_vault_memory.unwrap_or(false);
@@ -2087,6 +2099,14 @@ async fn send_chat_message_streaming(
 
         // 2. Stream tokens strictly from selected local hardware tier
         let completion = match tier {
+            ChatInferenceTier::AppleFoundation => stream_macos_apple_foundation_chat(
+                &system_prompt,
+                &turns,
+                &cancel,
+                |tok| {
+                    let _ = app.emit("chat-token", tok);
+                },
+            )?,
             ChatInferenceTier::HomeBoxLan => {
                 let target_url = home_box_url
                     .as_deref()
@@ -3290,6 +3310,7 @@ fn main() {
         })),
         touchid_epoch: Arc::new(AtomicU64::new(0)),
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
+        scanned_gguf_paths: Arc::new(Mutex::new(HashMap::new())),
         active_transfer: Arc::new(Mutex::new(None)),
         optical_decoder: Arc::new(Mutex::new(AnimatedUrDecoder::new())),
         icloud_sync_in_flight: Arc::new(AtomicBool::new(false)),
@@ -3361,6 +3382,9 @@ fn main() {
             local_models_status,
             download_on_device_model,
             cancel_model_download,
+            discard_partial_model_download,
+            scan_existing_local_ggufs_cmd,
+            start_scanned_local_gguf,
             delete_on_device_model,
             start_managed_local_ai,
             load_custom_gguf_dialog,

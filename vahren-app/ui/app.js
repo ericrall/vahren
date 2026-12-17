@@ -38,10 +38,14 @@ const state = {
   activeChatThread: null,
   chatSearchQuery: "",
   chatPromptDraft: "",
-  chatTier: "on_device_silicon", // "on_device_silicon" | "home_box_lan"
+  chatTier: "on_device_silicon", // "apple_foundation" | "on_device_silicon" | "home_box_lan"
+  chatTierManual: false,
+  dismissedUpgradeStrip: false,
   chatStreaming: false,
   chatStreamingText: "",
   attachableNotes: [],
+  scannedLocalGgufs: null,
+  scanningLocalGgufs: false,
   homeBoxAiStatus: null,
   homeBoxProbing: false,
   familySubTab: "notes", // "notes" | "envelopes"
@@ -259,7 +263,37 @@ function dateInputToEpoch(dateStr) {
 function fmtBytes(n) {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+
+function fmtEta(secs) {
+  if (secs == null || !Number.isFinite(secs) || secs <= 0) return "";
+  if (secs < 60) return `~${Math.round(secs)}s left`;
+  const m = Math.floor(secs / 60);
+  const s = Math.round(secs % 60);
+  return `~${m}m ${s}s left`;
+}
+
+function fmtDownloadProgress(p) {
+  if (!p) return "Connecting…";
+  if (p.phase === "resolving") return "Connecting to CDN…";
+  if (p.phase === "verifying") return `Verifying SHA-256 · ${p.pct || 0}%`;
+  if (p.phase === "starting") return "Starting Apple Silicon Metal GPU…";
+  const speedStr = p.bytes_per_sec > 0 ? ` · ${(p.bytes_per_sec / (1024 * 1024)).toFixed(1)} MB/s` : "";
+  const etaStr = fmtEta(p.eta_secs);
+  return `${p.pct || 0}% · ${fmtBytes(p.downloaded_bytes || 0)} / ${fmtBytes(p.total_bytes || 0)}${speedStr}${etaStr ? ` · ${etaStr}` : ""}`;
+}
+
+function syncDefaultChatTier() {
+  if (state.chatTierManual) return;
+  const localRunning = Boolean(state.aiStatus && state.aiStatus.available);
+  const afAvailable = Boolean(state.localModels && state.localModels.apple_foundation_available);
+  if (!localRunning && afAvailable) {
+    state.chatTier = "apple_foundation";
+  } else if (localRunning && state.chatTier === "apple_foundation") {
+    state.chatTier = "on_device_silicon";
+  }
 }
 
 function parseTagsInput(str) {
@@ -621,6 +655,7 @@ async function refreshStatusAndView() {
         invoke("probe_local_ai")
           .then((res) => {
             state.aiStatus = res;
+            syncDefaultChatTier();
             if (state.activeTab === "chat" || state.activeTab === "settings") render();
           })
           .catch(() => {});
@@ -629,6 +664,7 @@ async function refreshStatusAndView() {
         invoke("local_models_status")
           .then((res) => {
             state.localModels = res;
+            syncDefaultChatTier();
             if (state.activeTab === "chat" || state.activeTab === "settings") render();
           })
           .catch(() => {});
@@ -1449,6 +1485,11 @@ function renderRealWorkspace() {
             <span>${esc(auraLabel)}</span>
           </div>
           <div class="bar-right">
+            ${
+              state.downloadingModelId
+                ? `<span class="nav-tag gold" id="auraDownloadPill" style="font-family:var(--font-mono);font-size:11.5px;">Downloading: ${esc(fmtDownloadProgress(state.downloadProgress))}</span>`
+                : ""
+            }
             ${proofIndicator}
             ${renderThemeSwitchHtml()}
           </div>
@@ -2090,14 +2131,21 @@ function renderChatWorkspace() {
       )
     : state.chatThreads;
 
-  const recModelId = (lm && lm.recommended_model_id) || "qwen3-8b-q4";
+  const recModelId = (lm && lm.recommended_model_id) || "qwen3-4b-q4";
   const recModel =
     (lm && lm.models && lm.models.find((m) => m.id === recModelId)) ||
     (lm && lm.models && lm.models.find((m) => m.kind === "chat_llm")) ||
     null;
+  const starterModel =
+    (lm && lm.models && lm.models.find((m) => m.id === "qwen3-1.7b-q4")) || null;
   const installedChatModels = (lm && lm.models ? lm.models : []).filter(
     (m) => m.kind === "chat_llm" && m.installed
   );
+  const pausedChatModel =
+    (lm && lm.models ? lm.models : []).find(
+      (m) => m.kind === "chat_llm" && !m.installed && (m.partial_bytes || 0) > 0
+    ) || null;
+  const afAvailable = Boolean(lm && lm.apple_foundation_available);
   const isDownloading = Boolean(state.downloadingModelId);
   const dlProg = isDownloading && state.downloadProgress ? state.downloadProgress : null;
   const localReady = Boolean(ai && ai.available);
@@ -2105,24 +2153,51 @@ function renderChatWorkspace() {
   const homeBoxReady = Boolean(state.homeBoxAiStatus && state.homeBoxAiStatus.available);
 
   let readinessHtml = "";
-  if (state.chatTier === "on_device_silicon" && !localReady) {
-    if (isDownloading) {
+  if (isDownloading) {
+    const dlSpec = lm && lm.models ? lm.models.find((m) => m.id === state.downloadingModelId) : null;
+    readinessHtml = `
+      <div class="chat-readiness-strip">
+        <div style="flex:1;min-width:240px;">
+          <strong>Downloading ${esc(dlSpec ? dlSpec.display_name : "verified local model")} (8-way parallel Range)…</strong>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+            Keep chatting or writing notes while it finishes. Completed chunks are saved on disk if you pause.
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
+            <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${dlProg ? dlProg.pct : 2}%;background:var(--gold);"></div></div>
+            <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${esc(fmtDownloadProgress(dlProg))}</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-sm" id="btnCancelModelDlChat">Pause</button>
+      </div>
+    `;
+  } else if (state.chatTier === "apple_foundation" && afAvailable) {
+    if (installedChatModels.length === 0 && !state.dismissedUpgradeStrip) {
+      const recName = recModel ? recModel.display_name : "Qwen 3 4B Fast (2.5 GB)";
+      const resumePct = pausedChatModel
+        ? Math.min(99, Math.round((pausedChatModel.partial_bytes * 100) / Math.max(1, pausedChatModel.approx_bytes)))
+        : 0;
       readinessHtml = `
-        <div class="chat-readiness-strip">
-          <div style="flex:1;min-width:220px;">
-            <strong>Downloading verified local model…</strong>
+        <div class="chat-readiness-strip" style="background:var(--emerald-soft);">
+          <div style="flex:1;min-width:240px;">
+            <strong>Instant Apple On-Device AI Ready (0 bytes downloaded, 100% offline)</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              Pinned SHA-256 verified before launch. Runs 100% offline forever after download.
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
-              <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${dlProg ? dlProg.pct : 2}%;background:var(--gold);"></div></div>
-              <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${dlProg ? `${dlProg.pct}% (${fmtBytes(dlProg.downloaded_bytes)})` : "Starting…"}</span>
+              Start typing right now. Want longer 16K to 32K context for large PDFs or custom GGUFs? Download <strong>${esc(recName)}</strong> in the background.
             </div>
           </div>
-          <button type="button" class="btn btn-danger btn-sm" id="btnCancelModelDlChat">Cancel</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            ${
+              pausedChatModel
+                ? `<button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(pausedChatModel.id)}">Resume ${esc(pausedChatModel.display_name)} (${resumePct}%)</button>`
+                : `<button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}">Upgrade in Background</button>`
+            }
+            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf">Load .gguf…</button>
+            <button type="button" class="text-link-btn" id="btnDismissUpgradeStrip" style="min-height:auto;padding:2px 6px;font-size:12px;">Hide</button>
+          </div>
         </div>
       `;
-    } else if (installedChatModels.length > 0) {
+    }
+  } else if (state.chatTier === "on_device_silicon" && !localReady) {
+    if (installedChatModels.length > 0) {
       const startTarget = installedChatModels[0];
       readinessHtml = `
         <div class="chat-readiness-strip">
@@ -2140,22 +2215,46 @@ function renderChatWorkspace() {
           </div>
         </div>
       `;
-    } else {
-      const ramLabel = lm && lm.system_ram_gb ? `${lm.system_ram_gb} GB Mac` : "your Mac";
-      const recName = recModel ? recModel.display_name : "Qwen 3 8B Everyday (5.0 GB)";
+    } else if (pausedChatModel) {
+      const resumePct = Math.min(
+        99,
+        Math.round((pausedChatModel.partial_bytes * 100) / Math.max(1, pausedChatModel.approx_bytes))
+      );
       readinessHtml = `
         <div class="chat-readiness-strip">
           <div style="flex:1;min-width:240px;">
-            <strong>1-Click Private Local AI Setup (${esc(ramLabel)})</strong>
+            <strong>Paused Download Saved (${resumePct}% · ${esc(fmtBytes(pausedChatModel.partial_bytes))})</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              Recommended for this Mac: <strong>${esc(recName)}</strong> (SHA-256 verified, Apache-2.0, zero account, runs 100% offline after download).
+              ${esc(pausedChatModel.display_name)} will pick up cleanly from saved chunks with 8-way parallel Range.
             </div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}" ${state.busy ? "disabled" : ""}>
-              Download &amp; Start Recommended Model
+            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(pausedChatModel.id)}">Resume Download</button>
+            <button type="button" class="btn btn-danger btn-sm" id="btnChatDiscardPartial" data-model-id="${esc(pausedChatModel.id)}">Discard</button>
+          </div>
+        </div>
+      `;
+    } else {
+      const ramLabel = lm && lm.system_ram_gb ? `${lm.system_ram_gb} GB Mac` : "your Mac";
+      const recName = recModel ? recModel.display_name : "Qwen 3 4B Fast (2.5 GB)";
+      readinessHtml = `
+        <div class="chat-readiness-strip">
+          <div style="flex:1;min-width:240px;">
+            <strong>Fast Local AI Setup (${esc(ramLabel)} · 8-Way Parallel Resumable Download)</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
+              Recommended: <strong>${esc(recName)}</strong> (SHA-256 verified, Apache-2.0, runs 100% offline forever).
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}">
+              Download &amp; Start (${esc(recModel ? fmtBytes(recModel.approx_bytes) : "2.5 GB")})
             </button>
-            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load Custom .gguf…</button>
+            ${
+              starterModel && starterModel.id !== recModelId
+                ? `<button type="button" class="btn btn-sm" id="btnChatDownloadFastStarter" data-model-id="${esc(starterModel.id)}">Fastest Starter (1.3 GB)</button>`
+                : ""
+            }
+            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf">Load Custom .gguf…</button>
             <button type="button" class="btn btn-sm" id="btnChatProbeLocal">Detect Ollama / LM Studio</button>
           </div>
         </div>
@@ -2224,13 +2323,17 @@ function renderChatWorkspace() {
       ? activePayload.pinned_record_ids
       : [];
   const activeEngineBadge =
-    state.chatTier === "home_box_lan"
-      ? homeBoxReady
-        ? `<span class="nav-tag emerald">Home Box · ${esc(state.homeBoxAiStatus.active_model || "LAN GPU")}</span>`
-        : `<span class="nav-tag gold">Home Box Offline</span>`
-      : localReady
-        ? `<span class="nav-tag emerald">Offline · ${esc((lm && lm.running_custom_model_name) || ai.active_model || "Local Silicon")}</span>`
-        : `<span class="nav-tag">Setup Needed</span>`;
+    state.chatTier === "apple_foundation"
+      ? afAvailable
+        ? `<span class="nav-tag emerald">Offline · Apple On-Device AI</span>`
+        : `<span class="nav-tag">Requires macOS 26+</span>`
+      : state.chatTier === "home_box_lan"
+        ? homeBoxReady
+          ? `<span class="nav-tag emerald">Home Box · ${esc(state.homeBoxAiStatus.active_model || "LAN GPU")}</span>`
+          : `<span class="nav-tag gold">Home Box Offline</span>`
+        : localReady
+          ? `<span class="nav-tag emerald">Offline · ${esc((lm && lm.running_custom_model_name) || ai.active_model || "Local Silicon")}</span>`
+          : `<span class="nav-tag">Setup Needed</span>`;
 
   const messages = activePayload && Array.isArray(activePayload.messages) ? activePayload.messages : [];
   let messagesHtml = "";
@@ -2361,7 +2464,12 @@ function renderChatWorkspace() {
           </div>
           <div class="chat-toolbar-controls">
             <select id="chatTierSelect" class="chat-tier-select" aria-label="Inference tier">
-              <option value="on_device_silicon" ${state.chatTier === "on_device_silicon" ? "selected" : ""}>On-Device Silicon (Offline)</option>
+              ${
+                afAvailable
+                  ? `<option value="apple_foundation" ${state.chatTier === "apple_foundation" ? "selected" : ""}>Apple On-Device AI (0-Byte Offline)</option>`
+                  : ""
+              }
+              <option value="on_device_silicon" ${state.chatTier === "on_device_silicon" ? "selected" : ""}>Local Metal GGUF / Ollama (Offline)</option>
               <option value="home_box_lan" ${state.chatTier === "home_box_lan" ? "selected" : ""}>Home Box LAN GPU</option>
             </select>
             <button type="button" class="chat-toggle-pill ${useMem ? "active" : ""}" id="btnToggleVaultMemory" title="${highIsolation ? "Bulk Vault Memory scan is paused in Assume-Spyware Mode (use Attach Note / PDF instead)" : "Search relevant notes from My Vault strictly in RAM for this chat"}">
@@ -2405,6 +2513,47 @@ function renderChatWorkspace() {
       </main>
     </div>
   `;
+}
+
+async function startModelDownloadInBackground(modelId, { autoStartOnFinish = true } = {}) {
+  if (!modelId || state.downloadingModelId) return;
+  state.downloadingModelId = modelId;
+  state.downloadProgress = {
+    model_id: modelId,
+    phase: "resolving",
+    downloaded_bytes: 0,
+    total_bytes: 1,
+    pct: 0,
+    bytes_per_sec: 0,
+    eta_secs: null,
+  };
+  render();
+  try {
+    state.localModels = await invoke("download_on_device_model", { modelId });
+    state.downloadingModelId = null;
+    state.downloadProgress = null;
+    const spec = state.localModels?.models?.find((m) => m.id === modelId);
+    if (autoStartOnFinish && spec && spec.kind === "chat_llm") {
+      render();
+      state.localModels = await invoke("start_managed_local_ai", { modelId });
+      state.aiStatus = await invoke("probe_local_ai");
+      state.chatTier = "on_device_silicon";
+      state.chatTierManual = true;
+      showToast(`${spec.display_name} verified and running offline on Apple Silicon Metal.`, "success");
+    } else {
+      showToast("Model downloaded & SHA-256 verified! Ready to use 100% offline.", "success");
+    }
+  } catch (err) {
+    state.downloadingModelId = null;
+    state.downloadProgress = null;
+    state.localModels = await invoke("local_models_status").catch(() => state.localModels);
+    const msg = String(err);
+    showToast(msg, msg.toLowerCase().includes("paused") ? "info" : "error");
+  } finally {
+    state.downloadingModelId = null;
+    state.downloadProgress = null;
+    render();
+  }
 }
 
 async function triggerLoadCustomGguf() {
@@ -2521,6 +2670,7 @@ function bindChatWorkspaceEvents() {
 
   document.getElementById("chatTierSelect")?.addEventListener("change", async (e) => {
     state.chatTier = e.target.value;
+    state.chatTierManual = true;
     if (state.chatTier === "home_box_lan") {
       const url = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
       if (url && !state.homeBoxAiStatus) {
@@ -2603,29 +2753,28 @@ function bindChatWorkspaceEvents() {
 
   document.getElementById("btnChatLoadCustomGguf")?.addEventListener("click", triggerLoadCustomGguf);
 
-  document.getElementById("btnChatDownloadStart")?.addEventListener("click", async (e) => {
+  document.getElementById("btnChatDownloadStart")?.addEventListener("click", (e) => {
+    const modelId = e.currentTarget.getAttribute("data-model-id");
+    startModelDownloadInBackground(modelId, { autoStartOnFinish: true });
+  });
+  document.getElementById("btnChatDownloadFastStarter")?.addEventListener("click", (e) => {
+    const modelId = e.currentTarget.getAttribute("data-model-id");
+    startModelDownloadInBackground(modelId, { autoStartOnFinish: true });
+  });
+  document.getElementById("btnChatDiscardPartial")?.addEventListener("click", async (e) => {
     const modelId = e.currentTarget.getAttribute("data-model-id");
     if (!modelId) return;
-    state.downloadingModelId = modelId;
-    state.downloadProgress = { pct: 1, downloaded_bytes: 0 };
-    render();
     try {
-      state.localModels = await invoke("download_on_device_model", { modelId });
-      state.downloadingModelId = null;
-      state.downloadProgress = null;
-      state.busy = true;
+      state.localModels = await invoke("discard_partial_model_download", { modelId });
+      showToast("Discarded paused download chunks.", "info");
       render();
-      state.localModels = await invoke("start_managed_local_ai", { modelId });
-      state.aiStatus = await invoke("probe_local_ai");
-      showToast("Verified local model downloaded and started privately on your Mac.", "success");
     } catch (err) {
       showToast(String(err), "error");
-    } finally {
-      state.downloadingModelId = null;
-      state.downloadProgress = null;
-      state.busy = false;
-      render();
     }
+  });
+  document.getElementById("btnDismissUpgradeStrip")?.addEventListener("click", () => {
+    state.dismissedUpgradeStrip = true;
+    render();
   });
 
   document.getElementById("btnCancelModelDlChat")?.addEventListener("click", () => {
@@ -3307,8 +3456,8 @@ function renderSettingsPanel() {
                       actionHtml = `
                         <div style="display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;">
                           <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
-                          <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${prog ? `${prog.pct}% (${fmtBytes(prog.downloaded_bytes)})` : "Starting…"}</span>
-                          <button type="button" class="btn btn-danger btn-sm" id="btnCancelModelDl">Cancel</button>
+                          <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${esc(fmtDownloadProgress(prog))}</span>
+                          <button type="button" class="btn btn-sm" id="btnCancelModelDl">Pause</button>
                         </div>`;
                     } else if (m.installed) {
                       actionHtml = `
@@ -3324,11 +3473,20 @@ function renderSettingsPanel() {
                           <span style="font-size:11.5px;color:var(--text-muted);">${esc(fmtBytes(m.disk_bytes))}${m.sha256_short ? ` · SHA-256 ${esc(m.sha256_short)}…` : ""}</span>
                           <button type="button" class="btn btn-danger btn-sm" data-delete-model="${esc(m.id)}">Remove</button>
                         </div>`;
+                    } else if ((m.partial_bytes || 0) > 0) {
+                      const pctSaved = Math.min(99, Math.round((m.partial_bytes * 100) / Math.max(1, m.approx_bytes)));
+                      actionHtml = `
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+                          <button type="button" class="btn btn-gold btn-sm" data-download-model="${esc(m.id)}" ${state.downloadingModelId ? "disabled" : ""}>
+                            Resume Download (${pctSaved}% · ${esc(fmtBytes(m.partial_bytes))} saved)
+                          </button>
+                          <button type="button" class="btn btn-danger btn-sm" data-discard-partial="${esc(m.id)}">Discard Partial</button>
+                        </div>`;
                     } else {
                       actionHtml = `
                         <div style="margin-top:8px;">
                           <button type="button" class="btn btn-primary btn-sm" data-download-model="${esc(m.id)}" ${state.downloadingModelId ? "disabled" : ""}>
-                            Download Once (${esc(fmtBytes(m.approx_bytes))})
+                            Download Once (${esc(fmtBytes(m.approx_bytes))} · 8x Parallel)
                           </button>
                         </div>`;
                     }
@@ -3363,12 +3521,36 @@ function renderSettingsPanel() {
             <button type="button" class="btn btn-gold btn-sm" id="btnSettingsLoadCustomGguf" ${state.busy ? "disabled" : ""}>
               ${state.busy ? "Loading…" : "Load Custom .gguf File…"}
             </button>
+            <button type="button" class="btn btn-sm" id="btnScanLocalGgufs" ${state.scanningLocalGgufs ? "disabled" : ""}>
+              ${state.scanningLocalGgufs ? "Scanning Mac…" : "Scan Existing Models on This Mac"}
+            </button>
             ${
               state.localModels && state.localModels.running_custom_model_name
                 ? `<button type="button" class="btn btn-sm" id="btnStopCustomGguf">Stop</button>`
                 : ""
             }
           </div>
+          ${
+            Array.isArray(state.scannedLocalGgufs)
+              ? state.scannedLocalGgufs.length === 0
+                ? `<div style="font-size:12px;color:var(--text-muted);margin-top:10px;">No existing .gguf files found in LM Studio, Hugging Face cache, or Downloads.</div>`
+                : `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
+                    ${state.scannedLocalGgufs
+                      .map(
+                        (item) => `
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);">
+                        <div style="min-width:0;flex:1;">
+                          <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.display_name)}</div>
+                          <div style="font-size:11px;color:var(--text-muted);">${esc(item.source_label)} · ${esc(fmtBytes(item.size_bytes))}</div>
+                        </div>
+                        <button type="button" class="btn btn-primary btn-sm" data-start-scanned-gguf="${esc(item.token)}" ${state.busy ? "disabled" : ""}>Load</button>
+                      </div>
+                    `
+                      )
+                      .join("")}
+                  </div>`
+              : ""
+          }
         </div>
         ${modelPickerHtml}
         <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
@@ -4831,6 +5013,7 @@ function bindWorkspaceEvents() {
         try {
           state.aiStatus = await invoke("probe_local_ai");
           state.localModels = await invoke("local_models_status");
+          syncDefaultChatTier();
           state.attachableNotes = await invoke("list_attachable_vault_notes");
         } catch {}
       } else if (isJournalTab(state.activeTab)) {
@@ -5416,23 +5599,54 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnVerifyRecovery")?.addEventListener("click", openEnvelopeCollector);
 
-  // Local AI check & 1-Click On-Device Model Manager
+  // Local AI check & 1-Click On-Device Model Manager (8-way parallel resumable)
   document.querySelectorAll("[data-download-model]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       const modelId = btn.getAttribute("data-download-model");
-      state.downloadingModelId = modelId;
-      state.downloadProgress = { model_id: modelId, downloaded_bytes: 0, total_bytes: 1, pct: 0 };
-      render();
+      startModelDownloadInBackground(modelId, { autoStartOnFinish: false });
+    });
+  });
+  document.querySelectorAll("[data-discard-partial]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const modelId = btn.getAttribute("data-discard-partial");
+      if (!modelId) return;
       try {
-        state.localModels = await invoke("download_on_device_model", { modelId });
-        state.downloadingModelId = null;
-        state.downloadProgress = null;
-        showToast("Model downloaded & SHA-256 verified! Ready to use 100% offline.", "success");
+        state.localModels = await invoke("discard_partial_model_download", { modelId });
+        showToast("Discarded paused download chunks.", "info");
         render();
       } catch (err) {
-        state.downloadingModelId = null;
-        state.downloadProgress = null;
         showToast(String(err), "error");
+      }
+    });
+  });
+  document.getElementById("btnScanLocalGgufs")?.addEventListener("click", async () => {
+    state.scanningLocalGgufs = true;
+    render();
+    try {
+      state.scannedLocalGgufs = await invoke("scan_existing_local_ggufs_cmd");
+    } catch (err) {
+      showToast(String(err), "error");
+    } finally {
+      state.scanningLocalGgufs = false;
+      render();
+    }
+  });
+  document.querySelectorAll("[data-start-scanned-gguf]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const token = btn.getAttribute("data-start-scanned-gguf");
+      if (!token) return;
+      state.busy = true;
+      render();
+      try {
+        state.localModels = await invoke("start_scanned_local_gguf", { token });
+        state.aiStatus = await invoke("probe_local_ai");
+        state.chatTier = "on_device_silicon";
+        state.chatTierManual = true;
+        showToast("Loaded existing local GGUF model on Metal (100% offline).", "success");
+      } catch (err) {
+        showToast(String(err), "error");
+      } finally {
+        state.busy = false;
         render();
       }
     });
@@ -6422,6 +6636,10 @@ function scrubAllSensitiveUiState() {
   state.chatStreaming = false;
   state.chatStreamingText = "";
   state.attachableNotes = [];
+  state.scannedLocalGgufs = null;
+  state.scanningLocalGgufs = false;
+  state.chatTierManual = false;
+  state.dismissedUpgradeStrip = false;
   state.homeBoxAiStatus = null;
   state.homeBoxProbing = false;
   state.memoryOverview = null;
@@ -6491,11 +6709,16 @@ async function lockNow(reason = "Vault locked.", constitutionalLockdown = false)
 listenEvent("model-download-progress", (ev) => {
   if (!state.downloadingModelId) return;
   state.downloadProgress = ev.payload;
+  const formatted = fmtDownloadProgress(ev.payload);
   const fill = document.getElementById("dlProgressFill");
   const label = document.getElementById("dlProgressLabel");
   if (fill && label) {
-    fill.style.width = `${ev.payload.pct}%`;
-    label.textContent = `${ev.payload.pct}% (${fmtBytes(ev.payload.downloaded_bytes)})`;
+    fill.style.width = `${ev.payload.pct || 0}%`;
+    label.textContent = formatted;
+  }
+  const auraPill = document.getElementById("auraDownloadPill");
+  if (auraPill) {
+    auraPill.textContent = `Downloading: ${formatted}`;
   }
 });
 

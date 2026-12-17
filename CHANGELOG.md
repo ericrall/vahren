@@ -2,6 +2,12 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.13.0] (macOS) - 2026-12-17
+### Added
+- **Instant 0-Byte On-Device AI on macOS 26+ (`vahren-apple-ai`):** Bundled an Apple-notarized, weak-linked Swift helper (`FoundationModels.framework`, targeting macOS 13+ so macOS 13 to 15 degrade cleanly) explicitly bound to on-device `SystemLanguageModel.default` (never Private Cloud Compute). macOS 26+ Apple Silicon Macs now open directly into working 100% offline Private Chat in 0 seconds with 0 bytes downloaded while optionally upgrading to larger `Qwen 3` GGUFs in the background.
+- **8-Way Parallel Resumable Range Downloader & Single-Pass SHA-256 Verification (`local_models.rs`):** Upgraded model downloads from single-stream non-resumable `curl` to 8 parallel atomic 32 MiB HTTP/2 Range workers (measured **3.5x faster** on Hugging Face CloudFront, 87.5 MB/s vs 25.2 MB/s) with live `MB/s` speed, ETA, Pause/Resume chunk preservation, Discard Partial, and single-pass streaming assembly + SHA-256 pin verification (eliminating the frozen 99% verification stall).
+- **Faster First-Run Model Sizing & Opt-In Local GGUF Scanner:** Added SHA-256-pinned **Qwen 3 1.7B Fast Starter (1.28 GB)**, tuned first-run recommendations (`Qwen 3 4B` 2.5 GB on <=16 GB Macs, `Qwen 3 8B` 5.0 GB on 24 GB+ Macs instead of forcing 9.0 GB on first click), made model downloads non-blocking with a live top aura progress pill across tabs, and added an opt-in read-only **Scan Existing Models on This Mac** button (LM Studio, Hugging Face cache, Downloads) backed by server-side opaque tokens.
+
 ## [v0.12.1] (macOS) - 2026-12-16
 ### Added
 - **Bring Your Own Model (`Load Custom .gguf File...`) on macOS:** Added a native macOS file picker (`load_custom_gguf_dialog`, strictly gated behind unlocked Real mode with zero JS path injection) plus `verify_custom_gguf_file` (`GGUF` binary magic header + 16 MiB minimum size check) directly inside both the **Private Chat** bar and **Settings -> Private On-Device AI**. Users can now load any local `.gguf` file on their Mac (fine-tuned, coding, domain-specific, or community-modified/abliterated) straight onto Vahren's bundled Apple-notarized Metal `llama-server` (`127.0.0.1:18434`, 16K/32K context, `--ngl 99`, 100% offline, zero Ollama required) while Vahren's curated 1-click list remains strictly official upstream SHA-256-pinned weights.

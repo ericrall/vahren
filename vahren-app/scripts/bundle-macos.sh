@@ -40,7 +40,7 @@ if [ "$(uname -m)" = "arm64" ] && [ ! -f "$LLAMA_CACHE/llama-${LLAMA_TAG}/llama-
   tar -xzf "$LLAMA_CACHE/$LLAMA_TARBALL" -C "$LLAMA_CACHE"
 fi
 
-echo "Building Vahren v0.12.1 release binaries (desktop + standalone CLI + Home Box node)..."
+echo "Building Vahren v0.13.0 release binaries (desktop + standalone CLI + Home Box node)..."
 (cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
@@ -85,6 +85,17 @@ elif HELPER_PATH="$(command -v llama-server 2>/dev/null)"; then
   chmod +x "$BUNDLE_DIR/Contents/MacOS/llama-server"
 fi
 
+# Compile & bundle native macOS 26+ Apple Foundation Models helper (weak-linked for macOS 13+ compatibility)
+if [ -f "$SCRIPT_DIR/vahren-apple-ai.swift" ] && command -v swiftc >/dev/null 2>&1; then
+  ARCH_NOW="$(uname -m)"
+  echo "Compiling zero-download Apple Foundation Models helper (vahren-apple-ai, ${ARCH_NOW})..."
+  swiftc -O -parse-as-library \
+    -target "${ARCH_NOW}-apple-macos13.0" \
+    "$SCRIPT_DIR/vahren-apple-ai.swift" \
+    -o "$BUNDLE_DIR/Contents/MacOS/vahren-apple-ai"
+  chmod +x "$BUNDLE_DIR/Contents/MacOS/vahren-apple-ai"
+fi
+
 # Bundle optional offline voice engine if present on the build host
 if HELPER_PATH="$(command -v whisper-cli 2>/dev/null)"; then
   echo "Bundling offline sidecar: whisper-cli ($HELPER_PATH)"
@@ -114,9 +125,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.12.1</string>
+  <string>0.13.0</string>
   <key>CFBundleVersion</key>
-  <string>15</string>
+  <string>16</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>
