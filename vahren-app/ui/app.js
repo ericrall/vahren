@@ -524,8 +524,13 @@ function revokeAudioBlob() {
   }
 }
 
+let lastSyncedNativeTheme = null;
 function syncBodyAura() {
   document.body.setAttribute("data-theme", state.theme);
+  if (lastSyncedNativeTheme !== state.theme) {
+    lastSyncedNativeTheme = state.theme;
+    invoke("set_window_theme", { theme: state.theme }).catch(() => {});
+  }
   const s = state.status;
   if (!s || !s.unlocked) {
     document.body.setAttribute("data-aura", "local");
@@ -1190,7 +1195,15 @@ function renderAuthScreen() {
             ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="min-height:48px;font-size:15px;margin-bottom:${showPwForm ? "14px" : "6px"};" ${state.busy ? "disabled" : ""}>
                  ${svgIcon("touchid", 18)}
                  <span>${state.touchId.enrolled ? "Unlock with Touch ID" : "Unlock with Mac"}</span>
-               </button>`
+               </button>
+               ${
+                 state.touchId.supported && !state.touchId.enrolled
+                   ? `<p style="margin:6px 0 12px;font-size:12px;color:var(--text-muted);line-height:1.45;">
+                        macOS reports 0 Touch ID fingerprints enrolled to apps right now, so unlock falls back to your Mac password.
+                        <button type="button" class="text-link-btn" id="btnOpenTouchIdSettings" style="padding:0 2px;min-height:auto;font-size:12px;">Open Touch ID Settings…</button>
+                      </p>`
+                   : ""
+               }`
             : ""
         }
 
@@ -3674,17 +3687,30 @@ function renderSettingsPanel() {
           <div class="settings-inline-row">
             <div>
               <strong>Touch ID Unlock</strong>
-              <small>${tid.enabled ? "Active via hardware-gated Keychain key" : "1-second unlock on this Mac"}</small>
+              <small>${
+                tid.enabled && tid.enrolled
+                  ? "Active via hardware-gated Keychain key"
+                  : tid.enabled && tid.supported && !tid.enrolled
+                    ? "macOS reports 0 Touch ID fingerprints to apps (using Mac password until Touch ID is set up or restarted)"
+                    : "1-second unlock on this Mac"
+              }</small>
             </div>
-            ${
-              tid.entitled && (tid.enrolled || tid.user_presence)
-                ? tid.enabled
-                  ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnDisableTouchId">Turn Off</button>`
-                  : s.has_passphrase
-                    ? `<button type="button" class="btn btn-primary btn-sm" style="min-height:34px;" id="btnShowTouchIdPwForm">Turn On</button>`
-                    : `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" id="btnEnableTouchIdUnlocked">Turn On</button>`
-                : `<span class="nav-tag">Unavailable</span>`
-            }
+            <div style="display:flex;gap:8px;align-items:center;">
+              ${
+                tid.supported && !tid.enrolled
+                  ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnOpenTouchIdSettings">Touch ID Settings…</button>`
+                  : ""
+              }
+              ${
+                tid.entitled && (tid.enrolled || tid.user_presence)
+                  ? tid.enabled
+                    ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnDisableTouchId">Turn Off</button>`
+                    : s.has_passphrase
+                      ? `<button type="button" class="btn btn-primary btn-sm" style="min-height:34px;" id="btnShowTouchIdPwForm">Turn On</button>`
+                      : `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" id="btnEnableTouchIdUnlocked">Turn On</button>`
+                  : `<span class="nav-tag">Unavailable</span>`
+              }
+            </div>
           </div>
 
           ${
@@ -5109,6 +5135,14 @@ function bindWorkspaceEvents() {
   document.getElementById("btnShowTouchIdPwForm")?.addEventListener("click", () => {
     state.showTouchIdEnableForm = !state.showTouchIdEnableForm;
     render();
+  });
+
+  document.getElementById("btnOpenTouchIdSettings")?.addEventListener("click", async () => {
+    try {
+      await invoke("open_touchid_settings");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
   });
 
   document.getElementById("btnToggleNoteList")?.addEventListener("click", () => {

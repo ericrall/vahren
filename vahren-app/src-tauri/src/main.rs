@@ -370,6 +370,32 @@ where
     .map_err(|e| format!("Dialog task failed: {e}"))?
 }
 
+fn apply_window_theme(app: &AppHandle, is_dark: bool) {
+    if let Some(win) = app.get_webview_window("main") {
+        let theme = if is_dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        };
+        let bg = if is_dark {
+            tauri::window::Color(14, 15, 17, 255) // #0E0F11 Obsidian Dark
+        } else {
+            tauri::window::Color(250, 248, 245, 255) // #FAF8F5 Warm Alabaster Paper
+        };
+        let _ = win.set_theme(Some(theme));
+        let _ = win.set_background_color(Some(bg));
+    }
+}
+
+#[tauri::command]
+fn set_window_theme(app: AppHandle, theme: String) {
+    let is_dark = theme.eq_ignore_ascii_case("dark");
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        apply_window_theme(&app_handle, is_dark);
+    });
+}
+
 fn sync_window_title(app: &AppHandle, status: &VaultStatus) {
     if let Some(win) = app.get_webview_window("main") {
         let title = match status.mode {
@@ -3318,12 +3344,14 @@ fn main() {
 
     tauri::Builder::default()
         .manage(state)
-        .setup(|_app| {
+        .setup(|app| {
             vahren_macos_updater::init();
+            apply_window_theme(app.handle(), false);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             vault_status,
+            set_window_theme,
             touchid_status,
             touchid_enable,
             touchid_enable_from_unlocked,

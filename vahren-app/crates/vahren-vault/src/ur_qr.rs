@@ -874,9 +874,9 @@ mod tests {
         let k = enc.part_count();
         assert!(k >= 6, "expected multi-frame archive, got K={k}");
 
-        // Generate K systematic frames + 28 fountain frames, then drop systematic frames #2, #4, #6!
+        // Generate K systematic frames + 64 fountain frames, then drop systematic frames #2, #4, #6!
         let mut emitted = Vec::new();
-        for seq in 1..=(k + 28) {
+        for seq in 1..=(k + 64) {
             let f = enc.next_frame();
             assert!(f.starts_with(&format!("VUR1/{seq}/{k}/")));
             if seq != 2 && seq != 4 && seq != 6 {

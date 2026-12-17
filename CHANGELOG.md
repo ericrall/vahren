@@ -2,6 +2,11 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.14.1] (macOS) - 2026-12-17
+### Fixed
+- **Native macOS Window Titlebar Theme Sync:** Replaced the hardcoded black `#0a0b0d` window background in `tauri.conf.json` with Paper Light (`#faf8f5` + `theme: Light`) and added a native `set_window_theme` command (`NSApp` appearance + `NSWindow` background) that switches the native macOS titlebar seamlessly between Paper Light and Obsidian Dark.
+- **Native Touch ID Prompt Priority & Auto-Upgrade (`vahren-macos-keychain`):** Updated `vahren_dpkc_read_kek` and `evaluate_owner_presence` to explicitly evaluate `LAPolicyDeviceOwnerAuthenticationWithBiometrics` first whenever Touch ID is enrolled (presenting the native Touch ID sheet instead of defaulting to Mac password, with zero double-prompting) and automatically upgrading prior `.userPresence` Data Protection Keychain items to strict `.biometryCurrentSet` with rollback protection. Added a clear status note and 1-click **Open Touch ID Settings...** shortcut whenever macOS reports `0` enrolled Touch ID fingerprints to apps.
+
 ## [v0.14.0] (macOS) / 1.7.0 Build 9 (iOS TestFlight) - 2026-12-17
 
 - **Ultra-Simplified UX/UI Polish & Strict 5-Stage Progressive Onboarding (macOS + iOS):**

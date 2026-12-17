@@ -221,6 +221,7 @@ int32_t vahren_dpkc_store_kek(
             (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
             (__bridge id)kSecAttrService : kServiceV2,
             (__bridge id)kSecAttrAccount : acct,
+            (__bridge id)kSecAttrComment : useStrictBiometry ? @"ac:bio" : @"ac:up",
             (__bridge id)kSecUseDataProtectionKeychain : @YES,
             (__bridge id)kSecAttrAccessControl : (__bridge id)ac,
             (__bridge id)kSecValueData : secretData,
@@ -260,11 +261,40 @@ int32_t vahren_dpkc_read_kek(
             return -1;
         }
 
-        // Pass LAContext directly into SecItemCopyMatching so macOS secd enforces
-        // .biometryCurrentSet hardware gating before decrypting kSecValueData.
+        // When Touch ID is enrolled on this Mac, evaluate LAPolicyDeviceOwnerAuthenticationWithBiometrics
+        // explicitly first so macOS presents the native Touch ID sheet (never defaulting to Mac password)
+        // and pass that evaluated LAContext to SecItemCopyMatching with zero double-prompting.
         LAContext *ctx = [[LAContext alloc] init];
         ctx.localizedReason = prompt;
         ctx.localizedFallbackTitle = @"Use Passphrase";
+
+        NSError *bioCapErr = nil;
+        BOOL bioEnrolled = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&bioCapErr];
+        if (bioEnrolled) {
+            dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+            __block BOOL authOk = NO;
+            __block NSError *authErr = nil;
+            [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics
+                localizedReason:prompt
+                          reply:^(BOOL success, NSError * _Nullable error) {
+                authOk = success;
+                authErr = error;
+                dispatch_semaphore_signal(sem);
+            }];
+            dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+            if (!authOk) {
+                if (authErr.code == LAErrorUserCancel || authErr.code == LAErrorSystemCancel || authErr.code == LAErrorAppCancel) {
+                    write_cstr(err_buf, err_cap, @"Touch ID authentication cancelled.");
+                    return (int32_t)errSecUserCanceled;
+                }
+                if (authErr.code == LAErrorUserFallback) {
+                    write_cstr(err_buf, err_cap, @"Switched to vault password.");
+                    return (int32_t)errSecUserCanceled;
+                }
+                write_cstr(err_buf, err_cap, authErr.localizedDescription ?: @"Touch ID authentication failed.");
+                return (int32_t)errSecAuthFailed;
+            }
+        }
 
         NSDictionary *query = @{
             (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
@@ -273,6 +303,7 @@ int32_t vahren_dpkc_read_kek(
             (__bridge id)kSecUseDataProtectionKeychain : @YES,
             (__bridge id)kSecUseAuthenticationContext : ctx,
             (__bridge id)kSecReturnData : @YES,
+            (__bridge id)kSecReturnAttributes : @YES,
             (__bridge id)kSecMatchLimit : (__bridge id)kSecMatchLimitOne,
         };
 
@@ -295,16 +326,81 @@ int32_t vahren_dpkc_read_kek(
         }
 
         id obj = (__bridge_transfer id)result;
-        if (![obj isKindOfClass:[NSData class]]) {
-            write_cstr(err_buf, err_cap, @"Keychain KEK entry returned unexpected object type.");
-            return -6;
+        NSData *data = nil;
+        NSString *comment = nil;
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            NSDictionary *dict = (NSDictionary *)obj;
+            id val = dict[(__bridge id)kSecValueData];
+            if ([val isKindOfClass:[NSData class]]) {
+                data = (NSData *)val;
+            }
+            id cmt = dict[(__bridge id)kSecAttrComment];
+            if ([cmt isKindOfClass:[NSString class]]) {
+                comment = (NSString *)cmt;
+            }
+        } else if ([obj isKindOfClass:[NSData class]]) {
+            data = (NSData *)obj;
         }
-        NSData *data = (NSData *)obj;
-        if (data.length != 32) {
+        if (!data || data.length != 32) {
             write_cstr(err_buf, err_cap, @"Keychain KEK entry has unexpected byte length.");
             return -6;
         }
         memcpy(out_kek_32, data.bytes, 32);
+
+        // Auto-upgrade any prior .userPresence Keychain item to strict .biometryCurrentSet
+        // the moment Touch ID is enrolled and verified on this Mac.
+        if (bioEnrolled && ![comment isEqualToString:@"ac:bio"]) {
+            CFErrorRef acErr = NULL;
+            SecAccessControlRef bioAc = SecAccessControlCreateWithFlags(
+                kCFAllocatorDefault,
+                kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                kSecAccessControlBiometryCurrentSet,
+                &acErr
+            );
+            if (bioAc) {
+                delete_dp_v2(acct);
+                NSMutableData *reSeal = [NSMutableData dataWithBytes:out_kek_32 length:32];
+                NSDictionary *reAdd = @{
+                    (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+                    (__bridge id)kSecAttrService : kServiceV2,
+                    (__bridge id)kSecAttrAccount : acct,
+                    (__bridge id)kSecAttrComment : @"ac:bio",
+                    (__bridge id)kSecUseDataProtectionKeychain : @YES,
+                    (__bridge id)kSecAttrAccessControl : (__bridge id)bioAc,
+                    (__bridge id)kSecValueData : reSeal,
+                };
+                OSStatus reStatus = SecItemAdd((__bridge CFDictionaryRef)reAdd, NULL);
+                CFRelease(bioAc);
+                if (reStatus != errSecSuccess) {
+                    // Restore .userPresence item if strict biometry re-seal failed transiently.
+                    CFErrorRef fbErr = NULL;
+                    SecAccessControlRef upAc = SecAccessControlCreateWithFlags(
+                        kCFAllocatorDefault,
+                        kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                        kSecAccessControlUserPresence,
+                        &fbErr
+                    );
+                    if (upAc) {
+                        NSDictionary *restoreAdd = @{
+                            (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+                            (__bridge id)kSecAttrService : kServiceV2,
+                            (__bridge id)kSecAttrAccount : acct,
+                            (__bridge id)kSecAttrComment : @"ac:up",
+                            (__bridge id)kSecUseDataProtectionKeychain : @YES,
+                            (__bridge id)kSecAttrAccessControl : (__bridge id)upAc,
+                            (__bridge id)kSecValueData : reSeal,
+                        };
+                        SecItemAdd((__bridge CFDictionaryRef)restoreAdd, NULL);
+                        CFRelease(upAc);
+                    } else if (fbErr) {
+                        CFRelease(fbErr);
+                    }
+                }
+                memset_s(reSeal.mutableBytes, reSeal.length, 0, reSeal.length);
+            } else if (acErr) {
+                CFRelease(acErr);
+            }
+        }
         return 0;
     }
 }
@@ -322,16 +418,22 @@ int32_t vahren_dpkc_read_kek(
 static BOOL evaluate_owner_presence(NSString *prompt, NSString **outErrMsg) {
     LAContext *ctx = [[LAContext alloc] init];
     NSError *capErr = nil;
-    if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&capErr]) {
-        if (outErrMsg) {
-            *outErrMsg = capErr.localizedDescription ?: @"macOS owner authentication is unavailable.";
+    LAPolicy policy = LAPolicyDeviceOwnerAuthenticationWithBiometrics;
+    if (![ctx canEvaluatePolicy:policy error:&capErr]) {
+        ctx = [[LAContext alloc] init];
+        policy = LAPolicyDeviceOwnerAuthentication;
+        capErr = nil;
+        if (![ctx canEvaluatePolicy:policy error:&capErr]) {
+            if (outErrMsg) {
+                *outErrMsg = capErr.localizedDescription ?: @"macOS owner authentication is unavailable.";
+            }
+            return NO;
         }
-        return NO;
     }
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     __block BOOL authOk = NO;
     __block NSString *authMsg = @"";
-    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication
+    [ctx evaluatePolicy:policy
         localizedReason:prompt
                   reply:^(BOOL success, NSError * _Nullable error) {
         authOk = success;
