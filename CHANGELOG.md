@@ -2,6 +2,14 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.14.0] (macOS) / 1.7.0 Build 9 (iOS TestFlight) - 2026-12-17
+
+- **Ultra-Simplified UX/UI Polish & Strict 5-Stage Progressive Onboarding (macOS + iOS):**
+  - **1-Tap Zero-Wall Launch:** Removed the 3-step onboarding wizard and empty-vault backup walls on macOS and collapsed iOS first launch to a single crest, editorial serif title, and `Continue with Face ID / Touch ID` button (dropping straight into primary Private Chat in under 2 seconds).
+  - **Strict Milestone Unlocks (`computeJourney` + `OnboardingJourney`):** Empty middle columns collapse automatically on Day 1, iOS defaults to 3 clean tabs (`Chat`, `Vault`, `Settings`, revealing `Mac Key` only when Paired Phone mode is enabled), the 1-line encrypted Backup nudge appears only after saving a first chat or note, and Vault-aware AI controls (`Attach Note / PDF` and `Vault Memory`) unlock cleanly inside a `+` composer menu once a first Vault note exists.
+  - **Refined Editorial Paper & Obsidian Dark Polish:** Upgraded both macOS (`styles.css` + unified `1.75px` stroke `svgIcon` set) and iOS (`SanctuaryTheme` adaptive alabaster `#FAF8F5` / obsidian `#0E0F11` tokens + borderless editorial `EntryEditorView`) with borderless assistant prose, generous reading measures, and consistent icon geometry.
+  - **2-Level Drill-Down Settings:** Replaced the 14-card settings scroll with 4 clean essential groups (`Appearance & Lock`, `Backup & Sync`, `Private AI`, `Privacy & Updates`) plus a dedicated `Advanced & High-Security` sub-view (`AdvancedSettingsView` on iOS) keeping 100% of power and high-security features intact without cluttering everyday use.
+
 ## [v0.13.0] (macOS) - 2026-12-17
 ### Added
 - **Instant 0-Byte On-Device AI on macOS 26+ (`vahren-apple-ai`):** Bundled an Apple-notarized, weak-linked Swift helper (`FoundationModels.framework`, targeting macOS 13+ so macOS 13 to 15 degrade cleanly) explicitly bound to on-device `SystemLanguageModel.default` (never Private Cloud Compute). macOS 26+ Apple Silicon Macs now open directly into working 100% offline Private Chat in 0 seconds with 0 bytes downloaded while optionally upgrading to larger `Qwen 3` GGUFs in the background.

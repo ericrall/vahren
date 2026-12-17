@@ -35,11 +35,13 @@ public struct SanctuaryRootView: View {
                                 PrivateChatView(store: store)
                             }
                         }
-                        Tab("My Vault", systemImage: "book.closed.fill", value: 1) {
+                        Tab("Vault", systemImage: "book.closed.fill", value: 1) {
                             QuickCaptureJournalView(store: store)
                         }
-                        Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 2) {
-                            MacPresenceView(store: store)
+                        if store.activeMode == .real && store.journey.showMacKeyTab {
+                            Tab("Mac Key", systemImage: "iphone.radiowaves.left.and.right", value: 2) {
+                                MacPresenceView(store: store)
+                            }
                         }
                         Tab("Settings", systemImage: "gearshape.fill", value: 3) {
                             SettingsView(store: store)
@@ -47,13 +49,20 @@ public struct SanctuaryRootView: View {
                     }
                     .tint(SanctuaryTheme.vaultGold)
                     .onChange(of: store.activeMode) { _, newMode in
-                        if newMode == .decoy && selectedTab == 0 {
+                        if newMode == .decoy && (selectedTab == 0 || selectedTab == 2) {
                             selectedTab = 1
                         }
                     }
+                    .onChange(of: store.journey.showMacKeyTab) { _, showMacKey in
+                        if !showMacKey && selectedTab == 2 {
+                            selectedTab = 3
+                        }
+                    }
                     .onAppear {
-                        if store.activeMode == .decoy && selectedTab == 0 {
+                        if store.activeMode == .decoy && (selectedTab == 0 || selectedTab == 2) {
                             selectedTab = 1
+                        } else if !store.journey.showMacKeyTab && selectedTab == 2 {
+                            selectedTab = 0
                         }
                     }
                 } else {

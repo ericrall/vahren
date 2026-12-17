@@ -26,13 +26,69 @@ function detectInitialTheme() {
   return "paper"; // Warm Linen Paper default for everyday clarity
 }
 
+function loadBoolPref(key, fallback = false) {
+  try {
+    const val = window.localStorage.getItem(key);
+    if (val === "1" || val === "true") return true;
+    if (val === "0" || val === "false") return false;
+  } catch {}
+  return fallback;
+}
+
+function saveBoolPref(key, value) {
+  try {
+    window.localStorage.setItem(key, value ? "1" : "0");
+  } catch {}
+}
+
+function svgIcon(name, size = 16) {
+  const paths = {
+    shield: `<path d="M12 3l7 3v6c0 5-3.2 8.2-7 9-3.8-.8-7-4-7-9V6l7-3z"/>`,
+    chat: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`,
+    vault: `<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>`,
+    settings: `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>`,
+    lock: `<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`,
+    plus: `<path d="M12 5v14M5 12h14"/>`,
+    "arrow-up": `<path d="M12 19V5M5 12l7-7 7 7"/>`,
+    stop: `<rect x="6" y="6" width="12" height="12" rx="2"/>`,
+    more: `<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>`,
+    paperclip: `<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>`,
+    mic: `<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/>`,
+    sun: `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>`,
+    moon: `<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`,
+    "chevron-right": `<path d="M9 18l6-6-6-6"/>`,
+    "chevron-left": `<path d="M15 18l-6-6 6-6"/>`,
+    trash: `<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>`,
+    check: `<polyline points="20 6 9 17 4 12"/>`,
+    search: `<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>`,
+    close: `<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`,
+    sidebar: `<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/>`,
+    sparkles: `<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>`,
+    tag: `<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/>`,
+    eye: `<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>`,
+    touchid: `<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>`,
+    qr: `<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 19h2"/>`,
+    icloud: `<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>`,
+  };
+  const body = paths[name] || paths.shield;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+}
+
 const state = {
   status: null,
   touchId: { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" },
   theme: detectInitialTheme(), // "paper" | "dark"
-  uiMode: "calm", // "calm" | "proof" (Proof Mode toggled in Settings -> Advanced Protection or ⌘I)
+  uiMode: "calm", // "calm" | "proof" (Proof Mode toggled in Settings -> Advanced or ⌘I)
   editorMode: "write", // "write" | "preview"
   activeTab: "chat", // "chat" | "inner-hearth" | "family-estate" | "settings" | decoy tabs
+  settingsPage: "main", // "main" | "backup-more" | "ai-models" | "advanced"
+  openPopover: null, // null | "chat-plus" | "chat-more" | "vault-plus" | "vault-more" | "auth-restore"
+  chatListCollapsed: false,
+  noteListCollapsed: false,
+  vaultDetailsOpen: false,
+  showVaultReflectBar: false,
+  showPasswordUnlock: false,
+  showPasswordFormInSettings: false,
   chatThreads: [],
   chatTrashedThreads: [],
   activeChatThread: null,
@@ -50,11 +106,11 @@ const state = {
   homeBoxProbing: false,
   familySubTab: "notes", // "notes" | "envelopes"
   listSubView: "active", // "active" | "trash"
-  onboardingStep: null, // null | 2 | 3
+  onboardingStep: null,
   onboardingUsePassword: false, // false -> default to 1-click Touch ID when available
-  onboardingPassphrase: null, // held transiently ONLY between Step 1 -> Step 2 for 1-click Touch ID
+  onboardingPassphrase: null,
   onboardingKit: null,
-  dismissedBackupBanner: false,
+  dismissedBackupBanner: loadBoolPref("vahren_dismissed_safety_nudge", false),
   updater: null,
   inlineRecoveryKit: null,
   records: [],
@@ -132,35 +188,92 @@ let recordedChunks = [];
 let activeMicStream = null;
 let lockInFlight = false;
 
-// Primary navigation: Private Chat first, My Vault directly beside it, Settings below.
+// Primary navigation: Chat and Vault at top; Settings & Lock anchored cleanly at bottom.
 const REAL_TABS = [
-  { id: "chat", calm: "Private Chat", proof: "Private AI Chat", calmTag: "Local AI", proofTag: "OFFLINE", tagClass: "emerald" },
-  { id: "inner-hearth", calm: "My Vault", proof: "Inner Hearth", calmTag: "Private", proofTag: "LOCAL", tagClass: "gold" },
-  { id: "settings", calm: "Settings", proof: "Settings & Proof", calmTag: "", proofTag: "Vault", tagClass: "" },
+  { id: "chat", calm: "Chat", proof: "Private AI Chat", icon: "chat" },
+  { id: "inner-hearth", calm: "Vault", proof: "Inner Hearth", icon: "vault" },
 ];
 
 const CHAT_STARTERS = [
   {
-    title: "Think Through a Hard Decision",
-    sub: "Weigh trade-offs candidly with zero cloud logs or training.",
-    prompt: "Help me think through a difficult personal or career decision objectively. Ask me 3 sharp clarifying questions first before suggesting options.",
+    title: "Think through a decision",
+    prompt: "Help me think through an important decision objectively. Ask me 3 sharp clarifying questions first before suggesting options.",
   },
   {
-    title: "Prep for a Doctor or Attorney",
-    sub: "Organize symptoms, dates, and key questions before your visit.",
-    prompt: "Help me organize a clear, chronological list of facts and focused questions to bring to my upcoming appointment.",
+    title: "Prep for an appointment",
+    prompt: "Help me organize a clear timeline of facts and focused questions to bring to my upcoming doctor or attorney appointment.",
   },
   {
-    title: "Review a Private Note or PDF",
-    sub: "Click Attach Note / PDF above to analyze your own files strictly in RAM.",
-    prompt: "Summarize the key points, obligations, and potential risks in my attached vault documents, citing which note each point comes from.",
-  },
-  {
-    title: "Draft & Brainstorm Unfiltered",
-    sub: "Work through raw drafts that never leave your hardware.",
-    prompt: "I want to brainstorm freely on a confidential project. Help me structure my rough notes into a crisp one-page brief.",
+    title: "Draft a private note",
+    prompt: "Help me turn my rough notes into a clear, structured one-page brief.",
   },
 ];
+
+function computeJourney(input = null) {
+  const s = (input && input.status) || state.status || {};
+  const lm = (input && input.localModels) || state.localModels || {};
+  const chatThreads = (input && input.chatThreads) || state.chatThreads || [];
+  const records = (input && input.records) || state.records || [];
+  const attachableNotes = (input && input.attachableNotes) || state.attachableNotes || [];
+  const trashedRecords = (input && input.trashedRecords) || state.trashedRecords || [];
+  const detachedPbee = (input && input.detachedPbee) || state.detachedPbee || [];
+  const syncConfig = (input && input.syncConfig) || state.syncConfig || null;
+  const syncRelayDraft = input ? input.syncRelayDraft || "" : state.syncRelayDraft || "";
+  const protectionTab = input ? input.protectionTab : state.protectionTab;
+  const dismissedBackupBanner = input ? Boolean(input.dismissedBackupBanner) : Boolean(state.dismissedBackupBanner);
+  const chatListCollapsed = input ? Boolean(input.chatListCollapsed) : Boolean(state.chatListCollapsed);
+  const noteListCollapsed = input ? Boolean(input.noteListCollapsed) : Boolean(state.noteListCollapsed);
+  const searchQuery = input ? input.searchQuery || "" : state.searchQuery || "";
+  const listSubView = input ? input.listSubView || "active" : state.listSubView || "active";
+
+  const chatCount = chatThreads.length;
+  const totalChatMsgs = chatThreads.reduce((acc, t) => acc + (t.message_count || 0), 0);
+  const noteCount = Math.max(records.length, attachableNotes.length);
+  const trashCount = trashedRecords.length;
+  const hasAnyContent = chatCount > 0 || noteCount > 0;
+  const hasBackup = Boolean(s.icloud_folder_path || s.has_recovery_kit || s.has_passphrase);
+  const hasHomeBox = Boolean((syncConfig && syncConfig.relay_url) || syncRelayDraft);
+  const hasInstalledGguf = Boolean(
+    (lm.models || []).some((m) => m.kind === "chat_llm" && m.installed) || lm.running_custom_model_name
+  );
+  const hasHighSecurity = Boolean(s.high_isolation_mode || s.paired_token_dir || protectionTab === "offline");
+  const vaultAiUnlocked = noteCount > 0;
+  const showSafetyNudge = Boolean(s.mode === "real" && hasAnyContent && !hasBackup && !dismissedBackupBanner);
+  const showThreadList = chatCount > 0 && !chatListCollapsed;
+  const showNoteList = (noteCount > 0 || detachedPbee.length > 0 || trashCount > 0) && !noteListCollapsed;
+  const showNoteSearch = noteCount >= 3 || Boolean(searchQuery);
+  const showTrashTab = trashCount > 0 || listSubView === "trash";
+  const showGlobalSearch = chatCount + noteCount >= 3;
+  const showModelUpgradeHint = totalChatMsgs >= 6 && !hasInstalledGguf;
+
+  let stage = 1;
+  if (!s.initialized) stage = 0;
+  else if (!hasAnyContent) stage = 1;
+  else if (!hasBackup) stage = 3;
+  else if (!vaultAiUnlocked) stage = 2;
+  else stage = 4;
+
+  return {
+    stage,
+    chatCount,
+    totalChatMsgs,
+    noteCount,
+    trashCount,
+    hasAnyContent,
+    hasBackup,
+    hasHomeBox,
+    hasInstalledGguf,
+    hasHighSecurity,
+    vaultAiUnlocked,
+    showSafetyNudge,
+    showThreadList,
+    showNoteList,
+    showNoteSearch,
+    showTrashTab,
+    showGlobalSearch,
+    showModelUpgradeHint,
+  };
+}
 
 function isChatRecord(r) {
   return Boolean(
@@ -642,11 +755,17 @@ async function refreshStatusAndView() {
       if (!DECOY_TABS.some((t) => t.id === state.activeTab)) {
         state.activeTab = "decoy-notes";
       }
-    } else if (!REAL_TABS.some((t) => t.id === state.activeTab)) {
+    } else if (!REAL_TABS.some((t) => t.id === state.activeTab) && state.activeTab !== "settings" && state.activeTab !== "family-estate") {
       state.activeTab = "chat";
     }
     if (state.activeTab === "chat" && state.status.mode === "real") {
       await loadChatThreads({ keepActive: true, autoSelectFirst: true });
+      invoke("list_attachable_vault_notes")
+        .then((notes) => {
+          state.attachableNotes = notes || [];
+          if (state.activeTab === "chat") render();
+        })
+        .catch(() => {});
     } else if (isJournalTab(state.activeTab)) {
       await loadActiveChamber();
     }
@@ -889,18 +1008,18 @@ function render() {
 }
 
 function renderThemeSwitchHtml() {
+  const isPaper = state.theme === "paper";
   return `
-    <div class="mode-switch" role="group" aria-label="Appearance">
-      <button type="button" class="mode-btn" data-theme-val="paper" aria-pressed="${state.theme === "paper"}">Paper</button>
-      <button type="button" class="mode-btn" data-theme-val="dark" aria-pressed="${state.theme === "dark"}">Dark</button>
-    </div>
+    <button type="button" class="icon-btn" id="btnToggleThemeQuick" data-theme-val="${isPaper ? "dark" : "paper"}" title="${isPaper ? "Switch to Obsidian Dark" : "Switch to Paper Light"}" aria-label="${isPaper ? "Switch to Dark theme" : "Switch to Paper theme"}">
+      ${svgIcon(isPaper ? "moon" : "sun", 16)}
+    </button>
   `;
 }
 
 function renderAuthScreen() {
   const s = state.status;
   const errHtml = state.authError
-    ? `<div class="auth-error" role="alert">${esc(state.authError)}</div>`
+    ? `<div class="auth-error" role="alert" style="text-align:left;">${esc(state.authError)}</div>`
     : "";
 
   if (!s.initialized) {
@@ -908,275 +1027,224 @@ function renderAuthScreen() {
     const canUseTouchId = Boolean(tid.entitled && (tid.enrolled || tid.user_presence));
     const showTouchIdFirst = canUseTouchId && !state.onboardingUsePassword;
     const isStrictBio = Boolean(tid.enrolled);
+    const p = state.icloudProbe;
+    const hasIcloudVault = Boolean(p && (p.snapshot_found || p.backup_key_found));
+
+    let icloudRestoreCard = "";
+    if (hasIcloudVault) {
+      const isKc = p.backup_key_found && p.backup_key_mode === "icloud_keychain_e2ee";
+      const isSplit = p.backup_key_found && p.backup_key_mode === "split_2_of_2_zero_apple";
+      if (isKc && p.keychain_key_available) {
+        icloudRestoreCard = `
+          <div style="margin:18px 0 6px;padding:16px;border-radius:14px;border:1px solid rgba(21,128,61,0.34);background:var(--emerald-soft);text-align:left;">
+            <div style="font-weight:600;font-size:14px;margin-bottom:4px;color:var(--text-primary);">Found your vault in iCloud Drive</div>
+            <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+              Your encrypted vault and iCloud Backup Key are ready on this Mac.
+            </p>
+            <button type="button" class="btn btn-gold btn-full" id="btnRestoreKeychainAuth" ${state.busy ? "disabled" : ""}>
+              ${state.busy ? "Restoring…" : "Restore & Unlock"}
+            </button>
+            ${p.snapshot_found ? `<div style="text-align:center;margin-top:8px;"><button type="button" class="text-link-btn" id="btnRestoreFromIcloudAuth" style="font-size:12.5px;">Unlock with password instead</button></div>` : ""}
+          </div>`;
+      } else if (isSplit) {
+        icloudRestoreCard = `
+          <div style="margin:18px 0 6px;padding:16px;border-radius:14px;border:1px solid rgba(166,108,17,0.34);background:var(--gold-soft);text-align:left;">
+            <div style="font-weight:600;font-size:14px;margin-bottom:4px;color:var(--text-primary);">Found your vault in iCloud Drive</div>
+            <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+              Enter your saved <code>VHRN-K2-…</code> Personal Half to restore on this Mac.
+            </p>
+            <form id="splitRestoreFormAuth" style="display:flex;gap:8px;align-items:center;">
+              <input id="splitCodeInputAuth" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-…" style="flex:1;font-family:var(--font-mono);font-size:12px;" required />
+              <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>${state.busy ? "Unlocking…" : "Restore"}</button>
+            </form>
+          </div>`;
+      } else {
+        icloudRestoreCard = `
+          <div style="margin:18px 0 6px;padding:16px;border-radius:14px;border:1px solid var(--border-strong);background:var(--bg-elevated);text-align:left;">
+            <div style="font-weight:600;font-size:14px;margin-bottom:4px;color:var(--text-primary);">Found your vault in iCloud Drive</div>
+            <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+              ${isKc ? "Turn on iCloud Passwords & Keychain in System Settings to restore in one click." : "Restore your encrypted copy locally and unlock with your password."}
+            </p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${isKc ? `<button type="button" class="btn btn-sm" id="btnOpenIcloudSettingsAuth">Open iCloud Settings…</button>` : ""}
+              ${p.snapshot_found ? `<button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Restore Vault</button>` : ""}
+            </div>
+          </div>`;
+      }
+    }
 
     const setupBodyHtml = showTouchIdFirst
       ? `
-          <div style="margin:20px 0 14px;">
-            <button type="button" class="btn btn-gold btn-full" id="btnCreateWithTouchId" style="min-height:52px;font-size:15.5px;" ${state.busy ? "disabled" : ""}>
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">
-                <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
-                <path d="M14 13.12c0 2.38 0 6.38-1 8.88"/>
-                <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/>
-                <path d="M2 12a10 10 0 0 1 18-6"/>
-                <path d="M2 16h.01"/>
-                <path d="M21.8 16c.2-2 .131-5.354 0-6"/>
-                <path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/>
-                <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
-                <path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>
-              </svg>
-              ${
+          <div style="margin:24px 0 6px;">
+            <button type="button" class="btn btn-gold btn-full" id="btnCreateWithTouchId" style="min-height:48px;font-size:15px;" ${state.busy ? "disabled" : ""}>
+              ${svgIcon("touchid", 18)}
+              <span>${
                 state.busy
-                  ? "Confirming with macOS…"
+                  ? "Securing your vault…"
                   : isStrictBio
-                    ? "Create My Vault with Touch ID"
-                    : "Continue with Touch ID & Mac Unlock"
-              }
+                    ? "Continue with Touch ID"
+                    : "Continue with Mac Unlock"
+              }</span>
             </button>
           </div>
-          ${
-            isStrictBio
-              ? `<p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
-                   Generates a fresh 256-bit key locked strictly to this Mac's Touch ID (<code>.biometryCurrentSet</code>). Print your 1-page Backup Key on the next step or add a password anytime.
-                 </p>`
-              : `<p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);line-height:1.55;">
-                   Touch ID isn't enrolled in macOS System Settings yet, so macOS will use Apple Watch or your Mac login now and switch to Touch ID automatically once you add a fingerprint.
-                 </p>
-                 <div style="text-align:center;margin-bottom:14px;">
-                   <button type="button" class="btn btn-sm" id="btnOpenTouchIdSettings">Set Up Touch ID in System Settings…</button>
-                 </div>`
-          }
           ${errHtml}
-          <div style="text-align:center;margin-top:6px;">
-            <button type="button" class="text-link-btn" id="btnSwitchToPwCreate">Or create with a separate password instead</button>
-          </div>
         `
       : `
-          ${
-            canUseTouchId
-              ? `<div style="margin-bottom:12px;">
-                   <button type="button" class="text-link-btn" id="btnSwitchToTouchIdCreate">&larr; Back to 1-click Touch ID setup</button>
-                 </div>`
-              : ""
-          }
-          <form id="createForm">
+          <form id="createForm" style="text-align:left;margin-top:20px;">
             <div class="field">
               <label for="realPw">Create a password</label>
               <div class="pw-wrap">
-                <input id="realPw" class="input" type="password" autocomplete="off" placeholder='Try 3 or 4 words, like "blue garden coffee Tuesday"' required />
+                <input id="realPw" class="input" type="password" autocomplete="off" placeholder='Try 3 or 4 words' autofocus required />
                 <button type="button" class="pw-toggle" data-toggle-pw="realPw">Show</button>
               </div>
               <div class="strength-meter" id="strengthMeter" aria-live="polite">
                 <div class="strength-track"><div class="strength-fill" id="strengthFill" style="width:0%;"></div></div>
-                <span id="strengthLabel">Choose something easy for you to remember</span>
+                <span id="strengthLabel">Easy to remember, kept only on this Mac</span>
               </div>
             </div>
             <div class="field">
-              <label for="realPwConfirm">Type it once more</label>
+              <label for="realPwConfirm">Repeat password</label>
               <div class="pw-wrap">
-                <input id="realPwConfirm" class="input" type="password" autocomplete="off" placeholder="Repeat your password" required />
+                <input id="realPwConfirm" class="input" type="password" autocomplete="off" placeholder="Type it once more" required />
                 <button type="button" class="pw-toggle" data-toggle-pw="realPwConfirm">Show</button>
               </div>
             </div>
             ${
               canUseTouchId
-                ? `<label style="display:flex;align-items:center;gap:8px;margin:0 0 14px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
+                ? `<label style="display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-secondary);cursor:pointer;">
                      <input type="checkbox" id="chkEnableTouchIdCreate" checked />
-                     <span>Also turn on 1-second Touch ID Quick-Unlock</span>
+                     <span>Also unlock with Touch ID</span>
                    </label>`
                 : ""
             }
-
-            <p style="margin:0 0 16px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
-              Because only you hold the key, we'll create a 1-page printable Backup Key on the next step in case you ever forget your password.
-            </p>
-
             ${errHtml}
-
-            <button type="submit" class="btn btn-gold btn-full" ${state.busy ? "disabled" : ""}>
+            <button type="submit" class="btn btn-gold btn-full" style="min-height:48px;" ${state.busy ? "disabled" : ""}>
               ${state.busy ? "Securing your vault…" : "Continue"}
             </button>
           </form>
         `;
 
+    const restorePanelHtml =
+      state.openPopover === "auth-restore"
+        ? `<div style="margin-top:14px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-base);display:flex;flex-direction:column;gap:8px;">
+             <button type="button" class="btn btn-sm btn-full" id="btnRestoreFromFolderAuth">Restore from Sync Folder…</button>
+             <button type="button" class="btn btn-sm btn-full" id="btnOpenVault">Open Existing Vault File…</button>
+             <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth" style="font-size:12.5px;">How Vahren protects your privacy (60s)</button>
+           </div>`
+        : "";
+
     return `
       <div class="auth-shell">
-        <div style="position:fixed;top:16px;right:20px;">${renderThemeSwitchHtml()}</div>
-        <div class="auth-card">
-          <div class="wizard-steps" aria-label="Setup step 1 of 3">
-            <div class="wizard-step-pill active"></div>
-            <div class="wizard-step-pill"></div>
-            <div class="wizard-step-pill"></div>
-          </div>
-
-          <div class="crest-row">
-            <div class="crest-badge" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-                <path d="M12 3l7 3v6c0 5-3.2 8.2-7 9-3.8-.8-7-4-7-9V6l7-3z"/>
-              </svg>
-            </div>
-            <div>
-              <h1 class="crest-title">Vahren</h1>
-              <p class="crest-sub">Your Digital Home</p>
-            </div>
-          </div>
-
-          <h2 class="auth-heading">Welcome to Vahren.</h2>
-          <p class="auth-copy">
-            Keep your writing, records, voice notes, and on-device AI wholly on this Mac, keyed to your hand alone and open in a second.
+        <div style="position:fixed;top:14px;right:16px;">${renderThemeSwitchHtml()}</div>
+        <div class="auth-minimal-card">
+          <div class="auth-minimal-crest" aria-hidden="true">${svgIcon("shield", 24)}</div>
+          <h1 class="auth-heading" style="font-size:27px;margin-bottom:8px;">Welcome to Vahren.</h1>
+          <p class="auth-copy" style="margin-bottom:4px;">
+            Private AI and encrypted notes, wholly on your Mac.
           </p>
 
+          ${icloudRestoreCard}
           ${setupBodyHtml}
 
-          ${
-            state.icloudProbe && (state.icloudProbe.snapshot_found || state.icloudProbe.backup_key_found)
-              ? (() => {
-                  const p = state.icloudProbe;
-                  const isKc = p.backup_key_found && p.backup_key_mode === "icloud_keychain_e2ee";
-                  const isSplit = p.backup_key_found && p.backup_key_mode === "split_2_of_2_zero_apple";
-                  const fpStr = p.backup_key_fingerprint ? ` · KEY FP ${esc(p.backup_key_fingerprint)}` : "";
-                  const sourceSummary = p.snapshot_found
-                    ? `Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""})`
-                    : `Encrypted iPhone / iCloud vault (${p.frame_count ? `${p.frame_count} sync frames` : "ready to sync"})`;
-                  if (isKc && p.keychain_key_available) {
-                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.48);background:rgba(16,185,129,0.08);">
-                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; iCloud Backup Key${fpStr}</div>
-                         <p style="margin:0 0 11px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           ${sourceSummary} and your Apple iCloud Keychain E2EE unlock key are ready on this Mac.
-                         </p>
-                         <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                           <button type="button" class="btn btn-gold btn-sm" id="btnRestoreKeychainAuth" ${state.busy ? "disabled" : ""}>
-                             ${state.busy ? "Restoring & unlocking…" : "Restore & Unlock with iCloud Keychain"}
-                           </button>
-                           ${p.snapshot_found ? `<button type="button" class="btn btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Unlock with Password Instead</button>` : ""}
-                         </div>
-                       </div>`;
-                  }
-                  if (isSplit) {
-                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.48);background:rgba(217,171,84,0.08);">
-                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Found Your Vault &amp; 2-of-2 Split Backup Key${fpStr}</div>
-                         <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           ${sourceSummary} and Cloud Half detected in iCloud Drive / Vahren. Paste your saved Personal Half (<code>VHRN-K2-...</code>) to restore and unlock on this Mac.
-                         </p>
-                         <form id="splitRestoreFormAuth" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px;">
-                           <input id="splitCodeInputAuth" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-XXXXXX-XXXXXX-..." style="flex:1;min-width:220px;font-family:var(--font-mono);font-size:12px;" required />
-                           <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>${state.busy ? "Unlocking…" : "Restore & Unlock"}</button>
-                         </form>
-                         ${p.snapshot_found ? `<button type="button" class="text-link-btn" id="btnRestoreFromIcloudAuth">Or restore and unlock with Password / 24-Word Backup Key</button>` : ""}
-                       </div>`;
-                  }
-                  if (isKc && !p.keychain_key_available) {
-                    return `<div style="margin:18px 0 6px;padding:15px 16px;border-radius:12px;border:1px solid rgba(217,171,84,0.45);background:rgba(217,171,84,0.08);">
-                         <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Vault &amp; Locked Backup Key Found in iCloud Drive${fpStr}</div>
-                         <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                           Your iCloud Keychain unlock key has not synced to this Mac yet. Turn on <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong>${p.snapshot_found ? ", or restore and unlock with your Backup Password or 24-word Backup Key" : ""}.
-                         </p>
-                         <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                           <button type="button" class="btn btn-sm" id="btnOpenIcloudSettingsAuth">Open iCloud Settings…</button>
-                           ${p.snapshot_found ? `<button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>Restore &amp; Use Password / 24-Word Key</button>` : ""}
-                         </div>
-                       </div>`;
-                  }
-                  return `<div style="margin:18px 0 6px;padding:14px 16px;border-radius:12px;border:1px solid rgba(16,185,129,0.4);background:rgba(16,185,129,0.07);">
-                       <div style="font-weight:700;font-size:13.5px;margin-bottom:4px;color:var(--text-primary);">Existing Encrypted Vault Found in iCloud Drive</div>
-                       <p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                         ${
-                           p.snapshot_evicted
-                             ? "Your encrypted Vahren snapshot is stored in iCloud Drive and ready to download onto this Mac."
-                             : `Encrypted snapshot (${fmtBytes(p.snapshot_bytes || 0)}${p.frame_count ? ` · ${p.frame_count} sync frames` : ""}) detected in iCloud Drive / Vahren.`
-                         }
-                         Restore it locally and unlock with your Backup Password or 24-word Backup Key.
-                       </p>
-                       <button type="button" class="btn btn-primary btn-sm" id="btnRestoreFromIcloudAuth" ${state.busy ? "disabled" : ""}>
-                         ${state.busy ? "Restoring…" : "Restore from iCloud Drive"}
-                       </button>
-                     </div>`;
-                })()
-              : ""
-          }
-
-          <div class="auth-quiet-links">
-            <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">New here? What "truly secure" means in 60 seconds</button>
-            <button type="button" class="text-link-btn" id="btnRestoreFromFolderAuth">Restore from an encrypted sync folder (iCloud / Dropbox / USB)…</button>
-            <button type="button" class="text-link-btn" id="btnOpenVault">Already have a Vahren backup file? Open it</button>
+          <div class="auth-minimal-links">
+            ${
+              showTouchIdFirst
+                ? `<button type="button" class="text-link-btn" id="btnSwitchToPwCreate">Use a password</button>`
+                : canUseTouchId
+                  ? `<button type="button" class="text-link-btn" id="btnSwitchToTouchIdCreate">Use Touch ID</button>`
+                  : ""
+            }
+            <span aria-hidden="true">·</span>
+            <button type="button" class="text-link-btn" id="btnToggleAuthRestore">Restore</button>
           </div>
-          <div class="auth-footnote">
-            Zero-Trust · Post-Quantum Rust (Apache-2.0) · Local-First on Your Mac
-          </div>
+          ${restorePanelHtml}
         </div>
       </div>
     `;
   }
 
-  const touchIdBtnHtml = state.touchId && state.touchId.enabled
-    ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="margin-bottom:14px;">${state.touchId.enrolled ? "Unlock with Touch ID" : "Unlock with Touch ID / Mac"}</button>`
-    : "";
-
-  const icloudUnlockHtml =
-    state.icloudProbe && state.icloudProbe.backup_key_found
-      ? state.icloudProbe.backup_key_mode === "icloud_keychain_e2ee" && state.icloudProbe.keychain_key_available
-        ? `<button type="button" class="btn ${touchIdBtnHtml ? "" : "btn-gold "}btn-full" id="btnUnlockIcloudKeychainLocked" style="margin-bottom:14px;" ${state.busy ? "disabled" : ""}>Unlock with iCloud Backup Key</button>`
-        : state.icloudProbe.backup_key_mode === "split_2_of_2_zero_apple"
-          ? `<details style="margin:0 0 14px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--bg-base);">
-               <summary style="cursor:pointer;font-size:12.5px;font-weight:600;color:var(--text-primary);">Unlock with 2-of-2 Split Backup Key (VHRN-K2) ▾</summary>
-               <form id="splitUnlockFormLocked" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
-                 <input id="splitCodeInputLocked" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-XXXXXX-..." style="flex:1;min-width:200px;font-family:var(--font-mono);font-size:12px;" required />
-                 <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Unlock</button>
-               </form>
-             </details>`
-          : ""
-      : "";
+  const hasTouchId = Boolean(state.touchId && state.touchId.enabled);
+  const showPwForm = !hasTouchId || state.showPasswordUnlock;
+  const hasIcloudKc = Boolean(
+    state.icloudProbe &&
+      state.icloudProbe.backup_key_found &&
+      state.icloudProbe.backup_key_mode === "icloud_keychain_e2ee" &&
+      state.icloudProbe.keychain_key_available
+  );
+  const hasIcloudSplit = Boolean(
+    state.icloudProbe &&
+      state.icloudProbe.backup_key_found &&
+      state.icloudProbe.backup_key_mode === "split_2_of_2_zero_apple"
+  );
 
   return `
     <div class="auth-shell">
-      <div style="position:fixed;top:16px;right:20px;">${renderThemeSwitchHtml()}</div>
-      <div class="auth-card">
-        <div class="crest-row">
-          <div class="crest-badge" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-              <path d="M12 3l7 3v6c0 5-3.2 8.2-7 9-3.8-.8-7-4-7-9V6l7-3z"/>
-            </svg>
-          </div>
-          <div>
-            <h1 class="crest-title">Vahren</h1>
-            <p class="crest-sub">Private &amp; Offline</p>
-          </div>
+      <div style="position:fixed;top:14px;right:16px;">${renderThemeSwitchHtml()}</div>
+      <div class="auth-minimal-card">
+        <div class="auth-minimal-crest" aria-hidden="true">${svgIcon("shield", 24)}</div>
+        <h1 class="auth-heading" style="font-size:26px;margin-bottom:6px;">${esc(timeGreeting())}</h1>
+        <p class="auth-copy" style="margin-bottom:22px;">Your private vault is locked.</p>
+
+        ${
+          hasTouchId
+            ? `<button type="button" class="btn btn-gold btn-full" id="btnTouchIdUnlock" style="min-height:48px;font-size:15px;margin-bottom:${showPwForm ? "14px" : "6px"};" ${state.busy ? "disabled" : ""}>
+                 ${svgIcon("touchid", 18)}
+                 <span>${state.touchId.enrolled ? "Unlock with Touch ID" : "Unlock with Mac"}</span>
+               </button>`
+            : ""
+        }
+
+        ${
+          showPwForm
+            ? `<form id="unlockForm" style="text-align:left;">
+                 <div class="field">
+                   <div class="pw-wrap">
+                     <input id="unlockPw" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" autofocus required />
+                     <button type="button" class="pw-toggle" data-toggle-pw="unlockPw">Show</button>
+                   </div>
+                 </div>
+                 ${errHtml}
+                 <button type="submit" class="btn btn-primary btn-full" style="min-height:46px;" ${state.busy ? "disabled" : ""}>
+                   ${state.busy ? "Unlocking…" : "Unlock"}
+                 </button>
+               </form>`
+            : errHtml
+        }
+
+        <div class="auth-minimal-links">
+          ${
+            hasTouchId && !showPwForm
+              ? `<button type="button" class="text-link-btn" id="btnShowPwUnlock">Enter password</button><span aria-hidden="true">·</span>`
+              : ""
+          }
+          <button type="button" class="text-link-btn" id="btnMnemonicRecover">Backup Key</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="text-link-btn" id="btnToggleAuthRestore">More</button>
         </div>
 
-        <h2 class="auth-heading">${esc(timeGreeting())}</h2>
-        <p class="auth-copy">
-          Your private journal is locked.
-        </p>
-
-        ${touchIdBtnHtml}
-        ${icloudUnlockHtml}
-
-        <form id="unlockForm">
-          <div class="field">
-            <label for="unlockPw">Password</label>
-            <div class="pw-wrap">
-              <input id="unlockPw" class="input" type="password" autocomplete="current-password" placeholder="Enter your password" autofocus required />
-              <button type="button" class="pw-toggle" data-toggle-pw="unlockPw">Show</button>
-            </div>
-          </div>
-          ${errHtml}
-          <button type="submit" class="btn btn-primary btn-full" ${state.busy ? "disabled" : ""}>
-            ${state.busy ? "Unlocking…" : "Unlock"}
-          </button>
-        </form>
-
-        <div class="auth-quiet-links">
-          <button type="button" class="text-link-btn" id="btnMnemonicRecover">Forgot password? Use Backup Key</button>
-          <button type="button" class="text-link-btn" id="btnPrivacyGuideAuth">How your privacy works (60-second guide)</button>
-          <details style="margin-top:6px;text-align:center;">
-            <summary style="cursor:pointer;font-size:12px;color:var(--text-muted);list-style:none;">More options ▾</summary>
-            <div style="display:flex;gap:8px;justify-content:center;margin-top:10px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-sm" id="btnOpenVault">Open Another Vault…</button>
-              <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
-              <button type="button" class="btn btn-sm" id="btnHeirRecoveryLocked">3-of-5 Envelope Recovery…</button>
-              <button type="button" class="btn btn-danger btn-sm" id="btnDestroyVaultLocked">Destroy This Vault…</button>
-            </div>
-          </details>
-        </div>
+        ${
+          state.openPopover === "auth-restore"
+            ? `<div style="margin-top:14px;padding:12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-base);display:flex;flex-direction:column;gap:8px;text-align:left;">
+                 ${
+                   hasIcloudKc
+                     ? `<button type="button" class="btn btn-sm btn-full" id="btnUnlockIcloudKeychainLocked" ${state.busy ? "disabled" : ""}>Unlock with iCloud Backup Key</button>`
+                     : ""
+                 }
+                 ${
+                   hasIcloudSplit
+                     ? `<form id="splitUnlockFormLocked" style="display:flex;gap:6px;">
+                          <input id="splitCodeInputLocked" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-…" style="flex:1;font-family:var(--font-mono);font-size:12px;" required />
+                          <button type="submit" class="btn btn-gold btn-sm">Unlock</button>
+                        </form>`
+                     : ""
+                 }
+                 <button type="button" class="btn btn-sm btn-full" id="btnOpenVault">Open Another Vault…</button>
+                 <button type="button" class="btn btn-sm btn-full" id="btnNewVault">Create New Vault…</button>
+                 <button type="button" class="btn btn-sm btn-full" id="btnHeirRecoveryLocked">3-of-5 Envelope Recovery…</button>
+                 <button type="button" class="btn btn-danger btn-sm btn-full" id="btnDestroyVaultLocked">Destroy This Vault…</button>
+               </div>`
+            : ""
+        }
       </div>
     </div>
   `;
@@ -1407,87 +1475,90 @@ function bindOnboardingWizardEvents() {
 
 function renderRealWorkspace() {
   const s = state.status;
+  const j = computeJourney();
   const isProof = state.uiMode === "proof";
   let auraClass = "local";
   const isRemotePresence = s.presence_kind === "remote";
-  let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Private & Offline";
+  let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Offline";
   if (s.paired_token_dir && s.token_dir_connected) {
     auraClass = "pbee";
     auraLabel = isProof
       ? "Home Box Connected · Tier-0 PBEE"
       : isRemotePresence
-        ? "Home Box Connected"
+        ? "Paired Phone Connected"
         : "USB Key Connected";
   } else if (s.paired_token_dir && !s.token_dir_connected) {
     auraClass = "detached";
     auraLabel = isProof
       ? "Presence Offline · Tier-0 Sealed"
       : isRemotePresence
-        ? "Home Box Offline"
+        ? "Paired Phone Offline"
         : "USB Key Unplugged";
   }
   if (s.icloud_folder_path) {
-    const syncTag = state.icloudSyncBusy
-      ? "Syncing…"
-      : s.icloud_folder_path === "icloud://Vahren"
-        ? "iCloud E2EE"
-        : "Folder E2EE";
+    const syncTag = state.icloudSyncBusy ? "Syncing…" : "Synced";
     auraLabel = `${auraLabel} · ${syncTag}`;
   }
 
   const navHtml = REAL_TABS.map((t) => {
     const active = state.activeTab === t.id ? "active" : "";
     const label = isProof ? t.proof : t.calm;
-    const tagText = isProof ? t.proofTag : t.calmTag;
-    const tagHtml = tagText ? `<span class="nav-tag ${t.tagClass}">${esc(tagText)}</span>` : "";
     return `<button type="button" class="nav-btn ${active}" data-tab="${t.id}">
-      <span>${esc(label)}</span>
-      ${tagHtml}
+      <span class="nav-icon">${svgIcon(t.icon, 16)}</span>
+      <span class="nav-btn-label">${esc(label)}</span>
     </button>`;
   }).join("");
 
   const proofIndicator = isProof
-    ? `<button type="button" class="btn btn-sm" id="btnExitProof" style="border-color:var(--gold);color:var(--badge-gold-text);">Proof Mode On · Exit</button>`
+    ? `<button type="button" class="btn btn-sm" id="btnExitProof" style="min-height:32px;border-color:var(--gold);color:var(--badge-gold-text);">Exit Proof</button>`
     : "";
+
+  const settingsActive = state.activeTab === "settings" ? "active" : "";
 
   return `
     <div class="workspace-shell">
       <aside class="sidebar">
         <div class="sidebar-brand">
-          <div class="crest-badge" style="width:32px;height:32px;border-radius:9px;">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 3l7 3v6c0 5-3.2 8.2-7 9-3.8-.8-7-4-7-9V6l7-3z"/>
-            </svg>
+          <div class="crest-badge" style="width:28px;height:28px;border-radius:8px;">
+            ${svgIcon("shield", 14)}
           </div>
-          <div>
-            <h1>Vahren</h1>
-            <p>Private Sanctuary</p>
-          </div>
+          <h1>Vahren</h1>
         </div>
 
-        <button type="button" class="btn btn-sm" id="btnOpenCmdPalette" style="justify-content:space-between;margin-bottom:8px;">
-          <span>Search chats &amp; notes…</span>
-          <span class="nav-tag">⌘K</span>
-        </button>
+        ${
+          j.showGlobalSearch
+            ? `<button type="button" class="nav-btn" id="btnOpenCmdPalette" style="margin-bottom:4px;">
+                 <span class="nav-icon">${svgIcon("search", 15)}</span>
+                 <span class="nav-btn-label">Search…</span>
+                 <span class="nav-tag" style="font-size:10px;">⌘K</span>
+               </button>`
+            : ""
+        }
 
-        <div class="nav-group-label">Spaces</div>
         ${navHtml}
 
         <div class="sidebar-footer">
-          <button type="button" class="btn btn-sm" id="btnLockSidebar">Lock Vault</button>
+          <button type="button" class="nav-btn ${settingsActive}" data-tab="settings">
+            <span class="nav-icon">${svgIcon("settings", 16)}</span>
+            <span class="nav-btn-label">Settings</span>
+          </button>
+          <button type="button" class="nav-btn" id="btnLockSidebar">
+            <span class="nav-icon">${svgIcon("lock", 16)}</span>
+            <span class="nav-btn-label">Lock</span>
+          </button>
         </div>
       </aside>
 
       <div class="main-col">
         <header class="aura-bar">
-          <div class="aura-pill ${auraClass}" id="auraPill">
-            <span class="aura-dot"></span>
+          <div class="status-chip ${auraClass}" id="auraPill">
+            <span class="status-dot"></span>
             <span>${esc(auraLabel)}</span>
           </div>
           <div class="bar-right">
             ${
               state.downloadingModelId
-                ? `<span class="nav-tag gold" id="auraDownloadPill" style="font-family:var(--font-mono);font-size:11.5px;">Downloading: ${esc(fmtDownloadProgress(state.downloadProgress))}</span>`
+                ? `<span class="nav-tag gold" id="auraDownloadPill" style="font-family:var(--font-mono);font-size:11px;">Downloading: ${esc(fmtDownloadProgress(state.downloadProgress))}</span>`
                 : ""
             }
             ${proofIndicator}
@@ -1496,18 +1567,13 @@ function renderRealWorkspace() {
         </header>
 
         ${
-          s.mode === "real" &&
-          !s.has_passphrase &&
-          !s.has_recovery_kit &&
-          state.records.length > 0 &&
-          !state.dismissedBackupBanner &&
-          state.activeTab !== "settings"
-            ? `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 18px;border-bottom:1px solid var(--border);background:rgba(217,171,84,0.09);font-size:13px;">
-                 <span><strong>Save a safety net:</strong> print your 24-word Backup Key or add a Backup Password in case this Mac is lost or wiped.</span>
-                 <div style="display:flex;gap:8px;align-items:center;">
-                   <button type="button" class="btn btn-gold btn-sm" id="btnBannerBackupKey">Print Backup Key</button>
-                   <button type="button" class="btn btn-sm" id="btnBannerAddPw">Add Password</button>
-                   <button type="button" class="text-link-btn" id="btnBannerDismiss">Later</button>
+          j.showSafetyNudge && state.activeTab !== "settings"
+            ? `<div class="nudge-bar">
+                 <span><strong>Protect your vault:</strong> your first private entry is saved locally. Add an encrypted backup?</span>
+                 <div class="nudge-actions">
+                   <button type="button" class="btn btn-gold btn-sm" id="btnNudgeIcloud" style="min-height:34px;" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Setting up…" : "Turn on iCloud Backup"}</button>
+                   <button type="button" class="btn btn-sm" id="btnBannerBackupKey" style="min-height:34px;">Backup Key</button>
+                   <button type="button" class="text-link-btn" id="btnBannerDismiss" style="min-height:32px;font-size:12.5px;text-decoration:none;">Not now</button>
                  </div>
                </div>`
             : ""
@@ -1694,37 +1760,31 @@ function renderJournalSplit() {
   const isHearth = state.activeTab === "inner-hearth";
   const isFamily = state.activeTab === "family-estate";
   const inTrash = state.listSubView === "trash";
+  const j = computeJourney();
 
   const heading = isHearth
-    ? isProof ? "Inner Hearth" : "My Vault"
+    ? isProof ? "Inner Hearth" : "Vault"
     : isFamily
       ? isProof ? "Shared Recovery" : "Shared Folder"
       : DECOY_TABS.find((t) => t.id === state.activeTab)?.label || "Notes";
 
-  const eyebrow = isHearth
-    ? `<div class="eyebrow">${isProof ? "INNER HEARTH · INCINERATE ROOT (NEVER SPLIT)" : "FOR YOUR EYES ONLY"}</div>`
-    : isFamily
-      ? `<div class="eyebrow emerald">${isProof ? "FAMILY & LIFE · BEQUEATH ROOT (3-OF-5 SHAMIR)" : "SHARED WITH FAMILY WHEN NEEDED"}</div>`
-      : "";
-
   const pool = inTrash ? state.trashedRecords : state.records;
   const activeRecord = pool.find((r) => r.id === state.selectedId) || null;
   const words = state.draftBody.trim() ? state.draftBody.trim().split(/\s+/).length : 0;
-  const mins = Math.max(1, Math.round(words / 200));
+  const hasAnyListItems = isDecoy
+    ? state.records.length > 0 || state.trashedRecords.length > 0
+    : state.records.length > 0 || state.detachedPbee.length > 0 || state.trashedRecords.length > 0;
+  const showListCol = hasAnyListItems && !state.noteListCollapsed;
 
   const journalStartersHtml =
-    !isDecoy && isHearth && !inTrash && state.records.length === 0 && !state.selectedId && !state.draftBody.trim()
+    !isDecoy && isHearth && !inTrash && state.records.length === 0 && !state.selectedId && !state.draftTitle.trim() && !state.draftBody.trim()
       ? `
-        <div style="margin-bottom:14px;">
-          <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">
-            Start typing below, or pick a template:
-          </div>
-          <div class="starter-grid">
-            ${JOURNAL_STARTERS.map(
+        <div style="margin-bottom:20px;">
+          <div class="prompt-chip-row" style="justify-content:flex-start;">
+            ${JOURNAL_STARTERS.slice(0, 3).map(
               (st) => `
-              <button type="button" class="starter-card" data-journal-starter="${st.id}">
-                <strong>${esc(st.title)}</strong>
-                <span>${esc(st.sub)}</span>
+              <button type="button" class="prompt-chip" data-journal-starter="${st.id}">
+                <span>${esc(st.title)}</span>
               </button>
             `
             ).join("")}
@@ -1738,7 +1798,7 @@ function renderJournalSplit() {
       ? `
         <div style="margin-bottom:14px;">
           <div style="font-size:13px;color:var(--text-secondary);margin-bottom:8px;">
-            Start your Family Folder with one helpful card (you can add more anytime):
+            Start your Shared Folder with a template:
           </div>
           <div class="template-grid">
             <button type="button" class="template-btn" data-template="financial-map">
@@ -1754,8 +1814,8 @@ function renderJournalSplit() {
               <span>Policies &amp; who to call first</span>
             </button>
             <button type="button" class="template-btn" data-template="farewell-letter">
-              <strong>Letter to My Family</strong>
-              <span>Personal words for the people you love</span>
+              <strong>Personal Letter</strong>
+              <span>Words for the people you trust</span>
             </button>
           </div>
         </div>
@@ -1764,102 +1824,167 @@ function renderJournalSplit() {
 
   const pbeeCheckboxHtml =
     !isDecoy && !inTrash && isHearth && state.status.token_dir_connected
-      ? `<label class="pbee-toggle">
+      ? `<label class="pbee-toggle" style="min-height:36px;padding:0 10px;">
           <input type="checkbox" id="chkPbee" ${state.draftUsePbee ? "checked" : ""} />
-          <span>${isProof ? "Seal with Tier-0 PBEE XOR Split" : isRemotePresence ? "Two-Half Split (Home Box)" : "Require USB Key"}</span>
+          <span>${isProof ? "Tier-0 PBEE Split" : isRemotePresence ? "Require Paired Phone" : "Require USB Key"}</span>
         </label>`
       : "";
 
-  const aiControlsHtml =
-    !isDecoy && !inTrash && isHearth && (state.selectedId || state.draftBody.trim())
-      ? state.isStreamingAi
-        ? `<button type="button" class="btn btn-danger" id="btnCancelAi">Stop</button>`
-        : `<select id="lensSelect" class="lens-select" aria-label="Reflection style">
-             <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Clear Mirror</option>
-             <option value="clarify_decision" ${state.aiLens === "clarify_decision" ? "selected" : ""}>Untangle a Decision</option>
-             <option value="socratic" ${state.aiLens === "socratic" ? "selected" : ""}>Ask a Deeper Question</option>
-           </select>
-           <button type="button" class="btn" id="btnReflect" ${state.busy ? "disabled" : ""}>
-             Reflect
-           </button>`
+  const reflectBarHtml =
+    !isDecoy && !inTrash && isHearth && (state.showVaultReflectBar || state.isStreamingAi)
+      ? `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px;padding:10px 12px;border-radius:12px;border:1px solid var(--border);background:var(--bg-surface);">
+           ${
+             state.isStreamingAi
+               ? `<span style="font-size:13px;color:var(--text-secondary);flex:1;">Reflecting locally on your Mac…</span>
+                  <button type="button" class="btn btn-danger btn-sm" id="btnCancelAi" style="min-height:34px;">Stop</button>`
+               : `<select id="lensSelect" class="lens-select" style="min-height:34px;flex:1;" aria-label="Reflection style">
+                    <option value="quiet_mirror" ${state.aiLens === "quiet_mirror" ? "selected" : ""}>Clear Mirror</option>
+                    <option value="clarify_decision" ${state.aiLens === "clarify_decision" ? "selected" : ""}>Untangle a Decision</option>
+                    <option value="socratic" ${state.aiLens === "socratic" ? "selected" : ""}>Ask a Deeper Question</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" id="btnReflect" style="min-height:34px;" ${state.busy ? "disabled" : ""}>Reflect</button>
+                  <button type="button" class="icon-btn" id="btnCloseReflectBar" aria-label="Close reflection bar">${svgIcon("close", 15)}</button>`
+           }
+         </div>`
       : "";
 
-  // Voice Memo is ALWAYS available while writing (auto-titles blank notes instead of erroring!)
-  const voiceBtnHtml = !inTrash
-    ? state.recordingVoice
-      ? `<button type="button" class="btn btn-danger" id="btnStopVoice">
-           <span class="voice-bar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
-           Stop &amp; Save Voice Note
-         </button>`
-      : `<button type="button" class="btn" id="btnStartVoice">Voice Note</button>`
-    : "";
+  const vaultPlusMenuHtml =
+    state.openPopover === "vault-plus"
+      ? `<div class="popover-menu" role="menu">
+           <button type="button" class="popover-item" id="btnStartVoice" role="menuitem">
+             <span class="popover-item-left">${svgIcon("mic", 15)}<span>Record Voice Note</span></span>
+           </button>
+           <button type="button" class="popover-item" id="btnAttachFile" role="menuitem">
+             <span class="popover-item-left">${svgIcon("paperclip", 15)}<span>Attach PDF or Photo…</span></span>
+           </button>
+           <button type="button" class="popover-item" id="btnToggleVaultDetails" role="menuitem">
+             <span class="popover-item-left">${svgIcon("tag", 15)}<span>${state.vaultDetailsOpen ? "Hide Tags & Date" : "Tags & Date"}</span></span>
+           </button>
+           <button type="button" class="popover-item" data-edmode="${state.editorMode === "preview" ? "write" : "preview"}" role="menuitem">
+             <span class="popover-item-left">${svgIcon("eye", 15)}<span>${state.editorMode === "preview" ? "Back to Edit" : "Markdown Preview"}</span></span>
+           </button>
+         </div>`
+      : "";
+
+  const vaultMoreMenuHtml =
+    state.openPopover === "vault-more"
+      ? `<div class="popover-menu right" role="menu">
+           ${
+             !isDecoy && isHearth && (state.selectedId || state.draftBody.trim())
+               ? `<button type="button" class="popover-item" id="btnOpenReflectBar" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("sparkles", 15)}<span>Reflect on Note</span></span>
+                  </button>`
+               : ""
+           }
+           ${
+             !isDecoy && isHearth && state.records.length >= 2
+               ? `<button type="button" class="popover-item" id="btnRefreshMemory" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("search", 15)}<span>Find Related Notes</span></span>
+                  </button>`
+               : ""
+           }
+           ${
+             state.selectedId && !isDecoy && isHearth && j.hasHighSecurity
+               ? `<button type="button" class="popover-item" id="btnNoteOpticalQr" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("qr", 15)}<span>Send via Camera QR</span></span>
+                  </button>`
+               : ""
+           }
+           ${
+             state.selectedId && !isDecoy
+               ? `<button type="button" class="popover-item" id="btnShareCounsel" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("shield", 15)}<span>Seal for Counsel…</span></span>
+                  </button>`
+               : ""
+           }
+           ${
+             state.selectedId
+               ? `<div class="popover-sep"></div>
+                  <button type="button" class="popover-item danger" id="btnTrashEntry" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("trash", 15)}<span>Move to Trash</span></span>
+                  </button>`
+               : ""
+           }
+         </div>`
+      : "";
 
   const trashOrActionHtml = inTrash
     ? state.selectedId
       ? `<div class="toolbar-left">
-           <button type="button" class="btn btn-primary" id="btnRestoreEntry">Restore Note</button>
-           <button type="button" class="btn btn-danger" id="btnShredEntry">Delete Forever…</button>
+           <button type="button" class="btn btn-primary btn-sm" id="btnRestoreEntry">Restore Note</button>
+           <button type="button" class="btn btn-danger btn-sm" id="btnShredEntry">Delete Forever…</button>
          </div>`
       : ""
     : `<div class="toolbar-left">
-         <button type="button" class="btn btn-primary" id="btnSaveEntry" ${state.busy ? "disabled" : ""}>
-           ${state.selectedId ? "Save" : "Save Privately"}
+         <button type="button" class="btn btn-primary btn-sm" id="btnSaveEntry" style="min-height:38px;padding:0 16px;" ${state.busy ? "disabled" : ""}>
+           ${state.selectedId ? "Save" : "Save Note"}
          </button>
-         ${aiControlsHtml}
-         ${voiceBtnHtml}
+         ${
+           state.recordingVoice
+             ? `<button type="button" class="btn btn-danger btn-sm" id="btnStopVoice" style="min-height:38px;">
+                  <span class="voice-bar" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></span>
+                  Stop &amp; Save Voice
+                </button>`
+             : `<div class="popover-anchor">
+                  <button type="button" class="icon-btn bordered" id="btnVaultPlusMenu" title="Add voice note, file, or tags" aria-label="Add to note" aria-expanded="${state.openPopover === "vault-plus"}">
+                    ${svgIcon("plus", 16)}
+                  </button>
+                  ${vaultPlusMenuHtml}
+                </div>`
+         }
          ${pbeeCheckboxHtml}
        </div>
-       <div class="toolbar-right" style="display:flex;gap:8px;align-items:center;">
-         ${state.selectedId && !isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnNoteOpticalQr">Send (QR)</button>` : ""}
-         ${state.selectedId && !isDecoy ? `<button type="button" class="btn btn-sm" id="btnShareCounsel">Share with Counsel…</button>` : ""}
-         ${state.selectedId ? `<button type="button" class="btn btn-danger btn-sm" id="btnTrashEntry">Move to Trash</button>` : ""}
+       <div class="toolbar-right">
+         <span class="word-count" id="wordCount">${words ? `${words} words` : ""}</span>
+         ${
+           state.selectedId || (!isDecoy && isHearth && state.draftBody.trim())
+             ? `<div class="popover-anchor">
+                  <button type="button" class="icon-btn" id="btnVaultMoreMenu" title="More actions" aria-label="More note actions" aria-expanded="${state.openPopover === "vault-more"}">
+                    ${svgIcon("more", 16)}
+                  </button>
+                  ${vaultMoreMenuHtml}
+                </div>`
+             : ""
+         }
        </div>`;
 
   const attachmentsHtml =
-    !inTrash && state.selectedId
+    !inTrash && state.selectedId && state.attachments.length > 0
       ? `<div class="attachments-box">
           <div class="attachments-head">
-            <h3>Attached Files &amp; Voice Notes (${state.attachments.length})</h3>
-            <button type="button" class="btn btn-sm" id="btnAttachFile">+ Attach PDF or Photo…</button>
+            <h3>Attachments (${state.attachments.length})</h3>
+            <button type="button" class="btn btn-sm" id="btnAttachFileInline" style="min-height:32px;">+ Add</button>
           </div>
-          ${
-            state.attachments.length > 0
-              ? `<div class="att-list">
-                  ${state.attachments
-                    .map((a) => {
-                      const isAudio = a.mime_type && a.mime_type.startsWith("audio/");
-                      const playingThis = state.activeAudioId === a.id && state.activeAudioUrl;
-                      return `
-                    <div class="att-row">
-                      <div class="att-meta">
-                        <div class="att-name">${esc(a.filename)}</div>
-                        <div class="att-sub">${esc(fmtBytes(a.size_bytes))}</div>
-                        ${
-                          playingThis
-                            ? `<audio controls autoplay src="${esc(state.activeAudioUrl)}" style="margin-top:8px;height:34px;max-width:320px;"></audio>`
-                            : ""
-                        }
-                      </div>
-                      <div class="att-actions">
-                        ${
-                          isAudio
-                            ? `<button type="button" class="btn btn-sm" data-play-att="${esc(a.id)}">${playingThis ? "Playing" : "Listen"}</button>`
-                            : ""
-                        }
-                        <button type="button" class="btn btn-sm" data-download-att="${esc(a.id)}" data-att-name="${esc(a.filename)}">Save Copy…</button>
-                        <button type="button" class="btn btn-danger btn-sm" data-delete-att="${esc(a.id)}">Remove</button>
-                      </div>
-                    </div>
-                  `;
-                    })
-                    .join("")}
-                </div>`
-              : `<div style="font-size:12.5px;color:var(--text-muted);">${
-                  isFamily
-                    ? "Attach wills, deeds, insurance PDFs, or household photos. They stay locked until opened with 3 recovery envelopes."
-                    : "Files and voice notes attached here stay privately locked on this computer."
-                }</div>`
-          }
+          <div class="att-list">
+            ${state.attachments
+              .map((a) => {
+                const isAudio = a.mime_type && a.mime_type.startsWith("audio/");
+                const playingThis = state.activeAudioId === a.id && state.activeAudioUrl;
+                return `
+              <div class="att-row">
+                <div class="att-meta">
+                  <div class="att-name">${esc(a.filename)}</div>
+                  <div class="att-sub">${esc(fmtBytes(a.size_bytes))}</div>
+                  ${
+                    playingThis
+                      ? `<audio controls autoplay src="${esc(state.activeAudioUrl)}" style="margin-top:8px;height:34px;max-width:320px;"></audio>`
+                      : ""
+                  }
+                </div>
+                <div class="att-actions">
+                  ${
+                    isAudio
+                      ? `<button type="button" class="btn btn-sm" style="min-height:32px;" data-play-att="${esc(a.id)}">${playingThis ? "Playing" : "Listen"}</button>`
+                      : ""
+                  }
+                  <button type="button" class="btn btn-sm" style="min-height:32px;" data-download-att="${esc(a.id)}" data-att-name="${esc(a.filename)}">Save Copy…</button>
+                  <button type="button" class="btn btn-danger btn-sm" style="min-height:32px;" data-delete-att="${esc(a.id)}">Remove</button>
+                </div>
+              </div>
+            `;
+              })
+              .join("")}
+          </div>
         </div>`
       : "";
 
@@ -1867,7 +1992,7 @@ function renderJournalSplit() {
     ? `<div class="reflection-list">
         <div class="reflection-card">
           <div class="reflection-top">
-            <div class="reflection-meta">Reflecting privately on your device…</div>
+            <div class="reflection-meta">Reflecting locally…</div>
           </div>
           <div class="reflection-body" id="streamingBody">${esc(state.streamingText || "Analyzing locally…")}</div>
         </div>
@@ -1878,16 +2003,13 @@ function renderJournalSplit() {
     ? `<div class="reflection-list">
         <div class="reflection-card">
           <div class="reflection-top">
-            <div class="reflection-meta">A Moment to Reflect</div>
+            <div class="reflection-meta">Reflection</div>
             <div style="display:flex;gap:8px;">
-              <button type="button" class="btn btn-sm btn-primary" id="btnFollowUpGuide" style="min-height:34px;">Write a Follow-Up</button>
-              <button type="button" class="btn btn-sm" id="btnDismissGuide" style="min-height:34px;">Dismiss</button>
+              <button type="button" class="btn btn-sm btn-primary" id="btnFollowUpGuide" style="min-height:32px;">Write Follow-Up</button>
+              <button type="button" class="btn btn-sm" id="btnDismissGuide" style="min-height:32px;">Dismiss</button>
             </div>
           </div>
           <div class="reflection-body">${esc(state.transientGuide.response)}</div>
-          <div style="margin-top:10px;font-size:12px;color:var(--text-muted);">
-            100% private &amp; offline · Built-in Guided Prompts
-          </div>
         </div>
       </div>`
     : "";
@@ -1903,7 +2025,7 @@ function renderJournalSplit() {
                 <div class="reflection-meta">${esc(rf.prompt_summary)} · ${esc(fmtDate(rf.created_at))}</div>
                 ${
                   !inTrash
-                    ? `<button type="button" class="btn btn-sm" data-del-refl="${idx}" style="min-height:34px;" aria-label="Remove reflection">×</button>`
+                    ? `<button type="button" class="icon-btn" data-del-refl="${idx}" aria-label="Remove reflection">${svgIcon("close", 14)}</button>`
                     : ""
                 }
               </div>
@@ -1915,131 +2037,141 @@ function renderJournalSplit() {
         </div>`
       : "";
 
-  const weeklyBtnHtml =
-    !isDecoy && isHearth && state.records.length > 0
-      ? `<button type="button" class="btn btn-sm" id="btnWeeklyThread" style="width:100%;">Weekly Reflection</button>`
+  const relatedMemoryHtml =
+    !isDecoy && isHearth && !inTrash && state.memoryDrawerOpen && state.relatedMemories && state.relatedMemories.length > 0
+      ? `<div class="attachments-box">
+           <div class="attachments-head">
+             <h3>Related Past Notes (In-RAM Only)</h3>
+             <button type="button" class="icon-btn" id="btnCloseMemoryDrawer" aria-label="Close related notes">${svgIcon("close", 14)}</button>
+           </div>
+           <div style="display:flex;flex-direction:column;gap:8px;">
+             ${state.relatedMemories
+               .map(
+                 (m) => `
+               <div class="card" style="padding:10px 12px;margin:0;cursor:pointer;" data-open-memory="${esc(m.record_id)}">
+                 <div style="display:flex;justify-content:space-between;gap:8px;">
+                   <strong>${esc(m.title)}</strong>
+                   <span style="font-size:11.5px;color:var(--text-muted);">${esc(m.created_utc.slice(0, 10))}</span>
+                 </div>
+                 <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${esc(m.snippet)}</div>
+               </div>`
+               )
+               .join("")}
+           </div>
+         </div>`
       : "";
+
+  const showDetailsRow = state.vaultDetailsOpen || Boolean(state.draftTags && state.draftTags.trim());
 
   const bodySurfaceHtml =
     state.editorMode === "preview"
       ? `<div class="md-preview">${renderSafeMarkdown(state.draftBody)}</div>`
-      : `<textarea id="entryBody" class="editor-body" placeholder="Write freely… Everything saves privately on your computer." ${inTrash ? "readonly" : ""}>${esc(state.draftBody)}</textarea>`;
+      : `<textarea id="entryBody" class="editor-body" placeholder="Write freely…" ${inTrash ? "readonly" : ""}>${esc(state.draftBody)}</textarea>`;
 
-  return `
-    <div class="journal-split">
+  const listColHtml = showListCol
+    ? `
       <div class="entry-list-col">
         <div class="list-header">
           <div class="list-header-top">
             <h2>${esc(heading)}</h2>
-            <div style="display:flex;gap:6px;align-items:center;">
-              ${!isDecoy && isHearth ? `<button type="button" class="btn btn-sm" id="btnScanOpticalSidebar" title="Scan QR from another device">Scan</button>` : ""}
-              <button type="button" class="btn btn-sm btn-primary" id="btnNewEntry">+ New</button>
+            <div style="display:flex;gap:4px;align-items:center;">
+              ${!isDecoy && isHearth && j.hasHighSecurity ? `<button type="button" class="icon-btn" id="btnScanOpticalSidebar" title="Scan QR from another device" aria-label="Scan QR">${svgIcon("qr", 16)}</button>` : ""}
+              <button type="button" class="icon-btn bordered" id="btnNewEntry" title="New Note" aria-label="New Note">${svgIcon("plus", 16)}</button>
             </div>
           </div>
-          ${weeklyBtnHtml}
-          <div class="sub-tabs" role="tablist">
-            <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" data-subview="active">Notes (${state.records.length})</button>
-            <button type="button" class="sub-tab ${inTrash ? "active" : ""}" data-subview="trash">Trash (${state.trashedRecords.length})</button>
-          </div>
-          <input id="searchInput" class="input" type="search" placeholder="Search notes or #tags…" value="${esc(state.searchQuery)}" />
+          ${
+            !isDecoy && isHearth && state.records.length >= 3
+              ? `<button type="button" class="btn btn-sm" id="btnWeeklyThread" style="width:100%;min-height:36px;">Weekly Reflection</button>`
+              : ""
+          }
+          ${
+            j.showTrashTab
+              ? `<div class="sub-tabs" role="tablist">
+                   <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" style="min-height:36px;" data-subview="active">Notes (${state.records.length})</button>
+                   <button type="button" class="sub-tab ${inTrash ? "active" : ""}" style="min-height:36px;" data-subview="trash">Trash (${state.trashedRecords.length})</button>
+                 </div>`
+              : ""
+          }
+          ${
+            j.showNoteSearch
+              ? `<input id="searchInput" class="input" style="min-height:38px;" type="search" placeholder="Search notes or #tags…" value="${esc(state.searchQuery)}" />`
+              : ""
+          }
         </div>
         <div class="list-scroll" id="entryListScroll">
           ${buildEntryListInnerHtml()}
         </div>
-      </div>
+      </div>`
+    : "";
+
+  return `
+    <div class="journal-split ${showListCol ? "" : "single-col"}">
+      ${listColHtml}
 
       <main class="editor-col">
-        <div class="editor-header-row">
-          ${eyebrow || "<span></span>"}
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span class="save-status ${state.dirty ? "dirty" : state.saveStatusText ? "saved" : ""}" id="saveStatus">${esc(state.saveStatusText)}</span>
-            <div class="mode-switch" role="group" aria-label="Editor view">
-              <button type="button" class="mode-btn" data-edmode="write" aria-pressed="${state.editorMode === "write"}" style="min-height:34px;padding:0 10px;">Write</button>
-              <button type="button" class="mode-btn" data-edmode="preview" aria-pressed="${state.editorMode === "preview"}" style="min-height:34px;padding:0 10px;">Preview</button>
+        <div class="editor-inner">
+          <div class="editor-header-row">
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${
+                hasAnyListItems
+                  ? `<button type="button" class="icon-btn" id="btnToggleNoteList" title="${state.noteListCollapsed ? "Show note list" : "Hide note list"}" aria-label="Toggle note list">${svgIcon("sidebar", 16)}</button>`
+                  : ""
+              }
+              ${
+                isProof
+                  ? `<span class="eyebrow">${isHearth ? "INNER HEARTH · INCINERATE ROOT" : "SHARED RECOVERY · 3-OF-5"}</span>`
+                  : ""
+              }
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="save-status ${state.dirty ? "dirty" : state.saveStatusText ? "saved" : ""}" id="saveStatus">${esc(state.saveStatusText)}</span>
+              ${
+                state.editorMode === "preview"
+                  ? `<button type="button" class="btn btn-sm" data-edmode="write" style="min-height:32px;">Edit</button>`
+                  : ""
+              }
             </div>
           </div>
-        </div>
 
-        ${
-          state.openingRecordId
-            ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(212,175,55,0.5);">
-                 <strong>Waiting for your tap…</strong> Tap <strong>Approve 1 Note</strong> on your iPhone to open this note.
-               </div>`
-            : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
-              ? `<div class="mono-box" style="margin-bottom:12px;">
-                   <strong>Paired Phone protection is on:</strong> Click any note on the left to open it one at a time.
+          ${
+            state.openingRecordId
+              ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(212,175,55,0.5);">
+                   <strong>Waiting for your tap…</strong> Tap <strong>Approve 1 Note</strong> on your iPhone to open this note.
+                 </div>`
+              : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
+                ? `<div class="mono-box" style="margin-bottom:12px;">
+                     <strong>Paired Phone protection is on:</strong> Click any note on the left to open it one at a time.
+                   </div>`
+                : ""
+          }
+          ${journalStartersHtml}
+          ${familyStarterHtml}
+
+          <input id="entryTitle" class="editor-title" type="text" placeholder="Title" value="${esc(state.draftTitle)}" ${inTrash ? "readonly" : ""} />
+
+          ${
+            showDetailsRow
+              ? `<div class="meta-row">
+                   <input id="entryDate" class="meta-input" type="date" value="${esc(state.draftDateStr)}" aria-label="Entry date" ${inTrash ? "disabled" : ""} />
+                   <input id="entryTags" class="meta-input" type="text" style="flex:1;min-width:160px;" placeholder="#tags (optional)" value="${esc(state.draftTags)}" ${inTrash ? "readonly" : ""} />
                  </div>`
               : ""
-        }
-        ${journalStartersHtml}
-        ${familyStarterHtml}
+          }
 
-        <input id="entryTitle" class="editor-title" type="text" placeholder="Give this note a title…" value="${esc(state.draftTitle)}" ${inTrash ? "readonly" : ""} />
+          ${bodySurfaceHtml}
 
-        <div class="meta-row">
-          <input id="entryDate" class="meta-input" type="date" value="${esc(state.draftDateStr)}" aria-label="Entry date" ${inTrash ? "disabled" : ""} />
-          <input id="entryTags" class="meta-input" type="text" style="flex:1;min-width:160px;" placeholder="Add tags (optional, e.g. #family #ideas)" value="${esc(state.draftTags)}" ${inTrash ? "readonly" : ""} />
-          <span class="word-count" id="wordCount">${words ? `${words} words · ~${mins} min` : "0 words"}</span>
+          <div class="editor-toolbar">
+            ${trashOrActionHtml}
+          </div>
+
+          ${reflectBarHtml}
+          ${attachmentsHtml}
+          ${streamingCardHtml}
+          ${transientHtml}
+          ${reflectionsHtml}
+          ${relatedMemoryHtml}
+          <div id="proofBoxHost">${renderProofBoxInnerHtml()}</div>
         </div>
-
-        ${bodySurfaceHtml}
-
-        <div class="editor-toolbar">
-          ${trashOrActionHtml}
-        </div>
-
-        ${attachmentsHtml}
-        ${streamingCardHtml}
-        ${transientHtml}
-        ${reflectionsHtml}
-        ${
-          !isDecoy && isHearth && !inTrash
-            ? `<details class="adv-details" id="memoryDetails" style="margin-top:16px;" ${state.memoryDrawerOpen ? "open" : ""}>
-                 <summary>Private Life Memory &amp; Related Past Notes (In-RAM Only · Zero Cloud)</summary>
-                 <div style="padding-top:10px;">
-                   <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-                     <span style="font-size:12.5px;color:var(--text-muted);">
-                       ${
-                         state.memoryOverview
-                           ? `${state.memoryOverview.total_entries} notes · ${state.memoryOverview.total_words} words · ${state.memoryOverview.distinct_active_days} active day(s)`
-                           : "Compute related themes across your journal strictly in volatile RAM."
-                       }
-                     </span>
-                     <button type="button" class="btn btn-sm" id="btnRefreshMemory">Find Related Moments</button>
-                   </div>
-                   ${
-                     state.memoryOverview && state.memoryOverview.top_themes && state.memoryOverview.top_themes.length > 0
-                       ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">
-                            ${state.memoryOverview.top_themes
-                              .map((t) => `<span class="nav-tag">${esc(t.theme)} (${t.entry_count})</span>`)
-                              .join("")}
-                          </div>`
-                       : ""
-                   }
-                   ${
-                     state.relatedMemories && state.relatedMemories.length > 0
-                       ? `<div style="display:flex;flex-direction:column;gap:8px;">
-                            ${state.relatedMemories
-                              .map(
-                                (m) => `
-                              <div class="card" style="padding:10px 12px;margin:0;cursor:pointer;" data-open-memory="${esc(m.record_id)}">
-                                <div style="display:flex;justify-content:space-between;gap:8px;">
-                                  <strong>${esc(m.title)}</strong>
-                                  <span style="font-size:11.5px;color:var(--text-muted);">${esc(m.created_utc.slice(0, 10))}</span>
-                                </div>
-                                <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">${esc(m.snippet)}</div>
-                                <div style="font-size:11.5px;color:var(--text-muted);margin-top:4px;">Shared themes: ${esc(m.shared_terms.join(", "))}</div>
-                              </div>`
-                              )
-                              .join("")}
-                          </div>`
-                       : `<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Click <strong>Find Related Moments</strong> to surface connected past reflections without writing any plaintext index to disk.</p>`
-                   }
-                 </div>
-               </details>`
-            : ""
-        }
-        <div id="proofBoxHost">${renderProofBoxInnerHtml()}</div>
       </main>
     </div>
   `;
@@ -2119,6 +2251,7 @@ function renderChatWorkspace() {
   const highIsolation = Boolean(
     state.status && state.status.mode === "real" && state.status.high_isolation_mode
   );
+  const j = computeJourney();
   const ai = state.aiStatus;
   const lm = state.localModels;
   const active = state.activeChatThread;
@@ -2149,7 +2282,6 @@ function renderChatWorkspace() {
   const isDownloading = Boolean(state.downloadingModelId);
   const dlProg = isDownloading && state.downloadProgress ? state.downloadProgress : null;
   const localReady = Boolean(ai && ai.available);
-  const homeBoxUrl = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
   const homeBoxReady = Boolean(state.homeBoxAiStatus && state.homeBoxAiStatus.available);
 
   let readinessHtml = "";
@@ -2157,129 +2289,49 @@ function renderChatWorkspace() {
     const dlSpec = lm && lm.models ? lm.models.find((m) => m.id === state.downloadingModelId) : null;
     readinessHtml = `
       <div class="chat-readiness-strip">
-        <div style="flex:1;min-width:240px;">
-          <strong>Downloading ${esc(dlSpec ? dlSpec.display_name : "verified local model")} (8-way parallel Range)…</strong>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-            Keep chatting or writing notes while it finishes. Completed chunks are saved on disk if you pause.
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;margin-top:8px;">
+        <div style="flex:1;min-width:220px;">
+          <strong>Downloading ${esc(dlSpec ? dlSpec.display_name : "local model")}…</strong>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:6px;">
             <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${dlProg ? dlProg.pct : 2}%;background:var(--gold);"></div></div>
-            <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${esc(fmtDownloadProgress(dlProg))}</span>
+            <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:11.5px;">${esc(fmtDownloadProgress(dlProg))}</span>
           </div>
         </div>
-        <button type="button" class="btn btn-sm" id="btnCancelModelDlChat">Pause</button>
+        <button type="button" class="btn btn-sm" id="btnCancelModelDlChat" style="min-height:34px;">Pause</button>
       </div>
     `;
-  } else if (state.chatTier === "apple_foundation" && afAvailable) {
-    if (installedChatModels.length === 0 && !state.dismissedUpgradeStrip) {
-      const recName = recModel ? recModel.display_name : "Qwen 3 4B Fast (2.5 GB)";
-      const resumePct = pausedChatModel
-        ? Math.min(99, Math.round((pausedChatModel.partial_bytes * 100) / Math.max(1, pausedChatModel.approx_bytes)))
-        : 0;
-      readinessHtml = `
-        <div class="chat-readiness-strip" style="background:var(--emerald-soft);">
-          <div style="flex:1;min-width:240px;">
-            <strong>Instant Apple On-Device AI Ready (0 bytes downloaded, 100% offline)</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              Start typing right now. Want longer 16K to 32K context for large PDFs or custom GGUFs? Download <strong>${esc(recName)}</strong> in the background.
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            ${
-              pausedChatModel
-                ? `<button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(pausedChatModel.id)}">Resume ${esc(pausedChatModel.display_name)} (${resumePct}%)</button>`
-                : `<button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}">Upgrade in Background</button>`
-            }
-            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf">Load .gguf…</button>
-            <button type="button" class="text-link-btn" id="btnDismissUpgradeStrip" style="min-height:auto;padding:2px 6px;font-size:12px;">Hide</button>
-          </div>
-        </div>
-      `;
-    }
-  } else if (state.chatTier === "on_device_silicon" && !localReady) {
-    if (installedChatModels.length > 0) {
-      const startTarget = installedChatModels[0];
-      readinessHtml = `
-        <div class="chat-readiness-strip">
-          <div>
-            <strong>Local model ready on disk: ${esc(startTarget.display_name)}</strong>
-            <div style="font-size:12px;color:var(--text-secondary);">
-              Start Vahren's built-in Apple Silicon Metal engine (127.0.0.1 loopback, zero internet).
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnChatStartInstalled" data-model-id="${esc(startTarget.id)}" ${state.busy ? "disabled" : ""}>
-              ${state.busy ? "Starting…" : "Start Local AI"}
-            </button>
-            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load Custom .gguf…</button>
-          </div>
-        </div>
-      `;
-    } else if (pausedChatModel) {
-      const resumePct = Math.min(
-        99,
-        Math.round((pausedChatModel.partial_bytes * 100) / Math.max(1, pausedChatModel.approx_bytes))
-      );
-      readinessHtml = `
-        <div class="chat-readiness-strip">
-          <div style="flex:1;min-width:240px;">
-            <strong>Paused Download Saved (${resumePct}% · ${esc(fmtBytes(pausedChatModel.partial_bytes))})</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              ${esc(pausedChatModel.display_name)} will pick up cleanly from saved chunks with 8-way parallel Range.
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(pausedChatModel.id)}">Resume Download</button>
-            <button type="button" class="btn btn-danger btn-sm" id="btnChatDiscardPartial" data-model-id="${esc(pausedChatModel.id)}">Discard</button>
-          </div>
-        </div>
-      `;
-    } else {
-      const ramLabel = lm && lm.system_ram_gb ? `${lm.system_ram_gb} GB Mac` : "your Mac";
-      const recName = recModel ? recModel.display_name : "Qwen 3 4B Fast (2.5 GB)";
-      readinessHtml = `
-        <div class="chat-readiness-strip">
-          <div style="flex:1;min-width:240px;">
-            <strong>Fast Local AI Setup (${esc(ramLabel)} · 8-Way Parallel Resumable Download)</strong>
-            <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-              Recommended: <strong>${esc(recName)}</strong> (SHA-256 verified, Apache-2.0, runs 100% offline forever).
-            </div>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(recModelId)}">
-              Download &amp; Start (${esc(recModel ? fmtBytes(recModel.approx_bytes) : "2.5 GB")})
-            </button>
-            ${
-              starterModel && starterModel.id !== recModelId
-                ? `<button type="button" class="btn btn-sm" id="btnChatDownloadFastStarter" data-model-id="${esc(starterModel.id)}">Fastest Starter (1.3 GB)</button>`
-                : ""
-            }
-            <button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf">Load Custom .gguf…</button>
-            <button type="button" class="btn btn-sm" id="btnChatProbeLocal">Detect Ollama / LM Studio</button>
-          </div>
-        </div>
-      `;
-    }
-  } else if (state.chatTier === "home_box_lan" && !homeBoxReady) {
+  } else if (pausedChatModel && !afAvailable && !localReady) {
+    const resumePct = Math.min(
+      99,
+      Math.round((pausedChatModel.partial_bytes * 100) / Math.max(1, pausedChatModel.approx_bytes))
+    );
     readinessHtml = `
       <div class="chat-readiness-strip">
-        <div style="flex:1;min-width:240px;">
-          <strong>Home Box LAN GPU Offload</strong>
-          <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">
-            ${
-              homeBoxUrl
-                ? `Configured Home Box: <code>${esc(homeBoxUrl)}</code>. Click Probe to check available larger local models over your LAN or Tailscale.`
-                : "Configure your Home Box LAN address in Settings -> Home Box to offload larger models to your own desktop or Mac Studio."
-            }
-          </div>
+        <div>
+          <strong>Paused download (${resumePct}%)</strong> · ${esc(pausedChatModel.display_name)}
         </div>
         <div style="display:flex;gap:8px;">
-          ${
-            homeBoxUrl
-              ? `<button type="button" class="btn btn-gold btn-sm" id="btnProbeHomeBoxAi" ${state.homeBoxProbing ? "disabled" : ""}>${state.homeBoxProbing ? "Checking…" : "Probe Home Box GPU"}</button>`
-              : `<button type="button" class="btn btn-sm" id="btnChatGoSettings">Open Settings</button>`
-          }
+          <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(pausedChatModel.id)}" style="min-height:34px;">Resume</button>
+          <button type="button" class="btn btn-danger btn-sm" id="btnChatDiscardPartial" data-model-id="${esc(pausedChatModel.id)}" style="min-height:34px;">Discard</button>
         </div>
+      </div>
+    `;
+  } else if (state.chatTier === "on_device_silicon" && !localReady && installedChatModels.length > 0) {
+    const startTarget = installedChatModels[0];
+    readinessHtml = `
+      <div class="chat-readiness-strip">
+        <div><strong>${esc(startTarget.display_name)}</strong> is installed and ready offline.</div>
+        <button type="button" class="btn btn-gold btn-sm" id="btnChatStartInstalled" data-model-id="${esc(startTarget.id)}" style="min-height:34px;" ${state.busy ? "disabled" : ""}>
+          ${state.busy ? "Starting…" : "Start Model"}
+        </button>
+      </div>
+    `;
+  } else if (state.chatTier === "home_box_lan" && !homeBoxReady && j.hasHomeBox) {
+    readinessHtml = `
+      <div class="chat-readiness-strip">
+        <div><strong>Home Box GPU</strong> is not connected yet.</div>
+        <button type="button" class="btn btn-gold btn-sm" id="btnProbeHomeBoxAi" style="min-height:34px;" ${state.homeBoxProbing ? "disabled" : ""}>
+          ${state.homeBoxProbing ? "Checking…" : "Connect"}
+        </button>
       </div>
     `;
   }
@@ -2287,29 +2339,16 @@ function renderChatWorkspace() {
   const threadListHtml = visibleThreads
     .map((t) => {
       const isActive = active && active.id === t.id ? "active" : "";
-      const tagList = Array.isArray(t.tags) ? t.tags : [];
-      const sourceLabel = tagList.includes("chatgpt")
-        ? "ChatGPT"
-        : tagList.includes("claude")
-          ? "Claude"
-          : "";
-      const sourceBadge = sourceLabel
-        ? `<span class="nav-tag">${esc(sourceLabel)}</span>`
-        : "";
-      const preview = highIsolation
-        ? "Click to open (1 thread at a time)"
-        : t.preview || "Empty chat";
+      const preview = highIsolation ? "Click to open" : t.preview || "New conversation";
       return `
         <div class="entry-card ${isActive}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
           <div class="chat-thread-card-head">
             <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
-            <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">✕</button>
+            <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">${svgIcon("close", 13)}</button>
           </div>
           <div class="entry-card-preview">${esc(preview)}</div>
           <div class="entry-card-meta">
             <span>${esc(fmtDate(t.updated_at))}</span>
-            <span class="nav-tag">${t.message_count || 0} msg</span>
-            ${sourceBadge}
           </div>
         </div>
       `;
@@ -2322,44 +2361,64 @@ function renderChatWorkspace() {
     activePayload && Array.isArray(activePayload.pinned_record_ids)
       ? activePayload.pinned_record_ids
       : [];
-  const activeEngineBadge =
+
+  const activeEngineText =
     state.chatTier === "apple_foundation"
       ? afAvailable
-        ? `<span class="nav-tag emerald">Offline · Apple On-Device AI</span>`
-        : `<span class="nav-tag">Requires macOS 26+</span>`
+        ? "Apple AI · Offline"
+        : "Offline AI"
       : state.chatTier === "home_box_lan"
         ? homeBoxReady
-          ? `<span class="nav-tag emerald">Home Box · ${esc(state.homeBoxAiStatus.active_model || "LAN GPU")}</span>`
-          : `<span class="nav-tag gold">Home Box Offline</span>`
+          ? `Home Box · ${state.homeBoxAiStatus.active_model || "LAN GPU"}`
+          : "Home Box"
         : localReady
-          ? `<span class="nav-tag emerald">Offline · ${esc((lm && lm.running_custom_model_name) || ai.active_model || "Local Silicon")}</span>`
-          : `<span class="nav-tag">Setup Needed</span>`;
+          ? (lm && lm.running_custom_model_name) || ai.active_model || "Local AI"
+          : "Setup Needed";
+
+  const hasMultipleEngines =
+    (afAvailable ? 1 : 0) + (localReady || installedChatModels.length > 0 ? 1 : 0) + (j.hasHomeBox ? 1 : 0) > 1;
 
   const messages = activePayload && Array.isArray(activePayload.messages) ? activePayload.messages : [];
+  const needsFirstModelSetup =
+    !afAvailable && !localReady && installedChatModels.length === 0 && !isDownloading && state.chatTier !== "home_box_lan";
+
   let messagesHtml = "";
   if (messages.length === 0 && !state.chatStreaming) {
+    const setupBlock = needsFirstModelSetup
+      ? `<div class="chat-setup-card">
+           <strong style="display:block;font-size:14.5px;margin-bottom:4px;">Enable Offline AI</strong>
+           <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
+             Download one verified model once. After that, every chat runs 100% offline on your Mac.
+           </p>
+           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+             <button type="button" class="btn btn-gold btn-sm" id="btnChatDownloadStart" data-model-id="${esc(starterModel ? starterModel.id : recModelId)}" style="min-height:38px;">
+               Download Fast Starter (${esc(starterModel ? fmtBytes(starterModel.approx_bytes) : "1.3 GB")})
+             </button>
+             ${
+               recModel && (!starterModel || recModel.id !== starterModel.id)
+                 ? `<button type="button" class="btn btn-sm" id="btnChatDownloadFastStarter" data-model-id="${esc(recModel.id)}" style="min-height:38px;">
+                      ${esc(recModel.display_name.split(" (")[0])} (${esc(fmtBytes(recModel.approx_bytes))})
+                    </button>`
+                 : ""
+             }
+           </div>
+         </div>`
+      : "";
+
     messagesHtml = `
-      <div class="chat-empty-card">
-        <div class="eyebrow emerald" style="margin-bottom:6px;">ENCRYPTED PRIVATE AI · ZERO CLOUD LOGS</div>
+      <div class="chat-empty-minimal">
         <h2>Ask anything privately.</h2>
-        <p>
-          Every prompt runs on your own hardware and saves inside your post-quantum encrypted vault alongside My Vault. No cloud account. No training. No third-party server holds a copy.
-        </p>
-        <div class="starter-grid">
+        <p>Runs on your hardware. Never leaves your Mac.</p>
+        <div class="prompt-chip-row">
           ${CHAT_STARTERS.map(
             (st, idx) => `
-            <button type="button" class="starter-card" data-chat-starter="${idx}">
-              <strong>${esc(st.title)}</strong>
-              <span>${esc(st.sub)}</span>
+            <button type="button" class="prompt-chip" data-chat-starter="${idx}">
+              <span>${esc(st.title)}</span>
             </button>
           `
           ).join("")}
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:12px;border-top:1px solid var(--border);">
-          <span style="font-size:12.5px;color:var(--text-muted);">Bring your history home offline:</span>
-          <button type="button" class="btn btn-sm" id="btnChatImportChatGpt">Import ChatGPT History…</button>
-          <button type="button" class="btn btn-sm" id="btnChatImportClaude">Import Claude History…</button>
-        </div>
+        ${setupBlock}
       </div>
     `;
   } else {
@@ -2367,14 +2426,6 @@ function renderChatWorkspace() {
       .map((m) => {
         const isUser = m.role === "user";
         const contentHtml = isUser ? esc(m.content) : renderSafeMarkdown(m.content);
-        const tierLabel =
-          m.tier === "home_box_lan"
-            ? "Home Box LAN GPU"
-            : m.tier === "apple_foundation"
-              ? "Apple Foundation Models"
-              : m.tier === "imported"
-                ? "Imported Offline"
-                : "On-Device Silicon";
         const cites = Array.isArray(m.citations) ? m.citations : [];
         const citationsHtml =
           cites.length > 0
@@ -2383,7 +2434,7 @@ function renderChatWorkspace() {
                   .map(
                     (c) => `
                   <button type="button" class="chat-citation-pill" data-jump-note="${esc(c.record_id)}" title="${esc(c.snippet || "")}">
-                    <span>Vault Source: ${esc(c.title)}</span>
+                    <span>${esc(c.title)}</span>
                   </button>
                 `
                   )
@@ -2391,12 +2442,11 @@ function renderChatWorkspace() {
               </div>`
             : "";
         const metaHtml = isUser
-          ? `<div class="chat-msg-meta"><span>${esc(fmtDate(m.created_at))}</span></div>`
+          ? ""
           : `<div class="chat-msg-meta">
-               <span>${esc(m.model || "Local AI")} · ${esc(tierLabel)}</span>
-               <span>· ${esc(fmtDate(m.created_at))}</span>
-               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;" data-copy-msg="${esc(m.id)}">Copy</button>
-               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;" data-promote-msg="${esc(m.id)}">Save to Vault</button>
+               <span>${esc(m.model || "Local AI")}</span>
+               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;text-decoration:none;" data-copy-msg="${esc(m.id)}">Copy</button>
+               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;text-decoration:none;" data-promote-msg="${esc(m.id)}">Save to Vault</button>
              </div>`;
         return `
           <div class="chat-msg-row ${isUser ? "user" : "assistant"}">
@@ -2414,83 +2464,154 @@ function renderChatWorkspace() {
       messagesHtml += `
         <div class="chat-msg-row assistant">
           <div class="chat-bubble" id="chatStreamingBody">
-            ${state.chatStreamingText ? renderSafeMarkdown(state.chatStreamingText) : `<span style="color:var(--text-muted);">Thinking privately on your hardware…</span>`}
-          </div>
-          <div class="chat-msg-meta">
-            <span>Streaming locally…</span>
+            ${state.chatStreamingText ? renderSafeMarkdown(state.chatStreamingText) : `<span style="color:var(--text-muted);">Thinking locally…</span>`}
           </div>
         </div>
       `;
     }
   }
 
-  const pinnedBarHtml =
-    pinnedIds.length > 0
+  const contextChipsHtml =
+    pinnedIds.length > 0 || useMem
       ? `<div class="chat-pinned-bar">
-           <span style="color:var(--text-muted);font-weight:600;">Pinned in RAM:</span>
+           ${
+             useMem
+               ? `<button type="button" class="chat-citation-pill" id="btnToggleVaultMemoryChip" style="border-color:var(--emerald);color:var(--badge-emerald-text);">
+                    ${svgIcon("check", 12)}<span>Vault Memory On</span>
+                  </button>`
+               : ""
+           }
            ${pinnedIds
              .map((pid) => {
                const meta = state.attachableNotes.find((n) => n.id === pid);
                const label = meta ? meta.title : pid.slice(0, 10);
-               return `<button type="button" class="chat-citation-pill" data-unpin-note="${esc(pid)}" title="Click to unpin">${esc(label)} ✕</button>`;
+               return `<button type="button" class="chat-citation-pill" data-unpin-note="${esc(pid)}" title="Remove note">${esc(label)} ${svgIcon("close", 11)}</button>`;
              })
              .join("")}
          </div>`
       : "";
 
-  return `
-    <div class="chat-workspace">
+  const chatPlusMenuHtml =
+    state.openPopover === "chat-plus"
+      ? `<div class="popover-menu" role="menu">
+           <button type="button" class="popover-item" id="btnChatAttachNotes" role="menuitem">
+             <span class="popover-item-left">${svgIcon("paperclip", 15)}<span>Attach Vault Note / PDF</span></span>
+             ${pinnedIds.length ? `<span class="nav-tag">${pinnedIds.length}</span>` : ""}
+           </button>
+           <button type="button" class="popover-item" id="btnToggleVaultMemory" role="menuitem">
+             <span class="popover-item-left">${svgIcon("sparkles", 15)}<span>Vault Memory</span></span>
+             <span class="nav-tag ${useMem ? "emerald" : ""}">${highIsolation ? "Paused" : useMem ? "On" : "Off"}</span>
+           </button>
+         </div>`
+      : "";
+
+  const chatMoreMenuHtml =
+    state.openPopover === "chat-more"
+      ? `<div class="popover-menu down right" role="menu">
+           <button type="button" class="popover-item" id="btnNewChatFromMenu" role="menuitem">
+             <span class="popover-item-left">${svgIcon("plus", 15)}<span>New Chat</span></span>
+           </button>
+           ${
+             hasMultipleEngines
+               ? `<div class="popover-sep"></div>
+                  ${
+                    afAvailable
+                      ? `<button type="button" class="popover-item" data-pick-tier="apple_foundation" role="menuitem">
+                           <span>Apple On-Device AI</span>
+                           ${state.chatTier === "apple_foundation" ? svgIcon("check", 14) : ""}
+                         </button>`
+                      : ""
+                  }
+                  ${
+                    localReady || installedChatModels.length > 0
+                      ? `<button type="button" class="popover-item" data-pick-tier="on_device_silicon" role="menuitem">
+                           <span>Local Metal Model</span>
+                           ${state.chatTier === "on_device_silicon" ? svgIcon("check", 14) : ""}
+                         </button>`
+                      : ""
+                  }
+                  ${
+                    j.hasHomeBox
+                      ? `<button type="button" class="popover-item" data-pick-tier="home_box_lan" role="menuitem">
+                           <span>Home Box LAN GPU</span>
+                           ${state.chatTier === "home_box_lan" ? svgIcon("check", 14) : ""}
+                         </button>`
+                      : ""
+                  }`
+               : ""
+           }
+           ${
+             active && messages.length > 0
+               ? `<div class="popover-sep"></div>
+                  <button type="button" class="popover-item" id="btnChatSealCounsel" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("shield", 15)}<span>Seal for Counsel…</span></span>
+                  </button>`
+               : ""
+           }
+           ${
+             active
+               ? `<button type="button" class="popover-item danger" data-chat-del="${esc(active.id)}" role="menuitem">
+                    <span class="popover-item-left">${svgIcon("trash", 15)}<span>Move to Trash</span></span>
+                  </button>`
+               : ""
+           }
+         </div>`
+      : "";
+
+  const showChatTopBar = j.chatCount > 0 || Boolean(active) || hasMultipleEngines;
+
+  const listColHtml = j.showThreadList
+    ? `
       <section class="entry-list-col">
         <div class="list-header">
           <div class="list-header-top">
-            <h2>Private Chat</h2>
-            <button type="button" class="btn btn-primary btn-sm" id="btnNewChatThread">+ New</button>
+            <h2>Chats</h2>
+            <button type="button" class="icon-btn bordered" id="btnNewChatThread" title="New Chat" aria-label="New Chat">${svgIcon("plus", 16)}</button>
           </div>
-          <input id="chatSearchInput" class="input" type="search" value="${esc(state.chatSearchQuery)}" placeholder="Search chats…" />
-        </div>
-        <div class="entry-list-scroll" id="chatThreadListScroll">
           ${
-            threadListHtml ||
-            `<div class="empty-state">No chats yet. Start your first private conversation on the right.</div>`
+            j.chatCount >= 4 || Boolean(state.chatSearchQuery)
+              ? `<input id="chatSearchInput" class="input" style="min-height:38px;" type="search" value="${esc(state.chatSearchQuery)}" placeholder="Search chats…" />`
+              : ""
           }
         </div>
-      </section>
+        <div class="entry-list-scroll" id="chatThreadListScroll">
+          ${threadListHtml}
+        </div>
+      </section>`
+    : "";
+
+  return `
+    <div class="chat-workspace ${j.showThreadList ? "" : "single-col"}">
+      ${listColHtml}
 
       <main class="chat-stage">
-        <div class="chat-toolbar">
-          <div class="chat-toolbar-left">
-            <input id="chatThreadTitle" class="chat-title-input" type="text" value="${esc(active ? active.title : "New Private Chat")}" placeholder="Chat title…" ${!active ? "disabled" : ""} />
-            ${activeEngineBadge}
-          </div>
-          <div class="chat-toolbar-controls">
-            <select id="chatTierSelect" class="chat-tier-select" aria-label="Inference tier">
-              ${
-                afAvailable
-                  ? `<option value="apple_foundation" ${state.chatTier === "apple_foundation" ? "selected" : ""}>Apple On-Device AI (0-Byte Offline)</option>`
-                  : ""
-              }
-              <option value="on_device_silicon" ${state.chatTier === "on_device_silicon" ? "selected" : ""}>Local Metal GGUF / Ollama (Offline)</option>
-              <option value="home_box_lan" ${state.chatTier === "home_box_lan" ? "selected" : ""}>Home Box LAN GPU</option>
-            </select>
-            <button type="button" class="chat-toggle-pill ${useMem ? "active" : ""}" id="btnToggleVaultMemory" title="${highIsolation ? "Bulk Vault Memory scan is paused in Assume-Spyware Mode (use Attach Note / PDF instead)" : "Search relevant notes from My Vault strictly in RAM for this chat"}">
-              <span>${useMem ? "✓ Vault Memory On" : "Vault Memory"}</span>
-              ${highIsolation ? `<span style="opacity:0.75;">(Paused)</span>` : ""}
-            </button>
-            <button type="button" class="btn btn-sm" id="btnChatAttachNotes">
-              Attach Note / PDF${pinnedIds.length ? ` (${pinnedIds.length})` : ""}
-            </button>
-            ${
-              state.chatTier === "on_device_silicon" && localReady
-                ? `<button type="button" class="btn btn-sm" id="btnChatLoadCustomGguf" ${state.busy ? "disabled" : ""}>Load .gguf…</button>`
-                : ""
-            }
-            ${
-              active && messages.length > 0
-                ? `<button type="button" class="btn btn-sm" id="btnChatSealCounsel">Seal for Counsel…</button>`
-                : ""
-            }
-          </div>
-        </div>
+        ${
+          showChatTopBar
+            ? `<div class="chat-toolbar">
+                 <div class="chat-toolbar-left">
+                   ${
+                     j.chatCount > 0
+                       ? `<button type="button" class="icon-btn" id="btnToggleChatList" title="${state.chatListCollapsed ? "Show chats" : "Hide chats"}" aria-label="Toggle chats list">${svgIcon("sidebar", 16)}</button>`
+                       : ""
+                   }
+                   ${
+                     active
+                       ? `<input id="chatThreadTitle" class="chat-title-input" type="text" value="${esc(active.title || "Private Chat")}" placeholder="Chat title…" />`
+                       : `<span style="font-family:var(--font-serif);font-size:17px;font-weight:600;padding-left:4px;">Private Chat</span>`
+                   }
+                 </div>
+                 <div class="chat-toolbar-controls">
+                   <span class="chat-engine-label">${esc(activeEngineText)}</span>
+                   <div class="popover-anchor">
+                     <button type="button" class="icon-btn" id="btnChatMoreMenu" title="Chat options" aria-label="Chat options" aria-expanded="${state.openPopover === "chat-more"}">
+                       ${svgIcon("more", 16)}
+                     </button>
+                     ${chatMoreMenuHtml}
+                   </div>
+                 </div>
+               </div>`
+            : ""
+        }
 
         ${readinessHtml}
 
@@ -2498,15 +2619,24 @@ function renderChatWorkspace() {
           ${messagesHtml}
         </div>
 
-        ${pinnedBarHtml}
-
         <div class="chat-composer-wrap">
-          <form id="chatComposerForm" class="chat-composer">
-            <textarea id="chatPromptInput" rows="2" placeholder="Message Vahren Private AI… (Enter to send, Shift+Enter for new line)" ${state.chatStreaming ? "disabled" : ""}>${esc(state.chatPromptDraft)}</textarea>
+          ${contextChipsHtml}
+          <form id="chatComposerForm" class="chat-composer-shell">
+            ${
+              j.vaultAiUnlocked
+                ? `<div class="popover-anchor">
+                     <button type="button" class="icon-btn" id="btnChatPlusMenu" title="Attach note or turn on Vault Memory" aria-label="Add vault context" aria-expanded="${state.openPopover === "chat-plus"}">
+                       ${svgIcon("plus", 17)}
+                     </button>
+                     ${chatPlusMenuHtml}
+                   </div>`
+                : ""
+            }
+            <textarea id="chatPromptInput" rows="1" placeholder="Ask anything privately…" ${state.chatStreaming ? "disabled" : ""}>${esc(state.chatPromptDraft)}</textarea>
             ${
               state.chatStreaming
-                ? `<button type="button" class="btn btn-danger" id="btnChatStop">Stop</button>`
-                : `<button type="submit" class="btn btn-primary" id="btnChatSend">Send</button>`
+                ? `<button type="button" class="send-circle-btn stop" id="btnChatStop" title="Stop generating" aria-label="Stop generating">${svgIcon("stop", 14)}</button>`
+                : `<button type="submit" class="send-circle-btn" id="btnChatSend" title="Send message" aria-label="Send message">${svgIcon("arrow-up", 17)}</button>`
             }
           </form>
         </div>
@@ -2584,7 +2714,8 @@ function bindChatWorkspaceEvents() {
     scrollEl.scrollTop = scrollEl.scrollHeight;
   }
 
-  document.getElementById("btnNewChatThread")?.addEventListener("click", async () => {
+  const createNewChatAction = async () => {
+    state.openPopover = null;
     try {
       const created = await invoke("create_chat_thread", {
         title: "New Private Chat",
@@ -2599,6 +2730,49 @@ function bindChatWorkspaceEvents() {
     } catch (err) {
       showToast(String(err), "error");
     }
+  };
+  document.getElementById("btnNewChatThread")?.addEventListener("click", createNewChatAction);
+  document.getElementById("btnNewChatFromMenu")?.addEventListener("click", createNewChatAction);
+
+  document.getElementById("btnToggleChatList")?.addEventListener("click", () => {
+    state.chatListCollapsed = !state.chatListCollapsed;
+    state.openPopover = null;
+    render();
+  });
+
+  document.getElementById("btnChatPlusMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === "chat-plus" ? null : "chat-plus";
+    render();
+  });
+
+  document.getElementById("btnChatMoreMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === "chat-more" ? null : "chat-more";
+    render();
+  });
+
+  document.querySelectorAll("[data-pick-tier]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      state.chatTier = btn.getAttribute("data-pick-tier");
+      state.chatTierManual = true;
+      state.openPopover = null;
+      if (state.chatTier === "home_box_lan") {
+        const url = (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || "";
+        if (url && !state.homeBoxAiStatus) {
+          state.homeBoxProbing = true;
+          render();
+          try {
+            state.homeBoxAiStatus = await invoke("probe_home_box_ai_cmd", { relayUrl: url });
+          } catch {
+            state.homeBoxAiStatus = null;
+          } finally {
+            state.homeBoxProbing = false;
+          }
+        }
+      }
+      render();
+    });
   });
 
   document.getElementById("chatSearchInput")?.addEventListener("input", (e) => {
@@ -2781,7 +2955,8 @@ function bindChatWorkspaceEvents() {
     invoke("cancel_model_download").catch(() => {});
   });
 
-  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", async () => {
+  const toggleVaultMemAction = async () => {
+    state.openPopover = null;
     try {
       if (!state.activeChatThread) {
         state.activeChatThread = await invoke("create_chat_thread", {
@@ -2803,9 +2978,12 @@ function bindChatWorkspaceEvents() {
     } catch (err) {
       showToast(String(err), "error");
     }
-  });
+  };
+  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", toggleVaultMemAction);
+  document.getElementById("btnToggleVaultMemoryChip")?.addEventListener("click", toggleVaultMemAction);
 
   document.getElementById("btnChatAttachNotes")?.addEventListener("click", async () => {
+    state.openPopover = null;
     try {
       if (!state.activeChatThread) {
         state.activeChatThread = await invoke("create_chat_thread", {
@@ -2932,8 +3110,10 @@ function bindChatWorkspaceEvents() {
           threadId: state.activeChatThread.id,
           messageId: mid,
         });
+        state.attachableNotes = await invoke("list_attachable_vault_notes").catch(() => state.attachableNotes);
         scheduleIcloudSync();
-        showToast(`Saved "${rec.title}" to My Vault.`, "success");
+        showToast(`Saved "${rec.title}" to Vault. You can now attach notes in Chat.`, "success");
+        render();
       } catch (err) {
         showToast(String(err), "error");
       }
@@ -2945,15 +3125,23 @@ function bindChatWorkspaceEvents() {
   });
 
   const promptInput = document.getElementById("chatPromptInput");
-  promptInput?.addEventListener("input", (e) => {
-    state.chatPromptDraft = e.target.value;
-  });
-  promptInput?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      document.getElementById("chatComposerForm")?.requestSubmit();
-    }
-  });
+  if (promptInput) {
+    const syncComposerHeight = () => {
+      promptInput.style.height = "auto";
+      promptInput.style.height = `${Math.min(180, Math.max(36, promptInput.scrollHeight))}px`;
+    };
+    syncComposerHeight();
+    promptInput.addEventListener("input", (e) => {
+      state.chatPromptDraft = e.target.value;
+      syncComposerHeight();
+    });
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        document.getElementById("chatComposerForm")?.requestSubmit();
+      }
+    });
+  }
 
   document.getElementById("chatComposerForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -3040,7 +3228,9 @@ function renderSettingsPanel() {
   const s = state.status;
   const tid = state.touchId || {};
   const ai = state.aiStatus;
+  const lm = state.localModels;
   const isProof = state.uiMode === "proof";
+  const page = state.settingsPage || "main";
 
   const inlineKitHtml = state.inlineRecoveryKit
     ? `<div class="print-backup-sheet" style="margin-top:14px;padding:16px;border:1px solid var(--border-strong);border-radius:12px;background:var(--bg-base);">
@@ -3054,698 +3244,578 @@ function renderSettingsPanel() {
        </div>`
     : "";
 
-  const modelPickerHtml =
-    ai && ai.models && ai.models.length > 0
-      ? `<div class="field" style="margin-top:12px;">
-          <label for="aiModelSelect">Active On-Device Model</label>
-          <select id="aiModelSelect" class="select">
-            <option value="">Automatic (${esc(ai.models[0])})</option>
-            ${ai.models
-              .map(
-                (m) => `<option value="${esc(m)}" ${s.preferred_ai_model === m ? "selected" : ""}>${esc(m)}</option>`
-              )
-              .join("")}
-          </select>
-        </div>`
-      : "";
+  const backHeader = (title, sub) => `
+    <button type="button" class="settings-back-btn" data-settings-page="main">
+      ${svgIcon("chevron-left", 16)}
+      <span>Settings</span>
+    </button>
+    <h2 class="panel-title" style="font-size:24px;">${esc(title)}</h2>
+    ${sub ? `<p class="panel-sub" style="margin-bottom:20px;">${esc(sub)}</p>` : `<div style="height:14px;"></div>`}
+  `;
 
-  const pulseHtml = state.pulse
-    ? `<div class="pulse-grid">
-         <div class="pulse-stat"><strong>${state.pulse.hearth_entries}</strong><span>Journal Notes</span></div>
-         <div class="pulse-stat"><strong>${state.pulse.family_entries}</strong><span>Family Notes</span></div>
-         <div class="pulse-stat"><strong>${state.pulse.total_attachments}</strong><span>Saved Files</span></div>
-         <div class="pulse-stat"><strong>${state.pulse.distinct_active_days_30d}</strong><span>Active Days (30d)</span></div>
-       </div>
-       <button type="button" class="btn btn-sm" id="btnCopyPulse">Copy Anonymous Summary (Zero Content)</button>`
-    : `<button type="button" class="btn btn-sm" id="btnLoadPulse">Show Local Stats (Never Leaves Device)</button>`;
+  if (page === "backup-more") {
+    return `
+      <main class="panel-scroll">
+        <div class="settings-inner">
+          ${backHeader("More Backup & Sync Options", "Choose a zero-Apple 2-of-2 split key, a custom sync folder, or manual encrypted files.")}
 
-  return `
-    <main class="panel-scroll">
-      <div class="eyebrow">SETTINGS</div>
-      <h2 class="panel-title">Lock, Backups &amp; Preferences</h2>
-      <p class="panel-sub">
-        Everything in Vahren lives privately on this computer, never uploaded and never tracked.
-      </p>
-      <div style="margin:-10px 0 18px;">
-        <button type="button" class="btn btn-sm" id="btnPrivacyGuideSettings">How Your Privacy Works (Plain English)</button>
-      </div>
+          <div class="card">
+            <h3>Cloud Backup Key &amp; Sync Folder</h3>
+            ${
+              s.icloud_folder_path
+                ? `<div class="mono-box">
+                     Folder: <strong>${esc(s.icloud_folder_path === "icloud://Vahren" ? "iCloud Drive / Vahren" : s.icloud_folder_path)}</strong>
+                     ${s.icloud_last_sync_utc ? `<br/>Last Synced: ${esc(s.icloud_last_sync_utc.slice(0, 19).replace("T", " "))} UTC` : ""}
+                     ${s.cloud_backup_key_fingerprint ? `<br/>Vault Fingerprint: <code>${esc(s.cloud_backup_key_fingerprint)}</code>` : ""}
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+                     <button type="button" class="btn btn-primary btn-sm" id="btnRevealIcloudCard">Preview Trust Card</button>
+                     <button type="button" class="btn btn-sm" id="btnRevealIcloudFolder">Reveal in Finder</button>
+                     <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy ? "disabled" : ""}>Change Folder…</button>
+                     <button type="button" class="btn btn-danger btn-sm" id="btnDisableIcloudSync" ${state.icloudSyncBusy ? "disabled" : ""}>Turn Off Sync</button>
+                   </div>
+                   <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;flex-wrap:wrap;gap:8px;">
+                     ${
+                       s.cloud_backup_key_mode === "split_2_of_2_zero_apple"
+                         ? `<button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Generate New 2-of-2 Split Code…</button>
+                            <button type="button" class="btn btn-sm" id="btnSetupIcloudKeychain" ${state.icloudSyncBusy ? "disabled" : ""}>Switch to iCloud Keychain E2EE</button>`
+                         : `<button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Upgrade to Zero-Apple 2-of-2 Split Key…</button>
+                            <button type="button" class="btn btn-sm" id="btnOpenIcloudSettings">iCloud Keychain Settings…</button>`
+                     }
+                     ${s.cloud_backup_key_mode ? `<button type="button" class="btn btn-danger btn-sm" id="btnRevokeIcloudKey" ${state.icloudSyncBusy ? "disabled" : ""}>Remove Cloud Key</button>` : ""}
+                   </div>`
+                : `<p>Use zero-Apple 2-of-2 split encryption or point sync to Dropbox, Google Drive, or a local NAS folder.</p>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <button type="button" class="btn btn-gold btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Set Up Zero-Apple 2-of-2 Split Key…</button>
+                     <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit && !s.cloud_backup_key_mode) ? "disabled" : ""}>Choose Custom Folder…</button>
+                   </div>`
+            }
+          </div>
 
-      <div class="card">
-        <h3>Protection</h3>
-        <div class="mode-switch" role="group" aria-label="Protection level" style="margin-bottom:12px;display:inline-flex;">
-          <button type="button" class="mode-btn" data-prot-level="everyday" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "everyday"}">Everyday</button>
-          <button type="button" class="mode-btn" data-prot-level="paired" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "paired"}">Paired Phone</button>
-          <button type="button" class="mode-btn" data-prot-level="offline" aria-pressed="${(state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday")) === "offline"}">Offline Phone</button>
+          <div class="card">
+            <h3>Manual Backup &amp; Paper Copy</h3>
+            <p>Save a standalone encrypted vault archive or a printable 24-word recovery file to external storage.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-gold btn-sm" id="btnBackupVault">Save Encrypted Backup File…</button>
+              <button type="button" class="btn btn-sm" id="btnGenRecoveryKit">Save Printable 24-Word Key…</button>
+              <button type="button" class="btn btn-sm" id="btnExportMd">Export Plain Markdown…</button>
+            </div>
+          </div>
         </div>
-        ${(() => {
-          const level = state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday");
-          if (level === "paired") {
-            return `
-              <p style="margin:0 0 10px;">
-                Opens <strong>1 note at a time</strong> when you click it, clears the screen when you switch windows, and asks your paired iPhone for <strong>1 physical tap</strong> per protected note.
-              </p>
-              <div class="mono-box" style="margin-bottom:10px;">
-                iPhone status: <strong>${
-                  s.paired_token_dir
-                    ? s.token_dir_connected
-                      ? `Connected (${esc(s.paired_token_dir)})`
-                      : `Disconnected (${esc(s.paired_token_dir)})`
-                    : "Not paired yet"
-                }</strong>
-              </div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;">
-                <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>
-                  ${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}
-                </button>
-                ${s.paired_token_dir ? `<button type="button" class="btn btn-sm" id="btnDetachTokenTop">Unpair</button>` : ""}
-              </div>
-              ${
-                state.discoveredCompanions.length
-                  ? `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
-                      ${state.discoveredCompanions
+      </main>
+    `;
+  }
+
+  if (page === "ai-models") {
+    const modelPickerHtml =
+      ai && ai.models && ai.models.length > 0
+        ? `<div class="field" style="margin-top:12px;">
+            <label for="aiModelSelect">Active On-Device Model</label>
+            <select id="aiModelSelect" class="select">
+              <option value="">Automatic (${esc(ai.models[0])})</option>
+              ${ai.models
+                .map(
+                  (m) => `<option value="${esc(m)}" ${s.preferred_ai_model === m ? "selected" : ""}>${esc(m)}</option>`
+                )
+                .join("")}
+            </select>
+          </div>`
+        : "";
+
+    return `
+      <main class="panel-scroll">
+        <div class="settings-inner">
+          ${backHeader("On-Device Models & Custom GGUFs", "All downloads use 8-way parallel resumable Range chunks with pinned SHA-256 verification and run 100% offline.")}
+
+          <div class="card">
+            <h3>Curated Offline Models</h3>
+            ${
+              lm && lm.models
+                ? `<div style="display:flex;flex-direction:column;gap:10px;">
+                    ${lm.models
+                      .map((m) => {
+                        const isDownloading = state.downloadingModelId === m.id;
+                        const isRunning = lm.running_model_id === m.id;
+                        const prog = isDownloading && state.downloadProgress ? state.downloadProgress : null;
+                        const isChat = m.kind === "chat_llm";
+                        let actionHtml = "";
+                        if (isDownloading) {
+                          actionHtml = `
+                            <div style="display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;">
+                              <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
+                              <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:11.5px;">${esc(fmtDownloadProgress(prog))}</span>
+                              <button type="button" class="btn btn-sm" id="btnCancelModelDl" style="min-height:32px;">Pause</button>
+                            </div>`;
+                        } else if (m.installed) {
+                          actionHtml = `
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+                              ${
+                                isChat
+                                  ? isRunning
+                                    ? `<span class="nav-tag emerald">Running</span>
+                                       <button type="button" class="btn btn-sm" id="btnStopManagedAi" style="min-height:32px;">Stop</button>`
+                                    : `<button type="button" class="btn btn-gold btn-sm" data-start-model="${esc(m.id)}" style="min-height:32px;">Use Model</button>`
+                                  : `<span class="nav-tag emerald">Ready for Voice</span>`
+                              }
+                              <span style="font-size:11.5px;color:var(--text-muted);">${esc(fmtBytes(m.disk_bytes))}</span>
+                              <button type="button" class="btn btn-danger btn-sm" data-delete-model="${esc(m.id)}" style="min-height:32px;">Remove</button>
+                            </div>`;
+                        } else if ((m.partial_bytes || 0) > 0) {
+                          const pctSaved = Math.min(99, Math.round((m.partial_bytes * 100) / Math.max(1, m.approx_bytes)));
+                          actionHtml = `
+                            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
+                              <button type="button" class="btn btn-gold btn-sm" data-download-model="${esc(m.id)}" style="min-height:32px;" ${state.downloadingModelId ? "disabled" : ""}>
+                                Resume (${pctSaved}%)
+                              </button>
+                              <button type="button" class="btn btn-danger btn-sm" data-discard-partial="${esc(m.id)}" style="min-height:32px;">Discard</button>
+                            </div>`;
+                        } else {
+                          actionHtml = `
+                            <div style="margin-top:8px;">
+                              <button type="button" class="btn btn-primary btn-sm" data-download-model="${esc(m.id)}" style="min-height:32px;" ${state.downloadingModelId ? "disabled" : ""}>
+                                Download (${esc(fmtBytes(m.approx_bytes))})
+                              </button>
+                            </div>`;
+                        }
+                        return `
+                          <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-base);">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                              <strong>${esc(m.display_name)}</strong>
+                              ${m.recommended ? `<span class="nav-tag gold">Recommended</span>` : ""}
+                            </div>
+                            <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">${esc(m.tagline)}</div>
+                            ${actionHtml}
+                          </div>`;
+                      })
+                      .join("")}
+                  </div>`
+                : `<p>Checking local models…</p>`
+            }
+          </div>
+
+          <div class="card">
+            <h3>Bring Your Own Model (.gguf)</h3>
+            <p>Load any local GGUF file directly on Vahren's built-in Apple Silicon Metal engine, or reuse models already on this Mac.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-gold btn-sm" id="btnSettingsLoadCustomGguf" ${state.busy ? "disabled" : ""}>
+                ${state.busy ? "Loading…" : "Load Custom .gguf File…"}
+              </button>
+              <button type="button" class="btn btn-sm" id="btnScanLocalGgufs" ${state.scanningLocalGgufs ? "disabled" : ""}>
+                ${state.scanningLocalGgufs ? "Scanning…" : "Scan Models on This Mac"}
+              </button>
+              <button type="button" class="btn btn-sm" id="btnProbeAi">Detect Ollama / LM Studio</button>
+              ${lm && lm.running_custom_model_name ? `<button type="button" class="btn btn-sm" id="btnStopCustomGguf">Stop Custom Model</button>` : ""}
+            </div>
+            ${
+              Array.isArray(state.scannedLocalGgufs)
+                ? state.scannedLocalGgufs.length === 0
+                  ? `<div style="font-size:12px;color:var(--text-muted);margin-top:10px;">No existing .gguf files found in LM Studio, Hugging Face cache, or Downloads.</div>`
+                  : `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
+                      ${state.scannedLocalGgufs
                         .map(
-                          (c) => `
-                        <div class="mono-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;">
-                          <div><strong>${esc(c.name)}</strong> <span style="opacity:.75;">(${esc(c.service_kind)})</span></div>
-                          <button type="button" class="btn btn-gold btn-sm" data-pair-companion-url="${esc(c.endpoint_url)}" ${state.busy ? "disabled" : ""}>Connect</button>
+                          (item) => `
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-base);">
+                          <div style="min-width:0;flex:1;">
+                            <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.display_name)}</div>
+                            <div style="font-size:11px;color:var(--text-muted);">${esc(item.source_label)} · ${esc(fmtBytes(item.size_bytes))}</div>
+                          </div>
+                          <button type="button" class="btn btn-primary btn-sm" style="min-height:32px;" data-start-scanned-gguf="${esc(item.token)}" ${state.busy ? "disabled" : ""}>Load</button>
                         </div>`
                         )
                         .join("")}
                     </div>`
-                  : state.scannedCompanionsOnce && !state.scanningCompanions
-                    ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Open Vahren on your iPhone -> Mac Key -> Activate, then try again.</div>`
-                    : ""
-              }
-              <p style="margin:0;font-size:12px;color:var(--text-muted);">
-                Honest note: on newer macOS, built-in screen recording can still capture whatever single note is currently open on screen.
-              </p>
-            `;
-          }
-          if (level === "offline") {
-            return `
-              <p style="margin:0 0 12px;">
-                Keep your most sensitive notes on a spare iPhone in permanent <strong>Airplane Mode</strong>. Move notes back and forth strictly through your camera, with zero Wi-Fi, Bluetooth, or cables.
-              </p>
-              <div style="display:flex;flex-wrap:wrap;gap:10px;">
-                <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalProtection">Scan from Offline Phone</button>
-                <button type="button" class="btn btn-sm" id="btnGoCameraTransfer">Move Whole Vault via Camera</button>
+                : ""
+            }
+            ${modelPickerHtml}
+          </div>
+        </div>
+      </main>
+    `;
+  }
+
+  if (page === "advanced") {
+    const pulseHtml = state.pulse
+      ? `<div class="pulse-grid">
+           <div class="pulse-stat"><strong>${state.pulse.hearth_entries}</strong><span>Notes</span></div>
+           <div class="pulse-stat"><strong>${state.pulse.family_entries}</strong><span>Shared Notes</span></div>
+           <div class="pulse-stat"><strong>${state.pulse.total_attachments}</strong><span>Saved Files</span></div>
+           <div class="pulse-stat"><strong>${state.pulse.distinct_active_days_30d}</strong><span>Active Days (30d)</span></div>
+         </div>
+         <button type="button" class="btn btn-sm" id="btnCopyPulse">Copy Anonymous Summary</button>`
+      : `<button type="button" class="btn btn-sm" id="btnLoadPulse">Show Local Stats</button>`;
+
+    const level = state.protectionTab || (s.high_isolation_mode ? "paired" : "everyday");
+
+    return `
+      <main class="panel-scroll">
+        <div class="settings-inner">
+          ${backHeader("Advanced & High-Security", "Optional tools for imports, hardware isolation, Home Box offloading, Travel Decoy, and cryptographic proof.")}
+
+          <div class="card">
+            <h3>Import &amp; Export</h3>
+            <p>Bring past conversations or notes offline into your vault, or export a readable copy anytime.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-sm" id="btnImportChatGpt">Import ChatGPT Export…</button>
+              <button type="button" class="btn btn-sm" id="btnImportClaude">Import Claude Export…</button>
+              <button type="button" class="btn btn-sm" id="btnImportMd">Import Markdown / Obsidian…</button>
+              <button type="button" class="btn btn-sm" id="btnImportVahren">Import Vahren JSON…</button>
+              <button type="button" class="btn btn-sm" id="btnExportMd">Export Markdown…</button>
+              <button type="button" class="btn btn-sm" id="btnExportJson">Export Raw JSON…</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>High-Security Protection</h3>
+            <div class="mode-switch" role="group" aria-label="Protection level" style="margin-bottom:12px;display:inline-flex;">
+              <button type="button" class="mode-btn" data-prot-level="everyday" aria-pressed="${level === "everyday"}">Everyday</button>
+              <button type="button" class="mode-btn" data-prot-level="paired" aria-pressed="${level === "paired"}">Paired Phone</button>
+              <button type="button" class="mode-btn" data-prot-level="offline" aria-pressed="${level === "offline"}">Offline Phone</button>
+            </div>
+            ${
+              level === "paired"
+                ? `<p style="margin:0 0 10px;">Opens <strong>1 note at a time</strong> and asks your paired iPhone for <strong>1 physical tap</strong> per protected note.</p>
+                   <div class="mono-box" style="margin-bottom:10px;">
+                     Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? `Connected (${esc(s.paired_token_dir)})` : `Disconnected (${esc(s.paired_token_dir)})`) : "Not paired yet"}</strong>
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+                     <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>
+                     <button type="button" class="btn btn-sm" id="btnPairToken">Pair USB Folder…</button>
+                     ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachTokenTop">Unpair</button>` : ""}
+                   </div>
+                   ${
+                     state.discoveredCompanions.length
+                       ? `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px;">
+                           ${state.discoveredCompanions
+                             .map(
+                               (c) => `
+                             <div class="mono-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;">
+                               <div><strong>${esc(c.name)}</strong> <span style="opacity:.75;">(${esc(c.service_kind)})</span></div>
+                               <button type="button" class="btn btn-gold btn-sm" data-pair-companion-url="${esc(c.endpoint_url)}" ${state.busy ? "disabled" : ""}>Connect</button>
+                             </div>`
+                             )
+                             .join("")}
+                         </div>`
+                       : state.scannedCompanionsOnce && !state.scanningCompanions
+                         ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Enable Paired Phone on your iPhone -> Mac Key -> Activate, then scan again.</div>`
+                         : ""
+                   }
+                   <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                     <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Manual URL)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : "")}" style="flex:1;min-width:200px;" required />
+                     <button type="submit" class="btn btn-sm" ${state.busy ? "disabled" : ""}>Pair URL</button>
+                   </form>`
+                : level === "offline"
+                  ? `<p style="margin:0 0 12px;">Move notes back and forth with a spare Airplane-Mode iPhone strictly through your camera, with zero Wi-Fi or cables.</p>
+                     <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                       <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalProtection">Scan from Offline Phone</button>
+                       <button type="button" class="btn btn-sm" id="btnGoCameraTransfer">Move Whole Vault via Camera</button>
+                     </div>`
+                  : `<p style="margin:0;">Standard post-quantum local encryption with Touch ID. Switch to Paired Phone or Offline Phone for extra physical isolation.</p>`
+            }
+          </div>
+
+          <div class="card">
+            <h3>Move Vault to Another Device</h3>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;">
+              <div class="mode-switch" role="group" aria-label="Transfer method">
+                <button type="button" class="mode-btn" data-move-mode="wifi" aria-pressed="${state.moveVaultMode !== "camera"}">Same Wi-Fi</button>
+                <button type="button" class="mode-btn" data-move-mode="camera" aria-pressed="${state.moveVaultMode === "camera"}">Camera Only</button>
               </div>
-            `;
-          }
-          return `
-            <p style="margin:0;">
-              Encrypted privately on this Mac with 1-second Touch ID. Zero cloud, zero accounts, and zero extra setup.
-            </p>
-          `;
-        })()}
-      </div>
-
-      <div class="card">
-        <h3>Move to Another Device</h3>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:12px;">
-          <div class="mode-switch" role="group" aria-label="Transfer method">
-            <button type="button" class="mode-btn" data-move-mode="wifi" aria-pressed="${state.moveVaultMode !== "camera"}">Same Wi-Fi</button>
-            <button type="button" class="mode-btn" data-move-mode="camera" aria-pressed="${state.moveVaultMode === "camera"}">Camera Only (No Wi-Fi)</button>
-          </div>
-          <button type="button" class="btn btn-sm" id="btnScanOpticalSettings">Scan from Other Device</button>
-        </div>
-        ${
-          state.moveVaultMode === "camera"
-            ? `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
-                 Pick a one-time passphrase (8+ characters) to move your vault to an Airplane-Mode phone strictly through the camera.
-               </p>
-               ${
-                 state.airgapStream
-                   ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
-                        <div id="airgapQrHost" style="width:250px;height:250px;padding:12px;background:#ffffff;border-radius:14px;flex-shrink:0;">
-                          ${state.airgapStream.svg_frames[state.airgapFrameIdx % state.airgapStream.svg_frames.length]}
-                        </div>
-                        <div style="flex:1;min-width:220px;">
-                          <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
-                            <span id="airgapFrameCounter">Part ${(state.airgapFrameIdx % Math.max(1, state.airgapStream.part_count)) + 1} of ${state.airgapStream.part_count} · Keep pointing until finished</span>
-                            <span class="proof-only"><br/>Frame ${(state.airgapFrameIdx % state.airgapStream.svg_frames.length) + 1}/${state.airgapStream.svg_frames.length} · ${state.airgapStream.total_bytes} B · BLAKE3 ${esc(state.airgapStream.digest_hex)}</span>
-                          </div>
-                          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                            <button type="button" class="btn btn-sm" id="btnAirgapPause">${state.airgapPaused ? "Resume" : "Pause"}</button>
-                            <button type="button" class="btn btn-sm" id="btnAirgapSpeed">${state.airgapFps === 2 ? "Faster" : "Slower"}</button>
-                            <button type="button" class="btn btn-danger btn-sm" id="btnAirgapStop">Stop</button>
-                          </div>
-                        </div>
-                      </div>`
-                   : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                        <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time passphrase (8+ characters)" style="flex:1;min-width:240px;" required />
-                        <button type="submit" class="btn btn-gold btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Preparing QR…" : "Show Camera QR"}</button>
-                      </form>`
-               }`
-            : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-secondary);">
-                 Tap <strong>Scan</strong> on your iPhone on the same Wi-Fi to move your vault in 3 seconds. Travel Decoy is never included.
-               </p>
-               ${
-                 state.transferClaimed
-                   ? `<div class="mono-box" style="margin-bottom:10px;border-color:rgba(16,185,129,0.45);"><strong>Done.</strong> Your iPhone now shares this Mac's private vault.</div>`
-                   : ""
-               }
-               ${
-                 state.transferOffer
-                   ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
-                        <div style="width:210px;height:210px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;">
-                          ${state.transferOffer.qr_svg}
-                        </div>
-                        <div style="flex:1;min-width:220px;">
-                          <div class="mono-box" style="margin-bottom:10px;word-break:break-all;font-size:11.5px;">
-                            <strong>Single-use code (2 min)</strong> · ${state.transferOffer.entry_count} notes
-                            <span class="proof-only"><br/>${esc(state.transferOffer.uri)}</span>
-                          </div>
-                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                            <button type="button" class="btn btn-sm" id="btnCopyTransferUri">Copy Pairing Code</button>
-                            <button type="button" class="btn btn-danger btn-sm" id="btnStopTransfer">Stop</button>
-                          </div>
-                        </div>
-                      </div>`
-                   : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Wi-Fi QR for iPhone</button>`
-               }`
-        }
-      </div>
-
-      <div class="card">
-        <h3>Lock &amp; Backup Key</h3>
-        <div class="field">
-          <label for="idleLockSelect">Lock automatically after inactivity</label>
-          <select id="idleLockSelect" class="select">
-            <option value="5" ${s.idle_lock_minutes === 5 ? "selected" : ""}>After 5 minutes</option>
-            <option value="15" ${s.idle_lock_minutes === 15 ? "selected" : ""}>After 15 minutes (Recommended)</option>
-            <option value="30" ${s.idle_lock_minutes === 30 ? "selected" : ""}>After 30 minutes</option>
-            <option value="0" ${s.idle_lock_minutes === 0 ? "selected" : ""}>Only when I click Lock</option>
-          </select>
-        </div>
-
-        <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
-          <strong style="display:block;margin-bottom:6px;">Touch ID Quick-Unlock</strong>
-          ${
-            tid.entitled && (tid.enrolled || tid.user_presence)
-              ? tid.enabled
-                ? `<p style="margin:0 0 10px;font-size:13.5px;color:var(--text-secondary);">${esc(tid.detail || "Data Protection Keychain KEK active (raw password is never stored).")}</p>
-                   ${
-                     tid.supported && !tid.enrolled
-                       ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-muted);">Note: macOS currently reports 0 Touch ID fingerprints to apps (this happens if Touch ID is not enrolled, the lid is closed, or macOS <code>biometrickitd</code> needs a restart via <code>sudo killall biometrickitd</code> or a reboot). Until macOS reports Touch ID available, unlock uses your Mac password.</p>`
-                       : ""
-                   }
-                   <button type="button" class="btn btn-sm" id="btnDisableTouchId">Turn Off Touch ID</button>`
-                : s.has_passphrase
-                  ? `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Stores a random 32-byte KEK in macOS Data Protection Keychain; raw password is never stored.")}</p>
-                     <form id="enableTouchIdForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-                       <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to turn on Touch ID" style="flex:1;min-width:240px;" required />
-                       <button type="submit" class="btn btn-primary">Turn On Touch ID</button>
-                     </form>`
-                  : `<p style="margin:0 0 10px;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Turn on 1-second Touch ID / Mac Unlock on this Mac with a fresh local Data Protection Keychain key.")}</p>
-                     <button type="button" class="btn btn-gold btn-sm" id="btnEnableTouchIdUnlocked">Turn On Touch ID on This Mac</button>`
-              : `<p style="margin:0;font-size:13px;color:var(--text-muted);">${esc(tid.detail || "Set up Touch ID in macOS System Settings and launch the signed Vahren.app bundle to enable Touch ID.")}</p>`
-          }
-        </div>
-
-        <div style="margin:16px 0;padding-top:14px;border-top:1px solid var(--border);">
-          <strong style="display:block;margin-bottom:6px;">1-Page Personal Backup Key ${s.has_recovery_kit ? `<span class="nav-tag emerald" style="margin-left:6px;">Saved</span>` : ""}</strong>
-          <p style="margin:0 0 12px;font-size:13.5px;color:var(--text-secondary);">
-            Protects <em>you</em> if you ever forget your password. Print it and keep it in a safe place at home.
-          </p>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button type="button" class="btn btn-gold" id="btnShowInlineKit">Generate &amp; Print Backup Key</button>
-            <button type="button" class="btn" id="btnGenRecoveryKit">Save Printable File…</button>
-          </div>
-          ${inlineKitHtml}
-        </div>
-
-        <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
-          ${
-            s.has_passphrase
-              ? `<strong style="display:block;margin-bottom:10px;">Change Password</strong>
-                 <form id="changePwForm">
-                   <div class="field">
-                     <label for="chgCurPw">Current password</label>
-                     <input id="chgCurPw" class="input" type="password" required />
-                   </div>
-                   <div class="field">
-                     <label for="chgNewPw">New password (6+ characters)</label>
-                     <input id="chgNewPw" class="input" type="password" required />
-                   </div>
-                   <button type="submit" class="btn btn-primary" ${state.busy ? "disabled" : ""}>Update Password</button>
-                 </form>`
-              : `<strong style="display:block;margin-bottom:6px;">Add a Backup Password <span class="nav-tag gold" style="margin-left:6px;">Touch ID Only</span></strong>
-                 <p style="margin:0 0 12px;font-size:13px;color:var(--text-secondary);">
-                   Your vault currently opens exclusively with Touch ID. Add an optional Backup Password so you can unlock even if Touch ID is reset (Touch ID stays enabled).
-                 </p>
-                 <form id="setInitialPwForm">
-                   <div class="field">
-                     <label for="initBackupPw">Backup password (6+ characters)</label>
-                     <input id="initBackupPw" class="input" type="password" autocomplete="off" placeholder='Try 3 or 4 words, like "amber cedar harbor lantern"' required />
-                   </div>
-                   <div class="field">
-                     <label for="initBackupPwConfirm">Repeat backup password</label>
-                     <input id="initBackupPwConfirm" class="input" type="password" autocomplete="off" required />
-                   </div>
-                   <button type="submit" class="btn btn-gold" ${state.busy ? "disabled" : ""}>Save Backup Password</button>
-                 </form>`
-          }
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>
-          iCloud Drive Backup &amp; Mac / iPhone Sync
-          ${
-            s.icloud_folder_path
-              ? `<span class="nav-tag emerald" style="margin-left:6px;">Active · Zero-Trust E2EE</span>`
-              : `<span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span>`
-          }
-        </h3>
-        <p style="margin-bottom:12px;">
-          Keep your live SQLite database strictly local on this Mac (zero cloud WAL corruption) while automatically syncing encrypted 4 KiB hash-chained frames, atomic snapshots, and a clickable offline <code>Vahren-Backup-Key.html</code> Trust Card across your Mac and iPhone via Apple's shared <code>iCloud Drive / Vahren</code> container. Travel Decoy is structurally excluded.
-        </p>
-        ${
-          s.icloud_folder_path
-            ? `<div class="mono-box" style="margin-bottom:12px;">
-                 Folder: <strong>${esc(s.icloud_folder_path === "icloud://Vahren" ? "iCloud Drive / Vahren" : s.icloud_folder_path)}</strong>
-                 ${s.icloud_folder_path === "icloud://Vahren" && state.icloudProbe && state.icloudProbe.default_folder_path ? `<span class="proof-only"><br/>Path: ${esc(state.icloudProbe.default_folder_path)}</span>` : ""}
-                 ${s.icloud_last_sync_utc ? `<br/>Last Synced: ${esc(s.icloud_last_sync_utc.slice(0, 19).replace("T", " "))} UTC` : ""}
-                 ${
-                   state.icloudLastReport
-                     ? `<br/>Device: <code>${esc(state.icloudLastReport.device_id)}</code>${state.icloudLastReport.snapshot_bytes ? ` · Snapshot: ${fmtBytes(state.icloudLastReport.snapshot_bytes)}` : ""}${state.icloudLastReport.pending_icloud_stubs > 0 ? ` · ${state.icloudLastReport.pending_icloud_stubs} downloading from iCloud` : ""}`
-                     : ""
-                 }
-               </div>
-
-               <div style="margin:12px 0 14px;padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:var(--bg-base);">
-                 <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
-                   <strong style="font-size:13.5px;">Backup Key in iCloud Drive (<code>Vahren-Backup-Key.html</code>)</strong>
-                   ${
-                     s.cloud_backup_key_mode === "icloud_keychain_e2ee"
-                       ? `<span class="nav-tag emerald">iCloud Keychain E2EE · 1-Click</span>`
-                       : s.cloud_backup_key_mode === "split_2_of_2_zero_apple"
-                         ? `<span class="nav-tag gold">2-of-2 Split · Zero Apple Keychain</span>`
-                         : `<span class="nav-tag">Not Created Yet</span>`
-                   }
-                 </div>
-                 ${
-                   s.cloud_backup_key_mode === "icloud_keychain_e2ee"
-                     ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                          Vault Fingerprint <code>${esc(s.cloud_backup_key_fingerprint || "")}</code> · Key ID <code>${esc(s.cloud_backup_key_id || "")}</code>.<br/>
-                          Your encrypted Backup Key and Trust Card sit visibly inside <code>iCloud Drive / Vahren/</code> with zero readable secrets. Your 256-bit unlock key syncs through Apple's end-to-end encrypted iCloud Keychain (protected by your Mac/iPhone passcode). Ensure <strong>System Settings &rarr; Apple Account &rarr; iCloud &rarr; Passwords &amp; Keychain</strong> is on.
-                        </p>
-                        <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                          <button type="button" class="btn btn-primary btn-sm" id="btnRevealIcloudCard">Preview Trust Card</button>
-                          <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Upgrade to Zero-Apple-Trust 2-of-2 Split…</button>
-                          <button type="button" class="btn btn-sm" id="btnOpenIcloudSettings">iCloud Keychain Settings…</button>
-                          <button type="button" class="btn btn-danger btn-sm" id="btnRevokeIcloudKey" ${state.icloudSyncBusy ? "disabled" : ""}>Remove Cloud Key</button>
-                        </div>`
-                     : s.cloud_backup_key_mode === "split_2_of_2_zero_apple"
-                       ? `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                            Vault Fingerprint <code>${esc(s.cloud_backup_key_fingerprint || "")}</code> · Key ID <code>${esc(s.cloud_backup_key_id || "")}</code>.<br/>
-                            Apple iCloud Keychain holds zero keys. Only the 256-bit Cloud Half sits inside <code>iCloud Drive / Vahren/</code>; combine it with your saved <code>VHRN-K2-...</code> Personal Half to restore on another Mac.
-                          </p>
-                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                            <button type="button" class="btn btn-primary btn-sm" id="btnRevealIcloudCard">Preview Trust Card</button>
-                            <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Generate New 2-of-2 Split Code…</button>
-                            <button type="button" class="btn btn-sm" id="btnSetupIcloudKeychain" ${state.icloudSyncBusy ? "disabled" : ""}>Switch to 1-Click iCloud Keychain E2EE</button>
-                            <button type="button" class="btn btn-danger btn-sm" id="btnRevokeIcloudKey" ${state.icloudSyncBusy ? "disabled" : ""}>Remove Cloud Key</button>
-                          </div>`
-                       : `<p style="margin:0 0 10px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
-                            Add a confidence-inspiring, locked <code>Vahren-Backup-Key.html</code> card and encrypted Backup Key inside your sync folder so restoring on a new Mac is unmistakable.
-                          </p>
-                          <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                            <button type="button" class="btn btn-gold btn-sm" id="btnSetupIcloudKeychain" ${state.icloudSyncBusy ? "disabled" : ""}>Add 1-Click iCloud Keychain E2EE Key</button>
-                            <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Add Zero-Apple-Trust 2-of-2 Split Key…</button>
-                          </div>`
-                 }
-               </div>
-
-               <div style="display:flex;flex-wrap:wrap;gap:10px;">
-                 <button type="button" class="btn btn-gold btn-sm" id="btnSyncIcloudNow" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Syncing…" : "Sync Now"}</button>
-                 <button type="button" class="btn btn-sm" id="btnRevealIcloudFolder">Reveal in Finder</button>
-                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy ? "disabled" : ""}>Change Folder…</button>
-                 <button type="button" class="btn btn-danger btn-sm" id="btnDisableIcloudSync" ${state.icloudSyncBusy ? "disabled" : ""}>Turn Off</button>
-               </div>`
-            : `${
-                !s.has_passphrase && !s.has_recovery_kit && state.icloudProbe && !state.icloudProbe.keychain_entitled
-                  ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(217,171,84,0.5);">
-                       <strong>Add a Backup Password, 24-word Backup Key, or 2-of-2 Split Key first.</strong><br/>
-                       Local Touch ID keys stay locked to this Mac's hardware, so a second Mac needs a portable Backup Key to unlock your iCloud copy.
-                       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
-                         <button type="button" class="btn btn-gold btn-sm" id="btnIcloudJumpPw">Add Backup Password</button>
-                         <button type="button" class="btn btn-sm" id="btnIcloudJumpKit">Generate 24-Word Backup Key</button>
+              <button type="button" class="btn btn-sm" id="btnScanOpticalSettings">Scan QR</button>
+            </div>
+            ${
+              state.moveVaultMode === "camera"
+                ? state.airgapStream
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                       <div id="airgapQrHost" style="width:230px;height:230px;padding:12px;background:#ffffff;border-radius:14px;flex-shrink:0;">
+                         ${state.airgapStream.svg_frames[state.airgapFrameIdx % state.airgapStream.svg_frames.length]}
+                       </div>
+                       <div style="flex:1;min-width:200px;">
+                         <div class="mono-box" style="margin-bottom:10px;font-size:12px;">
+                           <span id="airgapFrameCounter">Part ${(state.airgapFrameIdx % Math.max(1, state.airgapStream.part_count)) + 1} of ${state.airgapStream.part_count}</span>
+                         </div>
+                         <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                           <button type="button" class="btn btn-sm" id="btnAirgapPause">${state.airgapPaused ? "Resume" : "Pause"}</button>
+                           <button type="button" class="btn btn-sm" id="btnAirgapSpeed">${state.airgapFps === 2 ? "Faster" : "Slower"}</button>
+                           <button type="button" class="btn btn-danger btn-sm" id="btnAirgapStop">Stop</button>
+                         </div>
                        </div>
                      </div>`
-                  : `<p style="margin:0 0 12px;font-size:12.5px;color:var(--text-muted);line-height:1.5;">
-                       <strong>1-Click Default (Apple iCloud Keychain E2EE):</strong> Encrypts your vault and writes a visible <code>Vahren-Backup-Key.html</code> card to <code>iCloud Drive / Vahren/</code>. Your random 256-bit unlock key syncs only via Apple's end-to-end encrypted iCloud Keychain (protected by your Mac/iPhone passcode). Want zero Apple Keychain dependency? Pick <strong>Zero-Apple-Trust 2-of-2 Split Key</strong> instead.
-                     </p>`
-              }
-               <div style="display:flex;flex-wrap:wrap;gap:10px;">
-                 ${
-                   !state.icloudProbe || state.icloudProbe.icloud_drive_available
-                     ? `<button type="button" class="btn btn-gold" id="btnEnableIcloudDefault" ${state.icloudSyncBusy ? "disabled" : ""}>
-                          ${state.icloudSyncBusy ? "Encrypting & syncing…" : "Turn On iCloud Drive Backup & Key"}
-                        </button>
-                        <button type="button" class="btn btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>
-                          Use Zero-Apple-Trust 2-of-2 Split Key…
-                        </button>`
-                     : `<span style="font-size:12.5px;color:var(--text-muted);align-self:center;">iCloud Drive folder not detected on this Mac (enable it in System Settings or pick another folder).</span>`
-                 }
-                 <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit && !s.cloud_backup_key_mode) ? "disabled" : ""}>
-                   Choose Another Folder (Dropbox / Drive / NAS)…
-                 </button>
-               </div>`
-        }
-      </div>
-
-      <div class="card">
-        <h3>Backups, Export &amp; Import</h3>
-        <p>
-          Keep a safe backup copy on an external drive or cloud folder (already locked with your password), export a readable copy anytime, or bring in older notes.
-        </p>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
-          <button type="button" class="btn btn-gold" id="btnBackupVault">Back Up Everything…</button>
-          <button type="button" class="btn btn-primary" id="btnExportMd">Export Readable Copy (.md)…</button>
-        </div>
-        <div style="display:flex;flex-wrap:wrap;gap:10px;">
-          <button type="button" class="btn btn-sm" id="btnImportMd">Import Markdown / Obsidian…</button>
-          <button type="button" class="btn btn-sm" id="btnImportChatGpt">Import ChatGPT Export…</button>
-          <button type="button" class="btn btn-sm" id="btnImportClaude">Import Claude Export…</button>
-          <button type="button" class="btn btn-sm" id="btnImportVahren">Import Vahren Backup (.json)…</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3>Private On-Device AI &amp; Offline Voice</h3>
-        <p>
-          ${
-            ai && ai.available
-              ? `Connected privately to <strong>${esc(ai.active_model || "your on-device model")}</strong> strictly on your Mac. Zero words ever leave your computer.`
-              : `<strong>Built-in Guided Reflection Prompts are active</strong> with zero setup. Want deeper, personalized AI reflections or automatic offline voice-to-text? Download a verified open-weight model once below. After that, it runs 100% offline forever.`
-          }
-        </p>
-        ${
-          state.localModels && state.localModels.models
-            ? `<div style="display:flex;flex-direction:column;gap:10px;margin:14px 0;">
-                ${state.localModels.models
-                  .map((m) => {
-                    const isDownloading = state.downloadingModelId === m.id;
-                    const isRunning = state.localModels.running_model_id === m.id;
-                    const prog = isDownloading && state.downloadProgress ? state.downloadProgress : null;
-                    const isChat = m.kind === "chat_llm";
-                    let actionHtml = "";
-                    if (isDownloading) {
-                      actionHtml = `
-                        <div style="display:flex;align-items:center;gap:10px;width:100%;margin-top:8px;">
-                          <div class="strength-track" style="flex:1;"><div class="strength-fill" id="dlProgressFill" style="width:${prog ? prog.pct : 2}%;background:var(--gold);"></div></div>
-                          <span id="dlProgressLabel" style="font-family:var(--font-mono);font-size:12px;">${esc(fmtDownloadProgress(prog))}</span>
-                          <button type="button" class="btn btn-sm" id="btnCancelModelDl">Pause</button>
-                        </div>`;
-                    } else if (m.installed) {
-                      actionHtml = `
-                        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
-                          ${
-                            isChat
-                              ? isRunning
-                                ? `<span class="nav-tag emerald">● Running Offline</span>
-                                   <button type="button" class="btn btn-sm" id="btnStopManagedAi">Stop</button>`
-                                : `<button type="button" class="btn btn-gold btn-sm" data-start-model="${esc(m.id)}">Turn On Private AI</button>`
-                              : `<span class="nav-tag emerald">✓ Ready for Voice Notes</span>`
-                          }
-                          <span style="font-size:11.5px;color:var(--text-muted);">${esc(fmtBytes(m.disk_bytes))}${m.sha256_short ? ` · SHA-256 ${esc(m.sha256_short)}…` : ""}</span>
-                          <button type="button" class="btn btn-danger btn-sm" data-delete-model="${esc(m.id)}">Remove</button>
-                        </div>`;
-                    } else if ((m.partial_bytes || 0) > 0) {
-                      const pctSaved = Math.min(99, Math.round((m.partial_bytes * 100) / Math.max(1, m.approx_bytes)));
-                      actionHtml = `
-                        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;">
-                          <button type="button" class="btn btn-gold btn-sm" data-download-model="${esc(m.id)}" ${state.downloadingModelId ? "disabled" : ""}>
-                            Resume Download (${pctSaved}% · ${esc(fmtBytes(m.partial_bytes))} saved)
-                          </button>
-                          <button type="button" class="btn btn-danger btn-sm" data-discard-partial="${esc(m.id)}">Discard Partial</button>
-                        </div>`;
-                    } else {
-                      actionHtml = `
-                        <div style="margin-top:8px;">
-                          <button type="button" class="btn btn-primary btn-sm" data-download-model="${esc(m.id)}" ${state.downloadingModelId ? "disabled" : ""}>
-                            Download Once (${esc(fmtBytes(m.approx_bytes))} · 8x Parallel)
-                          </button>
-                        </div>`;
-                    }
-                    return `
-                      <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-base);">
-                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                          <strong>${esc(m.display_name)}</strong>
-                          ${m.recommended ? `<span class="nav-tag gold">Recommended</span>` : ""}
-                        </div>
-                        <div style="font-size:12.5px;color:var(--text-secondary);margin-top:3px;">${esc(m.tagline)}</div>
-                        ${actionHtml}
-                      </div>
-                    `;
-                  })
-                  .join("")}
-              </div>`
-            : ""
-        }
-        <div style="margin:14px 0;padding:13px 14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-base);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <strong>Bring Your Own Model (Any Local .gguf File)</strong>
-            ${
-              state.localModels && state.localModels.running_custom_model_name
-                ? `<span class="nav-tag emerald">● Running: ${esc(state.localModels.running_custom_model_name)}</span>`
-                : `<span class="nav-tag">100% Offline Metal</span>`
+                  : `<form id="airgapQrForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                       <input id="airgapPassInput" class="input" type="password" minlength="8" placeholder="One-time passphrase (8+ characters)" style="flex:1;min-width:220px;" required />
+                       <button type="submit" class="btn btn-gold btn-sm" ${state.airgapBusy ? "disabled" : ""}>${state.airgapBusy ? "Preparing…" : "Show Camera QR"}</button>
+                     </form>`
+                : state.transferOffer
+                  ? `<div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;">
+                       <div style="width:200px;height:200px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;">${state.transferOffer.qr_svg}</div>
+                       <div style="flex:1;min-width:200px;">
+                         <div class="mono-box" style="margin-bottom:10px;font-size:11.5px;">Single-use code (2 min) · ${state.transferOffer.entry_count} notes</div>
+                         <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                           <button type="button" class="btn btn-sm" id="btnCopyTransferUri">Copy Code</button>
+                           <button type="button" class="btn btn-danger btn-sm" id="btnStopTransfer">Stop</button>
+                         </div>
+                       </div>
+                     </div>`
+                  : `<button type="button" class="btn btn-gold btn-sm" id="btnStartTransfer" ${state.busy ? "disabled" : ""}>Show Wi-Fi QR for iPhone</button>`
             }
           </div>
-          <div style="font-size:12.5px;color:var(--text-secondary);margin-top:4px;">
-            Run any local GGUF model on your Mac (fine-tuned, coding, domain-specific, or community-modified) directly inside Vahren's bundled Metal engine with zero Ollama required.
+
+          <div class="card">
+            <h3>Home Box Sync &amp; LAN GPU</h3>
+            <p>Connect your self-hosted <code>vahren-node</code> over LAN or Tailscale to sync devices or run larger local models.</p>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:220px;"
+                     placeholder="http://127.0.0.1:18770"
+                     value="${esc(state.syncRelayDraft || (state.syncConfig && state.syncConfig.relay_url) || "")}" />
+              <button type="button" class="btn btn-sm" id="btnProbeRelay" ${state.syncBusy ? "disabled" : ""}>Test</button>
+            </div>
+            ${state.syncHealth ? `<div class="mono-box" style="margin-bottom:10px;">Connected: <strong>${esc(state.syncHealth.service)} v${esc(state.syncHealth.version)}</strong></div>` : ""}
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btnRunLiveSync" ${state.syncBusy ? "disabled" : ""}>Sync Now</button>
+              <button type="button" class="btn btn-sm" id="btnUploadBackupRelay" ${state.syncBusy ? "disabled" : ""}>Upload Snapshot</button>
+            </div>
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnSettingsLoadCustomGguf" ${state.busy ? "disabled" : ""}>
-              ${state.busy ? "Loading…" : "Load Custom .gguf File…"}
-            </button>
-            <button type="button" class="btn btn-sm" id="btnScanLocalGgufs" ${state.scanningLocalGgufs ? "disabled" : ""}>
-              ${state.scanningLocalGgufs ? "Scanning Mac…" : "Scan Existing Models on This Mac"}
-            </button>
+
+          <div class="card">
+            <h3>Travel Decoy &amp; 3-of-5 Recovery Envelopes</h3>
+            <p>Configure a separate decoy notebook password, or create 3-of-5 printable Shamir recovery envelopes for a Shared Folder.</p>
+            <form id="decoyConfigForm" style="margin-bottom:14px;">
+              <div class="field">
+                <label for="cfgRealPw">Main password</label>
+                <input id="cfgRealPw" class="input" type="password" required />
+              </div>
+              <div class="field">
+                <label for="cfgOldDecoyPw">Existing decoy password (optional)</label>
+                <input id="cfgOldDecoyPw" class="input" type="password" />
+              </div>
+              <div class="field">
+                <label for="cfgDecoyPw">New Travel Decoy password</label>
+                <input id="cfgDecoyPw" class="input" type="password" required />
+              </div>
+              <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Travel Decoy</button>
+                <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Open 3-of-5 Shared Folder…</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3>Proof Mode, Crypto-Shredding &amp; Vault Files</h3>
+            <div class="mono-box">
+              Vault: ${esc(s.db_path)}<br/>
+              Cipher: ${esc(s.kdf_summary)}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+              <button type="button" class="btn btn-sm" id="btnToggleProofMode">${isProof ? "Turn Off Proof Mode" : "Turn On Proof Mode (⌘I)"}</button>
+              <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
+              <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown (⌘⇧L)</button>
+            </div>
+            <form id="rekeyVaultForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;">
+              <input id="rekeyCurPw" class="input" type="password" placeholder="Current password to Re-Key & Compact" style="flex:1;min-width:220px;" required />
+              <button type="submit" class="btn btn-danger btn-sm" ${state.busy ? "disabled" : ""}>Re-Key &amp; Compact</button>
+            </form>
+            ${pulseHtml}
+          </div>
+
+          <div class="card" style="border-color:rgba(244,63,94,0.35);">
+            <h3 style="color:var(--rose);">Destroy This Vault</h3>
+            <p>Permanently wipes all wrapped keys, deletes the Touch ID KEK from Keychain, removes <code>vault.db</code>, and resets Vahren.</p>
+            <button type="button" class="btn btn-danger btn-sm" id="btnDestroyVaultSettings">Destroy Vault Permanently…</button>
+          </div>
+        </div>
+      </main>
+    `;
+  }
+
+  // Main Essentials Settings View (4 crisp cards + 1 Advanced drill-down row)
+  const afAvailable = Boolean(lm && lm.apple_foundation_available);
+  const recModelId = (lm && lm.recommended_model_id) || "qwen3-4b-q4";
+  const recModel = lm && lm.models ? lm.models.find((m) => m.id === recModelId) : null;
+  const installedChatModels = (lm && lm.models ? lm.models : []).filter((m) => m.kind === "chat_llm" && m.installed);
+  const activeAiSummary =
+    ai && ai.available
+      ? `Running locally: ${(lm && lm.running_custom_model_name) || ai.active_model || "Apple Silicon Metal"}`
+      : afAvailable
+        ? "Apple On-Device AI (0-Byte Offline)"
+        : "Not downloaded yet";
+
+  return `
+    <main class="panel-scroll">
+      <div class="settings-inner">
+        <h2 class="panel-title">Settings</h2>
+        <p class="panel-sub">Your vault lives privately on this Mac, never tracked and never uploaded without your opt-in.</p>
+
+        <div class="card">
+          <h3>Appearance &amp; Lock</h3>
+          <div class="settings-inline-row">
+            <div>
+              <strong>Theme</strong>
+              <small>Paper Light or Obsidian Dark</small>
+            </div>
+            <div class="mode-switch" role="group" aria-label="Appearance">
+              <button type="button" class="mode-btn" style="min-height:34px;padding:0 12px;" data-theme-val="paper" aria-pressed="${state.theme === "paper"}">Paper</button>
+              <button type="button" class="mode-btn" style="min-height:34px;padding:0 12px;" data-theme-val="dark" aria-pressed="${state.theme === "dark"}">Dark</button>
+            </div>
+          </div>
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>Auto-Lock</strong>
+              <small>Lock vault after inactivity</small>
+            </div>
+            <select id="idleLockSelect" class="select" style="width:auto;min-width:168px;min-height:36px;padding:6px 10px;">
+              <option value="5" ${s.idle_lock_minutes === 5 ? "selected" : ""}>5 minutes</option>
+              <option value="15" ${s.idle_lock_minutes === 15 ? "selected" : ""}>15 minutes</option>
+              <option value="30" ${s.idle_lock_minutes === 30 ? "selected" : ""}>30 minutes</option>
+              <option value="0" ${s.idle_lock_minutes === 0 ? "selected" : ""}>Manual only</option>
+            </select>
+          </div>
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>Touch ID Unlock</strong>
+              <small>${tid.enabled ? "Active via hardware-gated Keychain key" : "1-second unlock on this Mac"}</small>
+            </div>
             ${
-              state.localModels && state.localModels.running_custom_model_name
-                ? `<button type="button" class="btn btn-sm" id="btnStopCustomGguf">Stop</button>`
-                : ""
+              tid.entitled && (tid.enrolled || tid.user_presence)
+                ? tid.enabled
+                  ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnDisableTouchId">Turn Off</button>`
+                  : s.has_passphrase
+                    ? `<button type="button" class="btn btn-primary btn-sm" style="min-height:34px;" id="btnShowTouchIdPwForm">Turn On</button>`
+                    : `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" id="btnEnableTouchIdUnlocked">Turn On</button>`
+                : `<span class="nav-tag">Unavailable</span>`
             }
           </div>
+
           ${
-            Array.isArray(state.scannedLocalGgufs)
-              ? state.scannedLocalGgufs.length === 0
-                ? `<div style="font-size:12px;color:var(--text-muted);margin-top:10px;">No existing .gguf files found in LM Studio, Hugging Face cache, or Downloads.</div>`
-                : `<div style="display:flex;flex-direction:column;gap:6px;margin-top:10px;">
-                    ${state.scannedLocalGgufs
-                      .map(
-                        (item) => `
-                      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-surface);">
-                        <div style="min-width:0;flex:1;">
-                          <div style="font-size:12.5px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(item.display_name)}</div>
-                          <div style="font-size:11px;color:var(--text-muted);">${esc(item.source_label)} · ${esc(fmtBytes(item.size_bytes))}</div>
-                        </div>
-                        <button type="button" class="btn btn-primary btn-sm" data-start-scanned-gguf="${esc(item.token)}" ${state.busy ? "disabled" : ""}>Load</button>
-                      </div>
-                    `
-                      )
-                      .join("")}
-                  </div>`
+            !tid.enabled && s.has_passphrase && state.showTouchIdEnableForm
+              ? `<form id="enableTouchIdForm" style="display:flex;gap:8px;align-items:center;padding:8px 0 12px;">
+                   <input id="touchIdPw" class="input" type="password" placeholder="Enter your password once to enable Touch ID" style="flex:1;min-height:38px;" required />
+                   <button type="submit" class="btn btn-primary btn-sm" style="min-height:38px;">Enable</button>
+                 </form>`
               : ""
           }
-        </div>
-        ${modelPickerHtml}
-        <button type="button" class="btn btn-sm" id="btnProbeAi">Check for Local AI App (LM Studio / Ollama)</button>
-      </div>
 
-      <div class="card">
-        <h3>
-          Security &amp; Critical Updates (Sparkle)
-          ${
-            state.updater && state.updater.pending_version
-              ? `<span class="nav-tag ${state.updater.pending_is_critical ? "rose" : "gold"}" style="margin-left:6px;">${state.updater.pending_is_critical ? "Critical " : ""}v${esc(state.updater.pending_version)} Ready</span>`
-              : state.updater && state.updater.available
-                ? `<span class="nav-tag emerald" style="margin-left:6px;">Active · Zero Telemetry</span>`
-                : ""
-          }
-        </h3>
-        <p style="margin-bottom:12px;">
-          ${esc(
-            (state.updater && state.updater.detail) ||
-              "Checks a static EdDSA-signed feed at vahren.rall.digital/appcast.xml with zero tracking, zero cookies, and system profiling turned off."
-          )}
-        </p>
-        ${
-          state.updater && state.updater.available
-            ? `<label style="display:flex;align-items:center;gap:8px;margin:0 0 12px;font-size:13.5px;color:var(--text-primary);cursor:pointer;">
-                 <input type="checkbox" id="chkAutoCriticalUpdates" ${state.updater.automatic_checks && state.updater.automatic_downloads ? "checked" : ""} />
-                 <span>Automatically check for and install critical security updates</span>
-               </label>
-               <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;">
-                 <button type="button" class="btn btn-primary btn-sm" id="btnCheckUpdatesNow">Check for Updates…</button>
-                 <span style="font-size:12px;color:var(--text-muted);">
-                   EdDSA-verified · Apple-notarized · Profiling off${state.updater.last_check_iso ? ` · Last check: ${esc(state.updater.last_check_iso.slice(0, 16).replace("T", " "))} UTC` : ""}
-                 </span>
-               </div>`
-            : `<p style="margin:0;font-size:12.5px;color:var(--text-muted);">Open the signed <code>Vahren.app</code> bundle to run automatic Sparkle updates.</p>`
-        }
-      </div>
-
-      <details class="adv-details">
-        <summary>Advanced Protection (Home Box Sync, Manual Pairing, Travel Decoy, Proof Mode &amp; Vault Files)</summary>
-
-        <div class="card">
-          <h3>Home Box Sync &amp; Off-Device Encrypted Backup <span class="nav-tag" style="margin-left:6px;">Optional · Off by Default</span></h3>
-          <p>
-            Keep Vahren 100% offline, or connect to your own <strong>Home Box</strong> (<code>vahren-node</code>) or blind relay to sync across Mac &amp; iPhone and store an encrypted backup snapshot. Travel Decoy is structurally barred from syncing.
-          </p>
-          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-            <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:240px;"
-                   placeholder="http://127.0.0.1:18770 (Home Box URL)"
-                   value="${esc(state.syncRelayDraft || (state.syncConfig && state.syncConfig.relay_url) || "")}" />
-            <button type="button" class="btn btn-sm" id="btnProbeRelay" ${state.syncBusy ? "disabled" : ""}>Test Connection</button>
-          </div>
-          ${
-            state.syncHealth
-              ? `<div class="mono-box" style="margin-bottom:10px;">Connected: <strong>${esc(state.syncHealth.service)} v${esc(state.syncHealth.version)}</strong> · Streams: ${state.syncHealth.streams_count} · Encrypted Frames: ${state.syncHealth.frames_count} · Backups: ${state.syncHealth.backups_count}</div>`
-              : ""
-          }
-          ${
-            state.syncConfig
-              ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
-                   Synced Frames · Vault: ${state.syncConfig.inner_seq} · Shared Folder: ${state.syncConfig.family_seq}
-                   ${state.syncConfig.last_backup_utc ? ` · Last Backup: ${esc(state.syncConfig.last_backup_utc)}` : ""}
-                   ${state.syncConfig.estate_backup_id_hex ? `<br/>Family Backup ID: <code>${esc(state.syncConfig.estate_backup_id_hex.slice(0, 20))}…</code>` : ""}
-                 </div>`
-              : ""
-          }
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button type="button" class="btn btn-primary btn-sm" id="btnRunLiveSync" ${state.syncBusy ? "disabled" : ""}>${state.syncBusy ? "Syncing…" : "Sync Devices Now"}</button>
-            <button type="button" class="btn btn-gold btn-sm" id="btnUploadBackupRelay" ${state.syncBusy ? "disabled" : ""}>Upload Encrypted Backup Snapshot</button>
-            <button type="button" class="btn btn-sm" id="btnRefreshSyncConfig">Load Saved Sync Status</button>
-          </div>
-        </div>
-
-        <div class="card">
-          <h3>Two-Half Presence Splitting (Zero Dongle Required)</h3>
-          <p>
-            Optional extra layer on top of your quantum-resistant Mac vault: keep the second half of chosen notes on your own <code>vahren-node</code> Home Box (over LAN or Tailscale) or local companion, with zero dongle to carry. Toggle off your tunnel or leave home and split notes hold mathematically 0 bits on this Mac alone. Prefer air-gapped hardware? You can still pair a USB folder below.
-          </p>
-          <div class="mono-box">
-            Status: <strong>${
-              s.paired_token_dir
-                ? s.presence_kind === "remote"
-                  ? s.token_dir_connected
-                    ? `CONNECTED (Home Box / Companion · ${esc(s.paired_token_dir)})`
-                    : `DISCONNECTED (${esc(s.paired_token_dir)} · Sealed entries hidden)`
-                  : s.token_dir_connected
-                    ? `CONNECTED (USB Folder · ${esc(s.paired_token_dir)})`
-                    : `UNPLUGGED (USB Folder · Sealed entries hidden)`
-                : "Not paired (Standard Mac encryption active)"
-            }</strong> · Sealed entries: ${s.pbee_record_count}
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
-            <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanions" ${state.scanningCompanions || state.busy ? "disabled" : ""}>
-              ${state.scanningCompanions ? "Scanning Local Wi-Fi…" : "Scan Nearby iPhone / Home Box"}
+          <div class="settings-inline-row">
+            <div>
+              <strong>${s.has_passphrase ? "Password" : "Backup Password"}</strong>
+              <small>${s.has_passphrase ? "Update your vault passphrase" : "Add an optional password alongside Touch ID"}</small>
+            </div>
+            <button type="button" class="btn btn-sm" style="min-height:34px;" id="btnTogglePwSettingsForm">
+              ${state.showPasswordFormInSettings ? "Cancel" : s.has_passphrase ? "Change" : "Add Password"}
             </button>
-            <span style="font-size:12px;color:var(--ink-soft);">Auto-discovers iPhones running Mac Key (<code>_vahren-pbee._tcp</code>) on the same Wi-Fi.</span>
           </div>
+
           ${
-            state.discoveredCompanions.length
-              ? `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
-                  ${state.discoveredCompanions
-                    .map(
-                      (c) => `
-                    <div class="mono-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0;">
-                      <div>
-                        <strong>${esc(c.name)}</strong> <span style="opacity:.75;">(${esc(c.service_kind)})</span><br/>
-                        <span style="font-size:12px;opacity:.8;">${esc(c.endpoint_url)}${c.reachable ? " · Ready" : " · Responding via Bonjour"}</span>
-                      </div>
-                      <button type="button" class="btn btn-gold btn-sm" data-pair-companion-url="${esc(c.endpoint_url)}" ${state.busy ? "disabled" : ""}>Pair 1-Click</button>
-                    </div>`
-                    )
-                    .join("")}
-                </div>`
-              : state.scannedCompanionsOnce && !state.scanningCompanions
-                ? `<div class="mono-box" style="margin-bottom:12px;opacity:.85;">No nearby iPhone Mac Key detected yet. Open Vahren on your iPhone, tap <strong>Mac Key -> Activate Mac Presence Key</strong> on the same Wi-Fi, then scan again, or paste its address below.</div>`
-                : ""
+            state.showPasswordFormInSettings
+              ? s.has_passphrase
+                ? `<form id="changePwForm" style="padding-top:10px;">
+                     <div class="field"><label for="chgCurPw">Current password</label><input id="chgCurPw" class="input" type="password" required /></div>
+                     <div class="field"><label for="chgNewPw">New password (6+ characters)</label><input id="chgNewPw" class="input" type="password" required /></div>
+                     <button type="submit" class="btn btn-primary btn-sm" ${state.busy ? "disabled" : ""}>Update Password</button>
+                   </form>`
+                : `<form id="setInitialPwForm" style="padding-top:10px;">
+                     <div class="field"><label for="initBackupPw">Backup password (6+ characters)</label><input id="initBackupPw" class="input" type="password" autocomplete="off" placeholder="Try 3 or 4 words" required /></div>
+                     <div class="field"><label for="initBackupPwConfirm">Repeat backup password</label><input id="initBackupPwConfirm" class="input" type="password" autocomplete="off" required /></div>
+                     <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Backup Password</button>
+                   </form>`
+              : ""
           }
-          <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;">
-            <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Home Box or Tailscale IP)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : state.syncConfig && state.syncConfig.relay_url ? state.syncConfig.relay_url : "")}" style="flex:1;min-width:240px;" required />
-            <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Pair Home Box / Companion</button>
-          </form>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button type="button" class="btn btn-sm" id="btnPairToken">Or Pair USB Drive / Folder…</button>
-            ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachToken">Unpair Presence…</button>` : ""}
-          </div>
         </div>
 
         <div class="card">
-          <h3>Travel Decoy Notebook</h3>
-          <p>
-            Set a separate password that opens a plain everyday notebook (Notes / Packing / Recipes) with zero indication that your private journal exists.
-          </p>
-          <form id="decoyConfigForm">
-            <div class="field">
-              <label for="cfgRealPw">Your main password</label>
-              <input id="cfgRealPw" class="input" type="password" required />
+          <h3>Backup &amp; Sync</h3>
+          <div class="settings-inline-row">
+            <div>
+              <strong>iCloud Drive E2EE Sync ${s.icloud_folder_path ? `<span class="nav-tag emerald" style="margin-left:6px;">Active</span>` : ""}</strong>
+              <small>${s.icloud_folder_path ? (s.icloud_last_sync_utc ? `Last synced ${s.icloud_last_sync_utc.slice(0, 19).replace("T", " ")} UTC` : "Encrypted Mac & iPhone sync active") : "Sync encrypted chats & notes across your Mac and iPhone"}</small>
             </div>
-            <div class="field">
-              <label for="cfgOldDecoyPw">Existing Travel Decoy password (leave blank if first time)</label>
-              <input id="cfgOldDecoyPw" class="input" type="password" />
+            ${
+              s.icloud_folder_path
+                ? `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" id="btnSyncIcloudNow" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Syncing…" : "Sync Now"}</button>`
+                : `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" id="btnEnableIcloudDefault" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Setting up…" : "Turn On"}</button>`
+            }
+          </div>
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>1-Page Backup Key ${s.has_recovery_kit ? `<span class="nav-tag emerald" style="margin-left:6px;">Saved</span>` : ""}</strong>
+              <small>24 recovery words printed offline so you never get locked out</small>
             </div>
-            <div class="field">
-              <label for="cfgDecoyPw">New Travel Decoy password</label>
-              <input id="cfgDecoyPw" class="input" type="password" required />
+            <button type="button" class="btn btn-sm" style="min-height:34px;" id="btnShowInlineKit">${s.has_recovery_kit ? "View / Print" : "Create Key"}</button>
+          </div>
+          ${inlineKitHtml}
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>More backup options</strong>
+              <small>2-of-2 Zero-Apple Split Key, custom folder, manual backup file</small>
             </div>
-            <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Travel Decoy Password</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h3>Emergency Lockdown &amp; Cryptographic Proof Mode</h3>
-          <p>
-            <strong>Emergency Lockdown (⌘⇧L):</strong> Immediately locks Vahren <em>and</em> deletes the Touch ID KEK from macOS Data Protection Keychain (<code>SecItemDelete</code>) plus its local wrap so only your memorized password can unlock it.<br/>
-            <strong>Proof Mode (⌘I):</strong> Inspect raw encrypted SQLite bucket tags, XChaCha20 nonces, and 512-byte padded ciphertext live inside the editor.
-          </p>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;">
-            <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown Now (⌘⇧L)</button>
-            <button type="button" class="btn btn-sm" id="btnToggleProofMode">${isProof ? "Turn Off Proof Mode" : "Turn On Proof Mode (⌘I)"}</button>
+            <button type="button" class="btn btn-sm" style="min-height:34px;" data-settings-page="backup-more">Open ${svgIcon("chevron-right", 14)}</button>
           </div>
         </div>
 
         <div class="card">
-          <h3>Crypto-Shredding: Re-Key &amp; Compact Vault</h3>
-          <p>
-            Deleting a single note removes it logically from SQLite (<code>PRAGMA secure_delete = ON</code>), which does <em>not</em> erase old APFS snapshots or SSD wear-leveled blocks. To crypto-shred deleted items, rotate your vault's cryptographic roots: Vahren generates brand-new keys, re-encrypts only surviving notes into a compacted database, and invalidates old keys. <em>You will need to print a fresh Backup Key and fresh Family Envelopes afterward.</em>
-          </p>
-          <form id="rekeyVaultForm" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <input id="rekeyCurPw" class="input" type="password" placeholder="Current password to confirm Re-Key &amp; Compact" style="flex:1;min-width:240px;" required />
-            <button type="submit" class="btn btn-danger btn-sm" ${state.busy ? "disabled" : ""}>Re-Key &amp; Compact Vault</button>
-          </form>
+          <h3>Private AI</h3>
+          <div class="settings-inline-row">
+            <div>
+              <strong>Active Engine</strong>
+              <small>${esc(activeAiSummary)}</small>
+            </div>
+            ${
+              state.downloadingModelId
+                ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnCancelModelDl">Pause Download</button>`
+                : ai && ai.available
+                  ? `<button type="button" class="btn btn-sm" style="min-height:34px;" id="btnStopManagedAi">Stop</button>`
+                  : installedChatModels.length > 0
+                    ? `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" data-start-model="${esc(installedChatModels[0].id)}">Start Model</button>`
+                    : `<button type="button" class="btn btn-gold btn-sm" style="min-height:34px;" data-download-model="${esc(recModelId)}">Upgrade (${esc(recModel ? fmtBytes(recModel.approx_bytes) : "2.5 GB")})</button>`
+            }
+          </div>
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>All models &amp; custom .gguf</strong>
+              <small>Qwen 3 sizes, offline voice transcription, local model scanner</small>
+            </div>
+            <button type="button" class="btn btn-sm" style="min-height:34px;" data-settings-page="ai-models">Manage ${svgIcon("chevron-right", 14)}</button>
+          </div>
         </div>
 
         <div class="card">
-          <h3>Vault File, JSON Export &amp; Local Stats</h3>
-          <div class="mono-box">
-            Vault File: ${esc(s.db_path)}<br/>
-            Cipher: ${esc(s.kdf_summary)}
+          <h3>Privacy &amp; Updates</h3>
+          <div class="settings-inline-row">
+            <div>
+              <strong>Automatic Security Updates</strong>
+              <small>EdDSA-signed feed, zero telemetry or profiling</small>
+            </div>
+            ${
+              state.updater && state.updater.available
+                ? `<div style="display:flex;align-items:center;gap:10px;">
+                     <input type="checkbox" id="chkAutoCriticalUpdates" aria-label="Automatic critical security updates" ${state.updater.automatic_checks && state.updater.automatic_downloads ? "checked" : ""} />
+                     <button type="button" class="btn btn-sm" style="min-height:34px;" id="btnCheckUpdatesNow">Check Now</button>
+                   </div>`
+                : `<span class="nav-tag">Signed App Only</span>`
+            }
           </div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
-            <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
-            <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault File…</button>
-            <button type="button" class="btn btn-sm" id="btnExportJson">Export Raw JSON…</button>
-            <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">3-of-5 Shared Recovery Folder…</button>
+
+          <div class="settings-inline-row">
+            <div>
+              <strong>How Your Privacy Works</strong>
+              <small>60-second plain-English guide to Vahren's zero-cloud walls</small>
+            </div>
+            <button type="button" class="btn btn-sm" style="min-height:34px;" id="btnPrivacyGuideSettings">Read Guide</button>
           </div>
-          ${pulseHtml}
         </div>
 
-        <div class="card" style="border-color:rgba(244,63,94,0.4);">
-          <h3 style="color:var(--rose);">Danger Zone · Destroy This Vault</h3>
-          <p>
-            Permanently crypto-shreds all wrapped header keys, deletes the Touch ID KEK from macOS Keychain, wipes <code>vault.db</code> (plus <code>-wal</code> / <code>-shm</code>), and resets Vahren to first launch. <strong>Cannot be undone</strong> unless you saved an external backup.
-          </p>
-          <button type="button" class="btn btn-danger btn-sm" id="btnDestroyVaultSettings">Destroy This Vault Permanently…</button>
-        </div>
-      </details>
+        <button type="button" class="settings-nav-row" data-settings-page="advanced">
+          <div>
+            <strong>Advanced &amp; High-Security</strong>
+            <span>Imports, Paired Phone, Offline Phone, Home Box GPU, Travel Decoy, 3-of-5 Envelopes, Proof Mode &amp; Destroy Vault</span>
+          </div>
+          ${svgIcon("chevron-right", 18)}
+        </button>
+      </div>
     </main>
   `;
 }
@@ -4723,13 +4793,15 @@ function bindAuthEvents() {
   document.getElementById("btnCreateWithTouchId")?.addEventListener("click", async () => {
     state.authError = "";
     state.busy = true;
+    state.openPopover = null;
     render();
     try {
       await invoke("create_sanctuary_with_touchid");
       state.busy = false;
       state.onboardingPassphrase = null;
       state.onboardingKit = null;
-      state.onboardingStep = 2;
+      state.onboardingStep = null;
+      state.activeTab = "chat";
       lastActivityMs = Date.now();
       await refreshStatusAndView();
     } catch (err) {
@@ -4737,6 +4809,17 @@ function bindAuthEvents() {
       state.authError = String(err);
       render();
     }
+  });
+
+  document.getElementById("btnToggleAuthRestore")?.addEventListener("click", () => {
+    state.openPopover = state.openPopover === "auth-restore" ? null : "auth-restore";
+    render();
+  });
+
+  document.getElementById("btnShowPwUnlock")?.addEventListener("click", () => {
+    state.showPasswordUnlock = true;
+    render();
+    document.getElementById("unlockPw")?.focus();
   });
 
   document.getElementById("btnOpenTouchIdSettings")?.addEventListener("click", async () => {
@@ -4787,9 +4870,10 @@ function bindAuthEvents() {
         }
       }
       state.busy = false;
-      state.onboardingPassphrase = enabledNow ? null : realPw;
+      state.onboardingPassphrase = null;
       state.onboardingKit = null;
-      state.onboardingStep = 2;
+      state.onboardingStep = null;
+      state.activeTab = "chat";
       lastActivityMs = Date.now();
       await refreshStatusAndView();
     } catch (err) {
@@ -4969,9 +5053,29 @@ function bindWorkspaceEvents() {
     render();
   });
 
+  document.getElementById("btnNudgeIcloud")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.icloudSyncBusy = true;
+    render();
+    try {
+      const [status, report] = await invoke("enable_icloud_sync_default");
+      state.status = status;
+      state.icloudLastReport = report;
+      state.icloudSyncBusy = false;
+      await refreshIcloudProbe();
+      showToast("iCloud Drive encrypted backup is active.", "success");
+      render();
+    } catch (err) {
+      state.icloudSyncBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+
   document.getElementById("btnBannerBackupKey")?.addEventListener("click", async () => {
     await flushSaveSilent();
     state.activeTab = "settings";
+    state.settingsPage = "main";
     try {
       state.inlineRecoveryKit = await invoke("generate_recovery_kit_inline");
       state.status = await invoke("vault_status");
@@ -4983,19 +5087,67 @@ function bindWorkspaceEvents() {
     render();
   });
 
-  document.getElementById("btnBannerAddPw")?.addEventListener("click", async () => {
-    await flushSaveSilent();
-    state.activeTab = "settings";
-    try {
-      state.touchId = await invoke("touchid_status");
-      state.updater = await invoke("updater_status");
-    } catch {}
-    render();
-    document.getElementById("initBackupPw")?.focus();
-  });
-
   document.getElementById("btnBannerDismiss")?.addEventListener("click", () => {
     state.dismissedBackupBanner = true;
+    saveBoolPref("vahren_dismissed_safety_nudge", true);
+    render();
+  });
+
+  document.querySelectorAll("[data-settings-page]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.settingsPage = btn.getAttribute("data-settings-page") || "main";
+      state.openPopover = null;
+      render();
+    });
+  });
+
+  document.getElementById("btnTogglePwSettingsForm")?.addEventListener("click", () => {
+    state.showPasswordFormInSettings = !state.showPasswordFormInSettings;
+    render();
+  });
+
+  document.getElementById("btnShowTouchIdPwForm")?.addEventListener("click", () => {
+    state.showTouchIdEnableForm = !state.showTouchIdEnableForm;
+    render();
+  });
+
+  document.getElementById("btnToggleNoteList")?.addEventListener("click", () => {
+    state.noteListCollapsed = !state.noteListCollapsed;
+    state.openPopover = null;
+    render();
+  });
+
+  document.getElementById("btnVaultPlusMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === "vault-plus" ? null : "vault-plus";
+    render();
+  });
+
+  document.getElementById("btnVaultMoreMenu")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === "vault-more" ? null : "vault-more";
+    render();
+  });
+
+  document.getElementById("btnToggleVaultDetails")?.addEventListener("click", () => {
+    state.vaultDetailsOpen = !state.vaultDetailsOpen;
+    state.openPopover = null;
+    render();
+  });
+
+  document.getElementById("btnOpenReflectBar")?.addEventListener("click", () => {
+    state.showVaultReflectBar = true;
+    state.openPopover = null;
+    render();
+  });
+
+  document.getElementById("btnCloseReflectBar")?.addEventListener("click", () => {
+    state.showVaultReflectBar = false;
+    render();
+  });
+
+  document.getElementById("btnCloseMemoryDrawer")?.addEventListener("click", () => {
+    state.memoryDrawerOpen = false;
     render();
   });
 
@@ -5003,6 +5155,8 @@ function bindWorkspaceEvents() {
     btn.addEventListener("click", async () => {
       await flushSaveSilent();
       state.activeTab = btn.getAttribute("data-tab");
+      state.openPopover = null;
+      if (state.activeTab === "settings") state.settingsPage = "main";
       if (state.activeTab === "family-estate") state.familySubTab = "notes";
       state.listSubView = "active";
       state.selectedId = null;
@@ -5260,9 +5414,15 @@ function bindWorkspaceEvents() {
     });
   });
 
-  // Attachments & offline audio playback
-  document.getElementById("btnAttachFile")?.addEventListener("click", async () => {
-    await flushSaveSilent();
+  // Attachments & offline audio playback (auto-saves draft if attaching to a brand-new note)
+  const attachFileAction = async () => {
+    state.openPopover = null;
+    if (!state.selectedId) {
+      if (!state.draftTitle.trim()) state.draftTitle = `Note ${fmtShortDay()}`;
+      await saveActiveEntry();
+    } else {
+      await flushSaveSilent();
+    }
     if (!state.selectedId) return;
     try {
       const meta = await invoke("attach_file_dialog", {
@@ -5278,7 +5438,9 @@ function bindWorkspaceEvents() {
     } catch (err) {
       showToast(String(err), "error");
     }
-  });
+  };
+  document.getElementById("btnAttachFile")?.addEventListener("click", attachFileAction);
+  document.getElementById("btnAttachFileInline")?.addEventListener("click", attachFileAction);
   document.querySelectorAll("[data-play-att]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-play-att");
@@ -6166,6 +6328,7 @@ function bindWorkspaceEvents() {
     try {
       await invoke("change_passphrase", { currentPassphrase: cur, newPassphrase: next });
       state.busy = false;
+      state.showPasswordFormInSettings = false;
       state.touchId = await invoke("touchid_status").catch(() => state.touchId);
       showToast("Password updated. Your Family Envelopes still work with no changes needed.", "success");
       render();
@@ -6911,6 +7074,15 @@ document.addEventListener("keydown", (e) => {
         document.getElementById("entryTitle")?.focus();
       });
     }
+  }
+});
+
+document.addEventListener("click", (e) => {
+  if (!state.openPopover) return;
+  if (state.openPopover === "auth-restore") return;
+  if (!e.target.closest(".popover-anchor")) {
+    state.openPopover = null;
+    render();
   }
 });
 

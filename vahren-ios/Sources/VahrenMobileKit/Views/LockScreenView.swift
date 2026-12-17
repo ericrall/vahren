@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// Progressive first-launch welcome (1-tap Face ID or guided passphrase) and clean Day-2 unlock screen.
+/// Stage 0 ultra-clean first-launch welcome (1-tap Face ID) and returning unlock screen.
 public struct LockScreenView: View {
     @Bindable private var store: SanctuaryStore
     @State private var passphrase = ""
     @State private var isRevealed = false
     @State private var showPassphraseCreate = false
     @State private var showPassphraseUnlock = false
+    @State private var showRestoreSheet = false
     @State private var showUniversalScan = false
-    @State private var showTransferRestoreSheet = false
+    @State private var showRestoreActions = false
     @State private var splitRestoreCode = ""
     @FocusState private var unlockFieldFocused: Bool
 
@@ -25,29 +26,34 @@ public struct LockScreenView: View {
     public var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 22) {
-                    Spacer(minLength: 28)
+                VStack(spacing: 24) {
+                    Spacer(minLength: 52)
 
                     ZStack {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(SanctuaryTheme.vaultGold.opacity(0.14))
-                            .frame(width: 84, height: 84)
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(SanctuaryTheme.vaultGold.opacity(0.12))
+                            .frame(width: 68, height: 68)
                         Image(systemName: "shield.lefthalf.filled")
-                            .font(.system(size: 40, weight: .medium))
+                            .font(.system(size: 32, weight: .medium))
                             .foregroundStyle(SanctuaryTheme.vaultGold)
                     }
                     .accessibilityHidden(true)
 
                     VStack(spacing: 8) {
                         Text(store.isInitialized ? "Welcome back." : "Welcome to Vahren.")
-                            .font(.largeTitle.weight(.semibold))
+                            .font(.system(.largeTitle, design: .serif).weight(.semibold))
                             .foregroundStyle(SanctuaryTheme.inkPrimary)
 
-                        Text("Your digital home, with real walls.")
-                            .font(.subheadline)
-                            .foregroundStyle(SanctuaryTheme.inkSecondary)
-                            .multilineTextAlignment(.center)
+                        Text(
+                            store.isInitialized
+                                ? "Your private vault is locked."
+                                : "Private AI and encrypted notes, wholly on your iPhone."
+                        )
+                        .font(.subheadline)
+                        .foregroundStyle(SanctuaryTheme.inkSecondary)
+                        .multilineTextAlignment(.center)
                     }
+                    .padding(.horizontal, 12)
 
                     if !store.isInitialized {
                         firstLaunchSection
@@ -56,29 +62,33 @@ public struct LockScreenView: View {
                         returningUnlockSection
                             .padding(.horizontal, 20)
                     }
-
-                    VStack(spacing: 6) {
-                        Text("Wholly on your iPhone · ChaCha20-Poly1305 encryption")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(SanctuaryTheme.inkSecondary)
-                        Text("Open-source Apache-2.0 · No account required")
-                            .font(.caption2)
-                            .foregroundStyle(SanctuaryTheme.inkSecondary)
-                    }
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 14)
                 }
                 .padding()
             }
             .background(SanctuaryTheme.paperBackground.ignoresSafeArea())
+            .confirmationDialog(
+                "Restore Existing Vault",
+                isPresented: $showRestoreActions,
+                titleVisibility: .visible
+            ) {
+                Button("Scan QR from Mac or iPhone") {
+                    store.errorMessage = nil
+                    showUniversalScan = true
+                }
+                Button("Restore from Backup File or 24 Words") {
+                    store.errorMessage = nil
+                    showRestoreSheet = true
+                }
+                Button("Cancel", role: .cancel) {}
+            }
             .sheet(isPresented: $showUniversalScan) {
                 UniversalQRScannerSheet(store: store) {
                     showUniversalScan = false
                 }
             }
-            .sheet(isPresented: $showTransferRestoreSheet) {
+            .sheet(isPresented: $showRestoreSheet) {
                 RestoreAndTransferSheet(store: store) {
-                    showTransferRestoreSheet = false
+                    showRestoreSheet = false
                 }
             }
         }
@@ -86,27 +96,13 @@ public struct LockScreenView: View {
 
     @ViewBuilder
     private var firstLaunchSection: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             if !store.coldSanctuaryMode && store.icloudProbe.backupKeyFound {
                 icloudVaultDetectedCard
             }
 
             if authenticator.isBiometryAvailable() && !showPassphraseCreate {
-                VStack(spacing: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Encrypted locally on this iPhone only", systemImage: "lock.shield.fill")
-                        Label("Hardware \(authenticator.biometryLabel()) key in Apple Secure Enclave", systemImage: biometryIcon)
-                        Label("Zero cloud account, zero tracking, zero ads", systemImage: "hand.raised.fill")
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(SanctuaryTheme.inkSecondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(SanctuaryTheme.cardBackground)
-                    )
-
+                VStack(spacing: 16) {
                     if let error = store.errorMessage {
                         Text(error)
                             .font(.footnote)
@@ -119,11 +115,11 @@ public struct LockScreenView: View {
                     } label: {
                         HStack(spacing: 8) {
                             if store.isAuthenticating {
-                                ProgressView().tint(.black)
+                                ProgressView().tint(.white)
                             } else {
                                 Image(systemName: biometryIcon)
                             }
-                            Text(store.isAuthenticating ? "Creating Vault..." : "Create My Vault with \(authenticator.biometryLabel())")
+                            Text(store.isAuthenticating ? "Securing Vault..." : "Continue with \(authenticator.biometryLabel())")
                                 .font(.headline)
                         }
                         .frame(maxWidth: .infinity)
@@ -134,33 +130,28 @@ public struct LockScreenView: View {
                     .tint(SanctuaryTheme.vaultGold)
                     .disabled(store.isAuthenticating)
 
-                    Button("Or create with a passphrase instead") {
-                        store.errorMessage = nil
-                        showPassphraseCreate = true
+                    HStack(spacing: 14) {
+                        Button("Use Passphrase") {
+                            store.errorMessage = nil
+                            showPassphraseCreate = true
+                        }
+                        .foregroundStyle(SanctuaryTheme.inkSecondary)
+
+                        Text("·")
+                            .foregroundStyle(SanctuaryTheme.inkSecondary.opacity(0.6))
+                            .accessibilityHidden(true)
+
+                        Button("Restore") {
+                            store.errorMessage = nil
+                            showRestoreActions = true
+                        }
+                        .foregroundStyle(SanctuaryTheme.inkSecondary)
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(SanctuaryTheme.vaultGold)
                     .padding(.top, 4)
-
-                    Button {
-                        store.errorMessage = nil
-                        showUniversalScan = true
-                    } label: {
-                        Label("Scan QR to Move Existing Vault", systemImage: "qrcode.viewfinder")
-                            .font(.subheadline.weight(.medium))
-                    }
-                    .foregroundStyle(SanctuaryTheme.vaultGold)
-                    .padding(.top, 2)
-
-                    Button("Or restore from backup file / 24 words") {
-                        store.errorMessage = nil
-                        showTransferRestoreSheet = true
-                    }
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(SanctuaryTheme.inkSecondary)
                 }
             } else {
-                VStack(spacing: 12) {
+                VStack(spacing: 14) {
                     PassphraseSetupView(
                         store: store,
                         mode: .createNewVault,
@@ -176,13 +167,17 @@ public struct LockScreenView: View {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .fill(SanctuaryTheme.cardBackground)
                     )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .stroke(SanctuaryTheme.borderSubtle, lineWidth: 1)
+                    )
 
-                    Button("Transfer or Restore Existing Vault") {
+                    Button("Restore Existing Vault") {
                         store.errorMessage = nil
-                        showTransferRestoreSheet = true
+                        showRestoreActions = true
                     }
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(SanctuaryTheme.vaultGold)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(SanctuaryTheme.inkSecondary)
                 }
             }
         }
@@ -200,14 +195,8 @@ public struct LockScreenView: View {
                     .foregroundStyle(SanctuaryTheme.inkPrimary)
             }
 
-            if let fp = probe.backupKeyFingerprint {
-                Text("KEY FP \(fp) · \(probe.frameCount) encrypted sync frame\(probe.frameCount == 1 ? "" : "s")")
-                    .font(.caption.monospaced())
-                    .foregroundStyle(SanctuaryTheme.inkSecondary)
-            }
-
             if probe.backupKeyEvicted {
-                Text("Your encrypted Backup Key file is downloading from iCloud Drive now. Wait a moment and tap Check Again.")
+                Text("Your encrypted Backup Key is downloading from iCloud Drive. Wait a moment and check again.")
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.inkSecondary)
                 Button("Check Again") {
@@ -216,7 +205,7 @@ public struct LockScreenView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
             } else if probe.backupKeyMode == .icloudKeychainE2ee && probe.keychainKeyAvailable {
-                Text("Your Apple iCloud Keychain E2EE unlock key is ready on this iPhone. Restore and sync your Mac notes in 1 tap.")
+                Text("Your encrypted vault and iCloud Backup Key are ready on this iPhone.")
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.inkSecondary)
 
@@ -229,7 +218,7 @@ public struct LockScreenView: View {
                         } else {
                             Image(systemName: "key.icloud.fill")
                         }
-                        Text(store.isAuthenticating ? "Restoring & Syncing..." : "Restore & Unlock with iCloud Keychain")
+                        Text(store.isAuthenticating ? "Restoring..." : "Restore & Unlock")
                             .font(.subheadline.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
@@ -239,11 +228,11 @@ public struct LockScreenView: View {
                 .tint(SanctuaryTheme.familySage)
                 .disabled(store.isAuthenticating)
             } else if probe.backupKeyMode == .split2Of2ZeroApple {
-                Text("2-of-2 Split Cloud Half detected in iCloud Drive / Vahren. Paste your saved VHRN-K2-... Personal Half to restore and sync.")
+                Text("Paste your saved VHRN-K2-... Personal Half to restore on this iPhone.")
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.inkSecondary)
 
-                TextField("VHRN-K2-XXXXXX-XXXXXX-...", text: $splitRestoreCode)
+                TextField("VHRN-K2-...", text: $splitRestoreCode)
                     .font(.system(.footnote, design: .monospaced))
                     .textFieldStyle(.roundedBorder)
                     .autocorrectionDisabled()
@@ -260,9 +249,9 @@ public struct LockScreenView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if store.isAuthenticating {
-                            ProgressView().tint(.black)
+                            ProgressView().tint(.white)
                         }
-                        Text(store.isAuthenticating ? "Unlocking..." : "Restore & Unlock with 2-of-2 Split Key")
+                        Text(store.isAuthenticating ? "Unlocking..." : "Restore & Unlock")
                             .font(.subheadline.weight(.semibold))
                     }
                     .frame(maxWidth: .infinity)
@@ -272,10 +261,10 @@ public struct LockScreenView: View {
                 .tint(SanctuaryTheme.vaultGold)
                 .disabled(splitRestoreCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.isAuthenticating)
             } else {
-                Text("Your iCloud Keychain unlock key has not synced to this iPhone yet. Make sure Settings -> Apple Account -> iCloud -> Passwords & Keychain is turned on.")
+                Text("Turn on Settings -> Apple Account -> iCloud -> Passwords & Keychain to restore in one tap.")
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.inkSecondary)
-                Button("Check iCloud Keychain Again") {
+                Button("Check Again") {
                     Task { await store.refreshICloudProbe() }
                 }
                 .buttonStyle(.bordered)
@@ -290,7 +279,7 @@ public struct LockScreenView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(SanctuaryTheme.familySage.opacity(0.45), lineWidth: 1.2)
+                .stroke(SanctuaryTheme.familySage.opacity(0.4), lineWidth: 1)
         )
     }
 
@@ -317,7 +306,7 @@ public struct LockScreenView: View {
                 } label: {
                     HStack(spacing: 8) {
                         if store.isAuthenticating {
-                            ProgressView().tint(.black)
+                            ProgressView().tint(.white)
                         } else {
                             Image(systemName: biometryIcon)
                         }
@@ -333,13 +322,13 @@ public struct LockScreenView: View {
                 .disabled(store.isAuthenticating)
 
                 if store.hasPassphrase {
-                    Button("Unlock with Passphrase") {
+                    Button("Enter Passphrase") {
                         store.errorMessage = nil
                         showPassphraseUnlock = true
                         unlockFieldFocused = true
                     }
                     .font(.subheadline.weight(.medium))
-                    .foregroundStyle(SanctuaryTheme.vaultGold)
+                    .foregroundStyle(SanctuaryTheme.inkSecondary)
                     .padding(.top, 4)
                 }
             } else {
@@ -367,6 +356,7 @@ public struct LockScreenView: View {
                     } label: {
                         Image(systemName: isRevealed ? "eye.slash" : "eye")
                             .foregroundStyle(SanctuaryTheme.inkSecondary)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .accessibilityLabel(isRevealed ? "Hide passphrase" : "Show passphrase")
                 }
@@ -374,9 +364,9 @@ public struct LockScreenView: View {
                 Button(action: submitUnlock) {
                     HStack(spacing: 8) {
                         if store.isAuthenticating {
-                            ProgressView().tint(.black)
+                            ProgressView().tint(.white)
                         }
-                        Text(store.isAuthenticating ? "Unlocking..." : "Unlock Vahren")
+                        Text(store.isAuthenticating ? "Unlocking..." : "Unlock")
                             .font(.headline)
                     }
                     .frame(maxWidth: .infinity)
@@ -388,15 +378,14 @@ public struct LockScreenView: View {
                 .disabled(passphrase.isEmpty || store.isAuthenticating)
 
                 if store.isFaceIdEnabled {
-                    Button {
+                    Button("Unlock with \(authenticator.biometryLabel())", systemImage: biometryIcon) {
                         store.errorMessage = nil
                         showPassphraseUnlock = false
                         Task { await store.unlockWithBiometrics() }
-                    } label: {
-                        Label("Unlock with \(authenticator.biometryLabel())", systemImage: biometryIcon)
-                            .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(SanctuaryTheme.inkSecondary)
+                    .padding(.top, 2)
                 }
             }
 
@@ -404,15 +393,13 @@ public struct LockScreenView: View {
                 && store.icloudProbe.backupKeyFound
                 && store.icloudProbe.backupKeyMode == .icloudKeychainE2ee
                 && store.icloudProbe.keychainKeyAvailable {
-                Button {
+                Button("Unlock with iCloud Backup Key", systemImage: "key.icloud.fill") {
                     Task { _ = await store.restoreFromICloudKeychain() }
-                } label: {
-                    Label("Unlock with iCloud Backup Key", systemImage: "key.icloud.fill")
-                        .font(.subheadline.weight(.medium))
-                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(SanctuaryTheme.inkSecondary)
                 .disabled(store.isAuthenticating)
+                .padding(.top, 4)
             }
         }
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Full-screen note editor supporting create, edit, and tag management.
+/// Borderless editorial note editor with optional progressive tags and contextual QR handoff.
 public struct EntryEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Bindable private var store: SanctuaryStore
@@ -10,7 +10,9 @@ public struct EntryEditorView: View {
     @State private var title: String
     @State private var bodyText: String
     @State private var tagsText: String
+    @State private var showTagsField: Bool
     @State private var opticalNotePayload: Data?
+    @State private var showOpticalSheet = false
     @State private var opticalError: String?
 
     public init(
@@ -28,72 +30,112 @@ public struct EntryEditorView: View {
         _bodyText = State(initialValue: existingEntry?.body ?? initialBody)
         let tags = existingEntry?.tags ?? initialTags
         _tagsText = State(initialValue: tags.joined(separator: ", "))
+        _showTagsField = State(initialValue: !tags.isEmpty)
+    }
+
+    private var isBlank: Bool {
+        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     public var body: some View {
-        Form {
-            Section("Title") {
-                TextField("Give this note a title...", text: $title)
-                    .font(.headline)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("Title", text: $title, axis: .vertical)
+                    .font(.system(.title, design: .serif).weight(.semibold))
+                    .foregroundStyle(SanctuaryTheme.inkPrimary)
 
-            Section("Tags (optional, comma-separated)") {
-                TextField("health, work, personal", text: $tagsText)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-            }
+                if showTagsField {
+                    HStack(spacing: 8) {
+                        Image(systemName: "tag")
+                            .font(.caption)
+                            .foregroundStyle(SanctuaryTheme.inkSecondary)
+                        TextField("Add tags (comma-separated)", text: $tagsText)
+                            .font(.subheadline)
+                            .foregroundStyle(SanctuaryTheme.inkSecondary)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(SanctuaryTheme.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Button {
+                        showTagsField = true
+                    } label: {
+                        Label("Add tag", systemImage: "plus")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(SanctuaryTheme.inkSecondary)
+                    }
+                    .buttonStyle(.plain)
+                }
 
-            Section("Private Note") {
-                TextEditor(text: $bodyText)
-                    .frame(minHeight: 240)
-            }
+                Divider()
+                    .overlay(SanctuaryTheme.borderSubtle)
 
-            if let opticalError {
-                Section {
+                ZStack(alignment: .topLeading) {
+                    if bodyText.isEmpty {
+                        Text("Write freely...")
+                            .font(.body)
+                            .foregroundStyle(SanctuaryTheme.inkSecondary.opacity(0.55))
+                            .padding(.top, 8)
+                            .padding(.leading, 4)
+                            .allowsHitTesting(false)
+                    }
+                    TextEditor(text: $bodyText)
+                        .font(.body)
+                        .foregroundStyle(SanctuaryTheme.inkPrimary)
+                        .scrollContentBackground(.hidden)
+                        .frame(minHeight: 360)
+                }
+
+                if let opticalError {
                     Label(opticalError, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 32)
         }
-        .navigationTitle(existingEntry == nil ? "New Note" : "Edit Note")
+        .background(SanctuaryTheme.paperBackground.ignoresSafeArea())
+        .navigationTitle(existingEntry == nil ? "New Note" : "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .toolbar {
-            if store.activeMode == .real && chamber == .myJournal {
+            if store.activeMode == .real && chamber == .myJournal && store.journey.showOpticalQRControls {
                 ToolbarItem(placement: .secondaryAction) {
-                    Button("Send to Other Device (QR)", systemImage: "qrcode") {
+                    Button("Send via Camera QR", systemImage: "qrcode") {
                         sendCurrentNoteViaOpticalQR()
                     }
-                    .disabled(
-                        title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            && bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    )
+                    .disabled(isBlank)
                 }
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button("Save") {
                     saveAndDismiss()
                 }
-                .disabled(
-                    title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                        && bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                )
+                .fontWeight(.semibold)
+                .disabled(isBlank)
             }
         }
-        .sheet(isPresented: Binding(
-            get: { opticalNotePayload != nil },
-            set: { if !$0 { opticalNotePayload = nil } }
-        )) {
+        .onChange(of: opticalNotePayload) { _, payload in
+            showOpticalSheet = payload != nil
+        }
+        .sheet(isPresented: $showOpticalSheet, onDismiss: {
+            opticalNotePayload = nil
+        }) {
             if let payload = opticalNotePayload {
                 AnimatedOpticalQRPlayerSheet(
                     payload: payload,
                     title: "Send to Other Device",
-                    subtitle: "Point your Mac camera or other linked iPhone here. No password or Wi-Fi needed."
+                    subtitle: "Point your Mac camera or linked iPhone here. No Wi-Fi needed."
                 ) {
+                    showOpticalSheet = false
                     opticalNotePayload = nil
                 }
             }

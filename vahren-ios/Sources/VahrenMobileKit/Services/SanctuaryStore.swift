@@ -126,6 +126,23 @@ public final class SanctuaryStore {
     private var syncedInnerHeadHash: [UInt8] = UniformSyncEnvelope.genesisChainHash
     private var pushedEntryFingerprints: [String: Date] = [:]
     public var searchQuery = ""
+    public var dismissedSafetyNudge: Bool = UserDefaults.standard.bool(forKey: "vahren.dismissedSafetyNudge") {
+        didSet {
+            UserDefaults.standard.set(dismissedSafetyNudge, forKey: "vahren.dismissedSafetyNudge")
+        }
+    }
+    public var journey: OnboardingJourney {
+        OnboardingJourney(
+            isInitialized: isInitialized,
+            chatCount: chatThreads.count,
+            noteCount: journalEntries.count,
+            hasBackup: icloudSyncEnabled || hasPassphrase,
+            protectionLevel: protectionLevel,
+            isMacBridgeRunning: isMacBridgeRunning,
+            hasHomeBox: !relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            dismissedSafetyNudge: dismissedSafetyNudge
+        )
+    }
     public var statusMessage: String?
     public var errorMessage: String?
 
