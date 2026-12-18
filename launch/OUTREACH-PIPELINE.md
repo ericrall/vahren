@@ -49,20 +49,17 @@ All four PRs follow each repository's `CONTRIBUTING.md` format, alphabetization,
 
 ---
 
-## 2. Exact 2-Minute One-Time Unlock Checklist (Zero Ongoing Human Bottlenecks)
+## 2. Platform Switch Status
 
-Only three one-time platform switches sit outside API permissions today:
-
-1. **Cloudflare Email Token & External Recipients:**
-   - **Free Forever for Daily Radar Digest to `eric@rall.digital`:** In Cloudflare Dashboard -> API Tokens -> Create Custom Token with `Account > Email Sending > Edit` on Account `1df1deff91f6dfe943d9d202ba747a29`. Save as `CLOUDFLARE_EMAIL_TOKEN` in Doppler (`shared-cf` / `prd`) AND GitHub Repo Secrets (`ericrall/vahren`).
-   - **To Email External Press / Reviewers from `hello@vahren.rall.digital`:** Upgrade Account `1df1deff91f6dfe943d9d202ba747a29` from Workers Free (`recipient_mode: verified_only`) to **Workers Paid (\$5/mo)** in the Cloudflare Dashboard. Keep all sends strictly 1:1 personal editorial outreach (never bulk blasts).
-2. **Bluesky Auto-Publishing:**
-   - Create an App Password in Bluesky Settings -> App Passwords.
-   - Add `BLUESKY_HANDLE` (e.g. `vahren.rall.digital` or your handle) and `BLUESKY_APP_PASSWORD` to GitHub Repo Secrets and Doppler.
-   - Immediately publish Wave 1 thread via GitHub Actions `Publish Release Thread (Bluesky & Mastodon)` (`workflow_dispatch`, `preset: wave1`, `dry_run: false`) or locally via `python3 scripts/publish-social.py --preset wave1 --bluesky`.
-3. **Mastodon Auto-Publishing:**
-   - Create an application token (`write:statuses`, `write:media`) in your Mastodon instance Settings -> Development.
-   - Add `MASTODON_INSTANCE` (e.g. `https://mastodon.social` or `https://infosec.exchange`) and `MASTODON_ACCESS_TOKEN` to GitHub Repo Secrets and Doppler.
+1. **Email Sending (DONE - LIVE VERIFIED):**
+   - **Daily Cloud Radar Digest (`radar@vahren.rall.digital` -> `eric@rall.digital`):** Scoped Cloudflare Account API Token (`vahren-email-sending`, `Email Sending Read/Write` only) minted and stored as `CLOUDFLARE_EMAIL_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` in Doppler (`shared-cf/prd`) and GitHub Repo Secrets (`ericrall/vahren`). Verified live cloud delivery in GitHub Actions run `50381382951`.
+   - **External 1:1 Press & Reviewer Outreach (`eric@rall.digital` or `vahren@rall.digital`):** Wired via existing `FASTMAIL_SEND_TOKEN` (`urn:ietf:params:jmap:submission`, stored in Doppler `shared-cf/prd`) inside `scripts/send-vahren-email.py --provider auto|fastmail`, sending directly to ANY external recipient at \$0/mo with real SPF/DKIM/DMARC on `rall.digital` and automatic Sent folder archiving. (Upgrading Cloudflare to Workers Paid \$5/mo is now optional unless you specifically want Cloudflare Email Service to send externally from `hello@vahren.rall.digital`.)
+2. **Bluesky Auto-Publishing (NEEDS ONE-TIME SIGN-IN / ACCOUNT CREATION):**
+   - Sign in or create a Bluesky account at `https://bsky.app` (already opened in the browser pane), then generate an App Password in Settings -> App Passwords (and optionally link custom domain handle `@vahren.rall.digital` via `_atproto.vahren.rall.digital` TXT DNS).
+   - Store `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD` in GitHub Repo Secrets and Doppler (`shared-cf/prd`), then run `.github/workflows/social-release.yml` (`preset: wave1`, `dry_run: false`).
+3. **Mastodon Auto-Publishing (NEEDS ONE-TIME SIGN-IN / ACCOUNT CREATION):**
+   - Sign in or create a Mastodon account (e.g. `https://mastodon.social` or `https://infosec.exchange`, `mastodon.social` sign-in tab is already open in the browser pane), then create an Application token (`write:statuses`, `write:media`) in Settings -> Development.
+   - Store `MASTODON_INSTANCE` and `MASTODON_ACCESS_TOKEN` in GitHub Repo Secrets and Doppler (`shared-cf/prd`).
 
 ---
 
