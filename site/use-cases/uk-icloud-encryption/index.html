@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Client-Side Encrypted iCloud Drive Sync Without Apple ADP (UK &amp; Worldwide) | Vahren</title>
+  <meta name="description" content="How Vahren keeps Mac and iPhone notes and Private AI chats end-to-end encrypted inside standard iCloud Drive even in the UK without Apple Advanced Data Protection (ADP), plus Zero-Apple 2-of-2 Split Keys and zero-cloud Local Folder Auto-Backup." />
+  <link rel="canonical" href="https://vahren.rall.digital/use-cases/uk-icloud-encryption/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/use-cases/uk-icloud-encryption/" />
+  <meta property="og:title" content="Client-Side Encrypted iCloud Drive Sync Without Apple ADP" />
+  <meta property="og:description" content="Encrypt every note and AI chat with 256-bit XChaCha20-Poly1305 before a single byte touches iCloud Drive, or skip cloud completely with Local Folder Auto-Backup." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#b5bcc8; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:900px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:48px 0 64px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(1.9rem,4vw,2.75rem); line-height:1.15; margin:0 0 14px; }
+    h2 { font-family:var(--serif); font-size:1.5rem; margin:34px 0 10px; }
+    p, li { color:var(--sec); font-size:15.5px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:22px; margin:18px 0; }
+    .shot { width:100%; border-radius:14px; border:1px solid var(--border-strong); margin:18px 0; display:block; }
+    code { font-family:var(--mono); font-size:0.88em; background:rgba(255,255,255,0.06); padding:1px 5px; border-radius:5px; color:#e2e8f0; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border-strong); background:var(--elevated); color:var(--text); text-decoration:none; font-weight:600; font-size:14px; }
+    .btn-gold { background:linear-gradient(135deg,#e2b45a,#c79335); color:#090c11; border-color:#f0c975; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../../">Vahren</a>
+        <div class="nav-links">
+          <a href="../../">Home</a>
+          <a href="../../security/">Security</a>
+          <a href="../../guide/">Privacy Guide</a>
+          <a href="../../compare/encrypted-notes/">Notes Comparison</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Sovereign Sync &amp; Zero-Cloud Backup · Mac v0.15.0 &amp; iOS v1.8.0</div>
+    <h1>Client-Side Encrypted iCloud Drive Sync Without Apple ADP</h1>
+    <p>
+      When Apple withdrew Advanced Data Protection (ADP) for new UK users following a UK Investigatory Powers Act demand in 2025, standard iCloud Notes and iCloud Drive files returned to Apple-held transport/storage keys. That moment proved a permanent rule: <strong>end-to-end encryption must happen inside your app before any cloud folder touches the file.</strong>
+    </p>
+
+    <div class="card">
+      <h2>Three Sovereign Sync &amp; Backup Choices in Vahren</h2>
+      <ul>
+        <li><strong>1. Client-Side E2EE iCloud Drive Sync + Two-Part Backup Key:</strong> Every note, attachment, and <code>VHRNCHAT1</code> AI thread is encrypted locally on your Mac or iPhone into uniform 4 KiB <code>XChaCha20-Poly1305</code> frames (<code>.vframe</code>) before entering <code>iCloud Drive / Vahren</code>. Switch to <strong>Two-Part Backup Key</strong> (<code>VHRN-K2-...</code>) so Apple never holds your full backup key, even without ADP.</li>
+        <li><strong>2. Automatic Local Folder Backup (Zero Cloud):</strong> Point Vahren at any local folder, external USB SSD, Syncthing folder, or home NAS. Vahren automatically writes rolling <code>0o600</code> encrypted snapshots (latest 5 copies plus <code>Vahren-Latest.vahren-vault</code>) on save and lock with zero cloud accounts.</li>
+        <li><strong>3. Self-Hosted Home Box (<code>vahren-node</code>) or Camera-Only <code>VUR1</code> QR:</strong> Sync strictly over your home LAN/Tailscale or move notes between Mac and an Airplane-Mode iPhone via optical QR codes with zero network sockets.</li>
+      </ul>
+    </div>
+
+    <img class="shot" src="../../assets/vahren-backup-paper.png" alt="Vahren v0.15.0 More Backup and Sync Options showing Two-Part Backup Key and Automatic Local Folder Backup (No Cloud)" />
+
+    <div class="cta-row">
+      <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg">Download Vahren for Mac (v0.15.0)</a>
+      <a class="btn" href="../../security/">Read Security &amp; 4-Row Network Table</a>
+      <a class="btn" href="../../">Back to Vahren</a>
+    </div>
+  </main>
+
+  <footer class="container">
+    <span>Vahren · Sovereign Private AI &amp; Vault · Apache-2.0</span>
+    <span><a href="../../">Home</a> · <a href="../../security/">Security</a> · <a href="../../guide/">Guide</a> · <a href="../../privacy/">Privacy</a></span>
+  </footer>
+</body>
+</html>

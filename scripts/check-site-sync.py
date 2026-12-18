@@ -14,6 +14,10 @@ DEPLOYED_HTML = [
     ROOT / "site/security/index.html",
     ROOT / "site/guide/index.html",
     ROOT / "site/privacy/index.html",
+    ROOT / "site/compare/local-ai-privacy/index.html",
+    ROOT / "site/compare/encrypted-notes/index.html",
+    ROOT / "site/use-cases/private-ai-after-heppner/index.html",
+    ROOT / "site/use-cases/uk-icloud-encryption/index.html",
     ROOT / "prototype/vahren-prototype.html",
 ]
 
@@ -76,6 +80,9 @@ def main() -> int:
 
     for asset_rel in [
         "site/og-card.png",
+        "site/robots.txt",
+        "site/sitemap.xml",
+        "site/feed.xml",
         "site/assets/vahren-chat-paper.png",
         "site/assets/vahren-ephemeral-dark.png",
         "site/assets/vahren-backup-paper.png",

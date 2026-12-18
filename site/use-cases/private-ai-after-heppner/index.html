@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Private AI After U.S. v. Heppner &amp; NYT v. OpenAI: Local Sovereignty Explained</title>
+  <meta name="description" content="What U.S. v. Heppner (Feb 2026) and NYT v. OpenAI preservation orders proved about consumer cloud AI chats, why software encryption is not automatic courtroom privilege, and how local-first AI + Ephemeral RAM Chat changes the boundary." />
+  <link rel="canonical" href="https://vahren.rall.digital/use-cases/private-ai-after-heppner/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/use-cases/private-ai-after-heppner/" />
+  <meta property="og:title" content="Private AI After U.S. v. Heppner &amp; NYT v. OpenAI" />
+  <meta property="og:description" content="Why cloud AI privacy policies are revocable contracts, what encryption can and cannot do legally, and how local-first sovereign AI works on your Mac." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#b5bcc8; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:900px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:48px 0 64px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(1.9rem,4vw,2.75rem); line-height:1.15; margin:0 0 14px; }
+    h2 { font-family:var(--serif); font-size:1.5rem; margin:34px 0 10px; }
+    p, li { color:var(--sec); font-size:15.5px; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:22px; margin:18px 0; }
+    .notice { background:rgba(217,171,84,0.08); border:1px solid rgba(217,171,84,0.34); border-radius:14px; padding:18px 20px; margin:20px 0; color:var(--sec); font-size:14.5px; }
+    .notice strong { color:#fde68a; }
+    code { font-family:var(--mono); font-size:0.88em; background:rgba(255,255,255,0.06); padding:1px 5px; border-radius:5px; color:#e2e8f0; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border-strong); background:var(--elevated); color:var(--text); text-decoration:none; font-weight:600; font-size:14px; }
+    .btn-gold { background:linear-gradient(135deg,#e2b45a,#c79335); color:#090c11; border-color:#f0c975; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../../">Vahren</a>
+        <div class="nav-links">
+          <a href="../../">Home</a>
+          <a href="../../security/">Security</a>
+          <a href="../../guide/">Privacy Guide</a>
+          <a href="../../compare/local-ai-privacy/">Local AI Comparison</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Legal Reality &amp; Local AI Architecture · Mac v0.15.0 &amp; iOS v1.8.0</div>
+    <h1>Private AI After <em>U.S. v. Heppner</em> and <em>NYT v. OpenAI</em></h1>
+    <p>
+      Two watershed federal court rulings in 2025 and 2026 permanently changed how sensitive AI conversations are treated in the real world:
+    </p>
+    <ul>
+      <li><strong><em>United States v. Heppner</em> (Feb 2026, S.D.N.Y.):</strong> Held that consumer AI chats carry zero attorney-client privilege and zero work-product protection; ~31 AI exchange documents were seized directly from devices at the defendant's home.</li>
+      <li><strong><em>The New York Times v. OpenAI</em> (2025-2026, S.D.N.Y.):</strong> Judicial preservation orders overrode consumer Temporary Chat deletions and compelled retention of millions of chat logs on vendor infrastructure.</li>
+    </ul>
+
+    <div class="notice">
+      <strong>Legal Reality Boundary (No Privilege Theater):</strong> Software encryption protects confidentiality and ensures zero third-party vendor possession, but software alone <em>never</em> creates statutory attorney-client or clinician privilege. Statutory privilege attaches strictly when communicating directly with a retained licensed attorney or clinician.
+    </div>
+
+    <h2>How Sovereign Local AI Changes the Architectural Boundary</h2>
+    <div class="card">
+      <p>
+        With <strong>Vahren</strong> (`v0.15.0` macOS / `v1.8.0` iOS, `Apache-2.0`), there is no cloud AI vendor in the loop to subpoena, breach, or place under a litigation hold:
+      </p>
+      <ul>
+        <li><strong>On-Device Inference Only:</strong> Instant 0-byte Apple Foundation Models (macOS 26+ / iOS 26+ strictly local) plus bundled Apple-notarized Metal <code>llama-server</code> with immutable Hugging Face commit-SHA + SHA-256 verified weights.</li>
+        <li><strong>True RAM-Only Ephemeral Chat:</strong> Toggle <strong>Ephemeral</strong> inside Private Chat for conversations that write zero rows to SQLite, emit zero sync frames, burn on 1 click, and auto-wipe on Lock.</li>
+        <li><strong>Sealed Counsel Handoff (<code>.vahren-counsel</code>):</strong> When you choose to share notes or timelines with a retained licensed attorney or doctor, seal selected entries into a standalone encrypted packet they can open offline with <code>vahren-cli counsel-open</code>.</li>
+      </ul>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg">Download Vahren for Mac (v0.15.0)</a>
+      <a class="btn" href="../../security/">Read Full Security &amp; Non-Goals</a>
+      <a class="btn" href="../../compare/local-ai-privacy/">Compare Local AI Tools</a>
+    </div>
+  </main>
+
+  <footer class="container">
+    <span>Vahren · Sovereign Private AI &amp; Vault · Apache-2.0</span>
+    <span><a href="../../">Home</a> · <a href="../../security/">Security</a> · <a href="../../guide/">Guide</a> · <a href="../../privacy/">Privacy</a></span>
+  </footer>
+</body>
+</html>

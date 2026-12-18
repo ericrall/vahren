@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Vahren Releases &amp; Security Notes</title>
+    <link>https://vahren.rall.digital/</link>
+    <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
+    <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
+    <language>en-us</language>
+    <lastBuildDate>Fri, 18 Dec 2026 05:25:00 +0000</lastBuildDate>
+    <item>
+      <title>Vahren v0.15.0 (macOS) &amp; v1.8.0 (iOS TestFlight): Ephemeral RAM Chat, Commit-Pinned Models &amp; Local Auto-Backup</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.15.0</link>
+      <guid isPermaLink="true">https://github.com/ericrall/vahren/releases/tag/v0.15.0</guid>
+      <pubDate>Fri, 18 Dec 2026 05:20:00 +0000</pubDate>
+      <description>Shipped RAM-only Ephemeral Chat on macOS and iOS (zero SQLite writes, instant Burn Now, auto-wipe on lock), immutable 40-char Hugging Face commit-SHA pinning across all 7 curated models, zero-cloud rolling Automatic Local Folder Backup, Linux desktop Tauri v2 CI verification, and the public /security/ transparency page.</description>
+    </item>
+    <item>
+      <title>Vahren Security &amp; Transparency Page Live</title>
+      <link>https://vahren.rall.digital/security/</link>
+      <guid isPermaLink="true">https://vahren.rall.digital/security/</guid>
+      <pubDate>Fri, 18 Dec 2026 05:22:00 +0000</pubDate>
+      <description>Published exact active 256-bit XChaCha20-Poly1305 storage vs. NIST Category 5 protocol module split, 4-row outbound network disclosure, explicit non-goals, and honest competitor comparison.</description>
+    </item>
+  </channel>
+</rss>

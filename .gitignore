@@ -38,6 +38,7 @@ Thumbs.db
 # Local preview / release artifacts
 .env
 .env.*
+launch/.outreach-sent.jsonl
 node_modules/
 dist/
 *.dmg

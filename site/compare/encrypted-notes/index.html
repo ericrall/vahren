@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Standard Notes vs. Obsidian vs. Apple Notes vs. Vahren: Sovereign Encrypted Notes &amp; Local AI</title>
+  <meta name="description" content="Honest comparison of Standard Notes, Obsidian, Apple Notes, and Vahren in 2026: audits, plaintext Markdown vs. encrypted SQLite, offline AI chat, zero-cloud backups, and UK ADP resilience." />
+  <link rel="canonical" href="https://vahren.rall.digital/compare/encrypted-notes/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/compare/encrypted-notes/" />
+  <meta property="og:title" content="Standard Notes vs. Obsidian vs. Apple Notes vs. Vahren" />
+  <meta property="og:description" content="When Standard Notes or Obsidian is the right pick, and when a sovereign local-first vault with built-in offline AI fits better." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#b5bcc8; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:960px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:48px 0 64px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(1.9rem,4vw,2.8rem); line-height:1.15; margin:0 0 14px; }
+    h2 { font-family:var(--serif); font-size:1.55rem; margin:38px 0 12px; }
+    p, li { color:var(--sec); font-size:15.5px; }
+    .table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:14px; background:var(--surface); margin:24px 0; }
+    table { width:100%; border-collapse:collapse; font-size:14px; min-width:660px; }
+    th, td { text-align:left; padding:13px 15px; border-bottom:1px solid var(--border); vertical-align:top; }
+    tr:last-child td { border-bottom:none; }
+    th { font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    td strong { color:var(--text); }
+    td.ok { color:var(--emerald); font-weight:600; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:22px; margin:18px 0; }
+    code { font-family:var(--mono); font-size:0.88em; background:rgba(255,255,255,0.06); padding:1px 5px; border-radius:5px; color:#e2e8f0; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border-strong); background:var(--elevated); color:var(--text); text-decoration:none; font-weight:600; font-size:14px; }
+    .btn-gold { background:linear-gradient(135deg,#e2b45a,#c79335); color:#090c11; border-color:#f0c975; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../../">Vahren</a>
+        <div class="nav-links">
+          <a href="../../">Home</a>
+          <a href="../../security/">Security</a>
+          <a href="../../guide/">Privacy Guide</a>
+          <a href="../local-ai-privacy/">Local AI Comparison</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Honest Notes &amp; Vault Comparison · Mac v0.15.0 &amp; iOS v1.8.0</div>
+    <h1>Standard Notes vs. Obsidian vs. Apple Notes vs. Vahren</h1>
+    <p>
+      Choosing where your personal archive lives means trading off audit maturity, extensibility, cloud convenience, and offline AI privacy. Here is an honest breakdown of where each tool shines in 2026.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>App</th>
+            <th>Best For (Choose Them When...)</th>
+            <th>Core Trade-Off</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Standard Notes (Proton)</strong></td>
+            <td>Battle-tested, Cure53-audited cross-platform E2EE notes (Web, Windows, Linux, iOS, Android) with zero AI anywhere near your archive.</td>
+            <td>Account-based cloud sync; no native offline Metal LLM chat, no volatile PDF RAG, no camera-only air-gap transfer.</td>
+          </tr>
+          <tr>
+            <td><strong>Obsidian (+ Sync)</strong></td>
+            <td>Massive community plugin ecosystem, backlink graphs, Canvas, and plain Markdown files readable by any editor.</td>
+            <td>Local `.md` files sit in plaintext on disk (indexed by Spotlight and visible to apps/plugins); community plugins carry code-execution risk.</td>
+          </tr>
+          <tr>
+            <td><strong>Apple Notes</strong></td>
+            <td>Effortless built-in Apple ecosystem sync, handoff, and instant availability across Apple hardware.</td>
+            <td>Standard iCloud sync is not end-to-end encrypted unless Advanced Data Protection (ADP) is enabled, and ADP was withdrawn for new UK users in 2025.</td>
+          </tr>
+          <tr>
+            <td><strong>Vahren (v0.15.0 / v1.8.0)</strong></td>
+            <td class="ok">One open-source (`Apache-2.0`) zero-account local vault uniting encrypted notes, PDFs, voice memos, offline Metal &amp; Apple AI chat, RAM-only Ephemeral Chat, Travel Decoy, and UK-resilient client-side E2EE sync or Local Folder Auto-Backup.</td>
+            <td>Pre-external-audit open beta (internal security review published; third-party audit planned). Mac + iOS TestFlight + Linux desktop CI today (no Windows/Android yet).</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>Zero Lock-In Either Way</h2>
+    <div class="card">
+      <p>
+        Vahren includes 1-click <strong>Import Markdown / Obsidian</strong> and 1-click <strong>Export Readable Notes (Markdown)</strong> plus offline ChatGPT/Claude importers and a standalone zero-GUI CLI (<code>vahren-cli</code>). Your archive stays yours forever, even if you later move back to plain Markdown or another tool.
+      </p>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg">Download Vahren for Mac (v0.15.0)</a>
+      <a class="btn" href="../../security/">Read Security &amp; Threat Model</a>
+      <a class="btn" href="../../use-cases/uk-icloud-encryption/">UK iCloud E2EE Guide</a>
+    </div>
+  </main>
+
+  <footer class="container">
+    <span>Vahren · Sovereign Private AI &amp; Vault · Apache-2.0</span>
+    <span><a href="../../">Home</a> · <a href="../../security/">Security</a> · <a href="../../guide/">Guide</a> · <a href="../../privacy/">Privacy</a></span>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LM Studio vs. Ollama vs. Jan vs. Vahren: Where Local AI Chats Live on Disk</title>
+  <meta name="description" content="A factual technical comparison of LM Studio, Ollama Desktop, Jan, and Vahren in 2026: plaintext JSON/SQLite chat logs vs. biometric-locked XChaCha20-Poly1305 encryption, RAM-only Ephemeral Chat, and Mac/iPhone E2EE sync." />
+  <link rel="canonical" href="https://vahren.rall.digital/compare/local-ai-privacy/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/compare/local-ai-privacy/" />
+  <meta property="og:title" content="LM Studio vs. Ollama vs. Jan vs. Vahren: Local AI Chat Privacy" />
+  <meta property="og:description" content="Where your local LLM prompts actually sit on disk, when developer workbenches win, and when you need an encrypted local AI vault." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#b5bcc8; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:960px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:48px 0 64px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(1.9rem,4vw,2.8rem); line-height:1.15; margin:0 0 14px; }
+    h2 { font-family:var(--serif); font-size:1.55rem; margin:38px 0 12px; }
+    p, li { color:var(--sec); font-size:15.5px; }
+    .table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:14px; background:var(--surface); margin:24px 0; }
+    table { width:100%; border-collapse:collapse; font-size:14px; min-width:640px; }
+    th, td { text-align:left; padding:13px 15px; border-bottom:1px solid var(--border); vertical-align:top; }
+    tr:last-child td { border-bottom:none; }
+    th { font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    td strong { color:var(--text); }
+    td.ok { color:var(--emerald); font-weight:600; }
+    .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:22px; margin:18px 0; }
+    code { font-family:var(--mono); font-size:0.88em; background:rgba(255,255,255,0.06); padding:1px 5px; border-radius:5px; color:#e2e8f0; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin-top:28px; }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border-strong); background:var(--elevated); color:var(--text); text-decoration:none; font-weight:600; font-size:14px; }
+    .btn-gold { background:linear-gradient(135deg,#e2b45a,#c79335); color:#090c11; border-color:#f0c975; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../../">Vahren</a>
+        <div class="nav-links">
+          <a href="../../">Home</a>
+          <a href="../../security/">Security</a>
+          <a href="../../guide/">Privacy Guide</a>
+          <a href="../encrypted-notes/">Notes Comparison</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Honest Technical Comparison · Mac v0.15.0 &amp; iOS v1.8.0</div>
+    <h1>LM Studio vs. Ollama vs. Jan vs. Vahren: Where Local AI Chats Live on Disk</h1>
+    <p>
+      Running an open-weight LLM offline keeps prompts off cloud servers, which already solves half the problem. The overlooked second half is <strong>at-rest storage on your laptop</strong>: most local LLM desktop tools store conversation logs in plaintext JSON or plaintext SQLite inside your home folder, visible to Spotlight, Time Machine, cloud backup agents, and any user-level process whenever your Mac is awake.
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Dimension</th>
+            <th>LM Studio / Ollama Desktop / Jan</th>
+            <th>Vahren (v0.15.0 Mac / v1.8.0 iOS)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Primary Job</strong></td>
+            <td>Developer model workbench: benchmark quantizations, tune GGUF flags, serve local OpenAI-compatible APIs for coding agents.</td>
+            <td>Sovereign personal AI chat + encrypted vault (notes, PDFs, voice memos) for sensitive everyday work, health, legal prep, and writing.</td>
+          </tr>
+          <tr>
+            <td><strong>Chat Storage on Disk</strong></td>
+            <td>Plaintext JSON files or plaintext SQLite (relies solely on OS FileVault while powered off).</td>
+            <td class="ok">512 B padded XChaCha20-Poly1305 encrypted SQLite (`VHRNCHAT1`) + Argon2id + Spotlight exclusion.</td>
+          </tr>
+          <tr>
+            <td><strong>RAM-Only Ephemeral Chat</strong></td>
+            <td>Usually writes session state or relies on manual deletion after closing.</td>
+            <td class="ok">1-click Ephemeral Chat: strictly volatile RAM, 0 SQLite writes, 0 sync frames, instant Burn Now, auto-wipe on Lock.</td>
+          </tr>
+          <tr>
+            <td><strong>Biometric App Lock &amp; Lockdown</strong></td>
+            <td>None (anyone at an unlocked Mac sees full chat history immediately).</td>
+            <td class="ok">Apple Data Protection Keychain (`.biometryCurrentSet`) Touch ID / Face ID + idle auto-lock + ⌘⇧L lockdown + Travel Decoy.</td>
+          </tr>
+          <tr>
+            <td><strong>Model Supply-Chain Integrity</strong></td>
+            <td>Often resolves mutable default tags or branches unless pinned manually.</td>
+            <td class="ok">Curated models pinned to immutable 40-char Hugging Face commit SHAs + compiled-in SHA-256 verification before launch, plus Load Custom `.gguf`.</td>
+          </tr>
+          <tr>
+            <td><strong>Mac &lt;-&gt; iPhone Encrypted Sync</strong></td>
+            <td>Not built-in (or separate manual sync).</td>
+            <td class="ok">Client-side E2EE iCloud Drive sync (works even in UK without ADP), zero-cloud Local Folder Auto-Backup, or self-hosted `vahren-node` Home Box.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>When to Choose LM Studio, Ollama, or Jan Instead</h2>
+    <div class="card">
+      <p>
+        Use <strong>LM Studio</strong>, <strong>Ollama</strong>, or <strong>Jan</strong> if you are benchmarking model quantizations, wiring local OpenAI-compatible endpoints into IDE coding agents, or need mature Windows desktop support today. You can even keep using Ollama or LM Studio on the same machine: Vahren can detect your local Ollama/LM Studio server on <code>127.0.0.1</code> or load any existing <code>.gguf</code> file straight onto its bundled Apple Silicon Metal engine without downloading twice.
+      </p>
+    </div>
+
+    <h2>When to Choose Vahren</h2>
+    <div class="card">
+      <p>
+        Choose <strong>Vahren</strong> (`Apache-2.0`, free forever locally, Apple-notarized) when you want a biometric-locked encrypted home where private AI conversations, RAM-only Ephemeral Chats, sensitive notes, PDFs (searched strictly in RAM with zero disk index), and voice memos stay sealed from cloud vendors, Spotlight, and casual local snooping. Verify our pre-external-audit status, exact 4-row outbound network surface, and threat boundaries on our <a href="../../security/">Security &amp; Transparency page</a>.
+      </p>
+    </div>
+
+    <div class="cta-row">
+      <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg">Download Vahren for Mac (v0.15.0)</a>
+      <a class="btn" href="../../security/">Read Security &amp; 4-Row Network Table</a>
+      <a class="btn" href="../../">Explore Vahren</a>
+    </div>
+  </main>
+
+  <footer class="container">
+    <span>Vahren · Sovereign Private AI &amp; Vault · Apache-2.0</span>
+    <span><a href="../../">Home</a> · <a href="../../security/">Security</a> · <a href="../../guide/">Guide</a> · <a href="../../privacy/">Privacy</a></span>
+  </footer>
+</body>
+</html>
