@@ -2,7 +2,7 @@
 
 **Live Artifacts Ready for Wave 1:**
 - **macOS `v0.15.0` (Build `21`, Apple-Notarized):** https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg (or `brew install --cask ericrall/vahren/vahren`)
-- **iOS `v1.8.0` (Build `10`):** TestFlight (keep legacy `v1.0.0` on Manual Release in App Store Connect until `v1.8.0+` replaces it)
+- **iOS `v1.8.0` (Build `10`):** TestFlight (`Wave 1 Testers`, 50 seats, Beta App Review submitted): https://testflight.apple.com/join/2mt4f4Hs *(legacy `v1.0.0` switched to `MANUAL` release in App Store Connect)*
 - **Site & Security Transparency:** https://vahren.rall.digital · https://vahren.rall.digital/security/ · https://vahren.rall.digital/guide/
 - **2-Minute Tester Scorecard Form:** https://github.com/ericrall/vahren/issues/new?template=wave1_tester_report.yml
 - **Public Tester Discussion Thread:** https://github.com/ericrall/vahren/discussions/1
@@ -52,7 +52,7 @@ Do not move to Wave 2 (`Show HN`, `r/LocalLLaMA`, `r/MacApps`, `r/privacy`, `r/r
 >
 > Could you try installing it on your Mac (and optionally iPhone via TestFlight) and tell me the very first moment anything feels confusing or slow? You do not need any technical background; that is actually the exact perspective I need most.
 > - Mac download: https://vahren.rall.digital
-> - TestFlight invite: [paste your App Store Connect TestFlight link]
+> - TestFlight invite (activates once Apple Beta App Review clears): https://testflight.apple.com/join/2mt4f4Hs
 > - Quick feedback: reply directly to me or drop a note at https://github.com/ericrall/vahren/issues/new?template=wave1_tester_report.yml
 
 ---
