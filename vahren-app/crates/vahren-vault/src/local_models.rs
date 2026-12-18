@@ -105,7 +105,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
         id: "qwen3-1.7b-q4",
         display_name: "Qwen 3 1.7B Fast Starter (1.3 GB)",
-        tagline: "Fastest open-weight download (~15s with parallel Range). Great for instant offline chat on any 8 GB+ Mac.",
+        tagline: "Fastest download (~15 seconds). Great for quick offline chat on any Mac.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
         download_url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
@@ -118,7 +118,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
         id: "qwen3-4b-q4",
         display_name: "Qwen 3 4B Fast (2.5 GB)",
-        tagline: "Snappy everyday private chat (~30s download) on any 8 GB+ Apple Silicon Mac. Apache-2.0, 100% offline.",
+        tagline: "Fast everyday offline chat (~30 seconds download) on any 8 GB+ Mac.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen3-4B-Q4_K_M.gguf",
         download_url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
@@ -131,7 +131,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
         id: "qwen3-8b-q4",
         display_name: "Qwen 3 8B Everyday (5.0 GB)",
-        tagline: "Strong reasoning and speed for 16 GB+ Macs (~60s parallel download). Apache-2.0, 100% offline.",
+        tagline: "Strong reasoning and speed for Macs with 16 GB+ memory. Works completely offline.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen3-8B-Q4_K_M.gguf",
         download_url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
@@ -170,7 +170,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
     CuratedModelSpec {
         id: "llama-3.2-3b-q4",
         display_name: "Llama 3.2 3B Compact (2.0 GB)",
-        tagline: "Fast alternative 3B open-weight model for 8 GB+ Macs.",
+        tagline: "Fast alternative offline model for 8 GB+ Macs.",
         kind: ModelKind::ChatLlm,
         filename: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         download_url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",

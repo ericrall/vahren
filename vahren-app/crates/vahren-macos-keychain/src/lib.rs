@@ -11,10 +11,30 @@
 pub struct KeychainTouchIdStatus {
     pub supported: bool,
     pub enrolled: bool,
+    pub locked_out: bool,
     pub user_presence: bool,
     pub entitled: bool,
     pub enabled: bool,
     pub detail: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeychainAuthError {
+    Cancelled,
+    UserFallback,
+    BiometryLockout(String),
+    AuthFailed(String),
+    Other(String),
+}
+
+impl std::fmt::Display for KeychainAuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Cancelled => f.write_str("Touch ID cancelled."),
+            Self::UserFallback => f.write_str("Use Password"),
+            Self::BiometryLockout(m) | Self::AuthFailed(m) | Self::Other(m) => f.write_str(m),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -28,7 +48,7 @@ mod imp {
     use std::ffi::{CStr, CString};
     use zeroize::Zeroizing;
 
-    use super::{ICloudKeychainStatus, KeychainTouchIdStatus};
+    use super::{ICloudKeychainStatus, KeychainAuthError, KeychainTouchIdStatus};
 
     #[allow(unsafe_code)]
     unsafe extern "C" {
@@ -37,6 +57,7 @@ mod imp {
             account: *const std::ffi::c_char,
             out_supported: *mut i32,
             out_enrolled: *mut i32,
+            out_locked_out: *mut i32,
             out_user_presence: *mut i32,
             out_entitled: *mut i32,
             out_enabled: *mut i32,
@@ -48,6 +69,7 @@ mod imp {
             account: *const std::ffi::c_char,
             kek_32: *const u8,
             reason: *const std::ffi::c_char,
+            fallback_title: *const std::ffi::c_char,
             err_buf: *mut std::ffi::c_char,
             err_cap: usize,
         ) -> i32;
@@ -55,6 +77,7 @@ mod imp {
         fn vahren_dpkc_read_kek(
             account: *const std::ffi::c_char,
             reason: *const std::ffi::c_char,
+            fallback_title: *const std::ffi::c_char,
             out_kek_32: *mut u8,
             err_buf: *mut std::ffi::c_char,
             err_cap: usize,
@@ -108,6 +131,7 @@ mod imp {
             return KeychainTouchIdStatus {
                 supported: false,
                 enrolled: false,
+                locked_out: false,
                 user_presence: false,
                 entitled: false,
                 enabled: false,
@@ -116,6 +140,7 @@ mod imp {
         };
         let mut supported = 0i32;
         let mut enrolled = 0i32;
+        let mut locked_out = 0i32;
         let mut user_presence = 0i32;
         let mut entitled = 0i32;
         let mut enabled = 0i32;
@@ -126,6 +151,7 @@ mod imp {
                 c_acct.as_ptr(),
                 &mut supported,
                 &mut enrolled,
+                &mut locked_out,
                 &mut user_presence,
                 &mut entitled,
                 &mut enabled,
@@ -136,6 +162,7 @@ mod imp {
         KeychainTouchIdStatus {
             supported: supported != 0,
             enrolled: enrolled != 0,
+            locked_out: locked_out != 0,
             user_presence: user_presence != 0,
             entitled: entitled != 0,
             enabled: enabled != 0,
@@ -143,9 +170,40 @@ mod imp {
         }
     }
 
-    pub fn store_kek(account: &str, kek: &[u8; 32], reason: &str) -> Result<(), String> {
-        let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
-        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+    fn classify_auth_rc(rc: i32, msg: String, default_prefix: &str) -> KeychainAuthError {
+        match rc {
+            1 => KeychainAuthError::Cancelled,
+            2 => KeychainAuthError::UserFallback,
+            3 => KeychainAuthError::BiometryLockout(if msg.is_empty() {
+                "Touch ID is temporarily locked by macOS after too many attempts.".into()
+            } else {
+                msg
+            }),
+            4 => KeychainAuthError::AuthFailed(if msg.is_empty() {
+                "Touch ID did not recognize your fingerprint.".into()
+            } else {
+                msg
+            }),
+            _ => KeychainAuthError::Other(if msg.is_empty() {
+                format!("{default_prefix} ({rc})")
+            } else {
+                msg
+            }),
+        }
+    }
+
+    pub fn store_kek(
+        account: &str,
+        kek: &[u8; 32],
+        reason: &str,
+        fallback_title: &str,
+    ) -> Result<(), KeychainAuthError> {
+        let c_acct =
+            CString::new(account).map_err(|_| KeychainAuthError::Other("Invalid account string".into()))?;
+        let c_reason =
+            CString::new(reason).map_err(|_| KeychainAuthError::Other("Invalid prompt string".into()))?;
+        let c_fb = CString::new(fallback_title)
+            .map_err(|_| KeychainAuthError::Other("Invalid fallback title".into()))?;
         let mut err_buf = [0 as std::ffi::c_char; 512];
         #[allow(unsafe_code)]
         let rc = unsafe {
@@ -153,6 +211,7 @@ mod imp {
                 c_acct.as_ptr(),
                 kek.as_ptr(),
                 c_reason.as_ptr(),
+                c_fb.as_ptr(),
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
             )
@@ -160,18 +219,21 @@ mod imp {
         if rc == 0 {
             Ok(())
         } else {
-            let msg = read_cstr(&err_buf);
-            Err(if msg.is_empty() {
-                format!("Keychain store failed ({rc})")
-            } else {
-                msg
-            })
+            Err(classify_auth_rc(rc, read_cstr(&err_buf), "Keychain store failed"))
         }
     }
 
-    pub fn read_kek(account: &str, reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
-        let c_acct = CString::new(account).map_err(|_| "Invalid account string".to_string())?;
-        let c_reason = CString::new(reason).map_err(|_| "Invalid prompt string".to_string())?;
+    pub fn read_kek(
+        account: &str,
+        reason: &str,
+        fallback_title: &str,
+    ) -> Result<Zeroizing<[u8; 32]>, KeychainAuthError> {
+        let c_acct =
+            CString::new(account).map_err(|_| KeychainAuthError::Other("Invalid account string".into()))?;
+        let c_reason =
+            CString::new(reason).map_err(|_| KeychainAuthError::Other("Invalid prompt string".into()))?;
+        let c_fb = CString::new(fallback_title)
+            .map_err(|_| KeychainAuthError::Other("Invalid fallback title".into()))?;
         let mut out_kek = Zeroizing::new([0u8; 32]);
         let mut err_buf = [0 as std::ffi::c_char; 512];
         #[allow(unsafe_code)]
@@ -179,6 +241,7 @@ mod imp {
             vahren_dpkc_read_kek(
                 c_acct.as_ptr(),
                 c_reason.as_ptr(),
+                c_fb.as_ptr(),
                 out_kek.as_mut_ptr(),
                 err_buf.as_mut_ptr(),
                 err_buf.len(),
@@ -187,12 +250,7 @@ mod imp {
         if rc == 0 {
             Ok(out_kek)
         } else {
-            let msg = read_cstr(&err_buf);
-            Err(if msg.is_empty() {
-                format!("Touch ID read failed ({rc})")
-            } else {
-                msg
-            })
+            Err(classify_auth_rc(rc, read_cstr(&err_buf), "Touch ID unlock failed"))
         }
     }
 
@@ -322,25 +380,39 @@ mod imp {
 mod imp {
     use zeroize::Zeroizing;
 
-    use super::{ICloudKeychainStatus, KeychainTouchIdStatus};
+    use super::{ICloudKeychainStatus, KeychainAuthError, KeychainTouchIdStatus};
 
     pub fn status(_account: &str) -> KeychainTouchIdStatus {
         KeychainTouchIdStatus {
             supported: false,
             enrolled: false,
+            locked_out: false,
             user_presence: false,
             entitled: false,
             enabled: false,
-            detail: "Touch ID Data Protection Keychain is available on macOS only.".into(),
+            detail: "Touch ID is available on macOS only.".into(),
         }
     }
 
-    pub fn store_kek(_account: &str, _kek: &[u8; 32], _reason: &str) -> Result<(), String> {
-        Err("Touch ID is available on macOS only.".into())
+    pub fn store_kek(
+        _account: &str,
+        _kek: &[u8; 32],
+        _reason: &str,
+        _fallback_title: &str,
+    ) -> Result<(), KeychainAuthError> {
+        Err(KeychainAuthError::Other(
+            "Touch ID is available on macOS only.".into(),
+        ))
     }
 
-    pub fn read_kek(_account: &str, _reason: &str) -> Result<Zeroizing<[u8; 32]>, String> {
-        Err("Touch ID is available on macOS only.".into())
+    pub fn read_kek(
+        _account: &str,
+        _reason: &str,
+        _fallback_title: &str,
+    ) -> Result<Zeroizing<[u8; 32]>, KeychainAuthError> {
+        Err(KeychainAuthError::Other(
+            "Touch ID is available on macOS only.".into(),
+        ))
     }
 
     pub fn purge(_account: &str) -> Result<(), String> {

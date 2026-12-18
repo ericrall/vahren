@@ -19,6 +19,13 @@ static NSString *const kLegacyServiceV1 = @"digital.rall.vahren.touchid";
 static NSString *const kServiceICloudBackupV1 = @"digital.rall.vahren.icloud.backup.kek.v1";
 static NSString *const kServiceICloudDiag = @"digital.rall.vahren.icloud.backup.diag";
 
+// Explicit positive return codes shared with Rust KeychainAuthError (negative codes remain OSStatus).
+static const int32_t kDpkcOk = 0;
+static const int32_t kDpkcCancelled = 1;
+static const int32_t kDpkcUserFallback = 2;
+static const int32_t kDpkcBiometryLockout = 3;
+static const int32_t kDpkcAuthFailed = 4;
+
 static void write_cstr(char *buf, size_t cap, NSString *text) {
     if (!buf || cap == 0) {
         return;
@@ -68,6 +75,7 @@ int32_t vahren_dpkc_status(
     const char *account,
     int32_t *out_supported,
     int32_t *out_enrolled,
+    int32_t *out_locked_out,
     int32_t *out_user_presence,
     int32_t *out_entitled,
     int32_t *out_enabled,
@@ -77,12 +85,13 @@ int32_t vahren_dpkc_status(
     @autoreleasepool {
         NSString *acct = account ? [NSString stringWithUTF8String:account] : @"default";
         if (!acct) {
-            write_cstr(detail_buf, detail_cap, @"Invalid UTF-8 vault account identifier.");
+            write_cstr(detail_buf, detail_cap, @"Invalid vault account identifier.");
             return -1;
         }
         LAContext *ctx = [[LAContext alloc] init];
         NSError *laErr = nil;
         BOOL enrolled = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr];
+        BOOL lockedOut = (!enrolled && laErr != nil && laErr.code == LAErrorBiometryLockout);
         BOOL hardware = (ctx.biometryType != LABiometryTypeNone);
 
         LAContext *upCtx = [[LAContext alloc] init];
@@ -108,34 +117,37 @@ int32_t vahren_dpkc_status(
 
         BOOL entitled = (st == errSecSuccess || st == errSecItemNotFound || st == errSecInteractionNotAllowed);
         BOOL itemPresent = (st == errSecSuccess || st == errSecInteractionNotAllowed);
-        BOOL canAuth = enrolled || userPresence;
+        BOOL canAuth = enrolled || lockedOut || userPresence;
 
         if (out_supported) *out_supported = hardware ? 1 : 0;
-        if (out_enrolled) *out_enrolled = enrolled ? 1 : 0;
+        if (out_enrolled) *out_enrolled = (enrolled || lockedOut) ? 1 : 0;
+        if (out_locked_out) *out_locked_out = lockedOut ? 1 : 0;
         if (out_user_presence) *out_user_presence = userPresence ? 1 : 0;
         if (out_entitled) *out_entitled = entitled ? 1 : 0;
         if (out_enabled) *out_enabled = (canAuth && entitled && itemPresent) ? 1 : 0;
 
         NSString *detail;
         if (!entitled) {
-            detail = [NSString stringWithFormat:@"Touch ID requires the signed macOS Vahren.app bundle with Data Protection Keychain entitlements (OSStatus %d).", (int)st];
+            detail = @"Touch ID requires the signed Vahren app bundle from the official download.";
+        } else if (lockedOut) {
+            detail = @"Touch ID is temporarily locked by macOS after too many attempts. Lock and unlock your Mac, or enter your vault password.";
         } else if (itemPresent && enrolled) {
-            detail = @"Touch ID Keychain KEK active (.biometryCurrentSet; revoked via SecItemDelete on Lockdown).";
+            detail = @"Uses your Mac's Touch ID to unlock Vahren in a second without storing your password.";
         } else if (itemPresent && userPresence) {
-            detail = @"Touch ID / Mac Unlock Keychain KEK active (Data Protection Keychain; switches to Touch ID automatically when enrolled).";
+            detail = @"Using your Mac password to unlock until Touch ID is set up in System Settings.";
         } else if (enrolled) {
-            detail = @"Touch ID ready (stores a random 32-byte KEK behind .biometryCurrentSet; raw password is never stored).";
+            detail = @"Touch ID is ready. Uses your Mac's Touch ID to unlock in a second without storing your password.";
         } else if (userPresence) {
             detail = hardware
-                ? @"Touch ID isn't enrolled in macOS System Settings yet. Continue with Touch ID & Mac Unlock now (uses Apple Watch or Mac password and switches to Touch ID automatically once enrolled)."
-                : @"Mac Unlock ready (stores a random 32-byte KEK in macOS Data Protection Keychain gated by Touch ID, Apple Watch, or Mac login).";
+                ? @"Touch ID is not set up in macOS System Settings yet. Vahren can use your Mac password now and switch to Touch ID once set up."
+                : @"Mac Unlock is ready on this Mac without storing your vault password.";
         } else if (!hardware) {
             detail = @"Touch ID hardware is not present on this Mac.";
         } else {
-            detail = laErr.localizedDescription ?: @"Touch ID is not enrolled in macOS System Settings.";
+            detail = laErr.localizedDescription ?: @"Touch ID is not set up in macOS System Settings.";
         }
         write_cstr(detail_buf, detail_cap, detail);
-        return 0;
+        return kDpkcOk;
     }
 }
 
@@ -143,32 +155,37 @@ int32_t vahren_dpkc_store_kek(
     const char *account,
     const uint8_t *kek_32,
     const char *reason,
+    const char *fallback_title,
     char *err_buf,
     size_t err_cap
 ) {
     @autoreleasepool {
         if (!account || !kek_32) {
-            write_cstr(err_buf, err_cap, @"Invalid arguments for Keychain KEK storage.");
+            write_cstr(err_buf, err_cap, @"Invalid arguments for Touch ID setup.");
             return -1;
         }
         NSString *acct = [NSString stringWithUTF8String:account];
-        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Enable Touch ID Quick-Unlock for Vahren";
+        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"turn on Touch ID unlock for Vahren";
+        NSString *fbTitle = fallback_title ? [NSString stringWithUTF8String:fallback_title] : @"";
         if (!acct || !prompt) {
-            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Keychain KEK storage.");
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Touch ID setup.");
             return -1;
         }
 
         // Prefer strict .biometryCurrentSet when Touch ID is enrolled; otherwise use
-        // .userPresence (Data Protection Keychain gated by Touch ID, Apple Watch, or Mac password)
-        // so Touch ID onboarding works immediately even before a fingerprint is enrolled or in clamshell mode.
+        // .userPresence so onboarding works immediately even before a fingerprint is enrolled or in clamshell mode.
         LAContext *ctx = [[LAContext alloc] init];
         NSError *laErr = nil;
         BOOL useStrictBiometry = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&laErr];
+        if (!useStrictBiometry && laErr != nil && laErr.code == LAErrorBiometryLockout) {
+            write_cstr(err_buf, err_cap, @"Touch ID is temporarily locked by macOS after too many attempts. Lock and unlock your Mac, then try again.");
+            return kDpkcBiometryLockout;
+        }
         LAPolicy policy = LAPolicyDeviceOwnerAuthenticationWithBiometrics;
         SecAccessControlCreateFlags acFlags = kSecAccessControlBiometryCurrentSet;
 
         if (useStrictBiometry) {
-            ctx.localizedFallbackTitle = @"Use Passphrase";
+            ctx.localizedFallbackTitle = fbTitle ?: @"";
         } else {
             LAContext *fallbackCtx = [[LAContext alloc] init];
             NSError *upErr = nil;
@@ -183,18 +200,34 @@ int32_t vahren_dpkc_store_kek(
 
         dispatch_semaphore_t sem = dispatch_semaphore_create(0);
         __block BOOL authOk = NO;
-        __block NSString *authMsg = @"";
+        __block NSError *authErr = nil;
         [ctx evaluatePolicy:policy
             localizedReason:prompt
                       reply:^(BOOL success, NSError * _Nullable error) {
             authOk = success;
-            authMsg = error.localizedDescription ?: @"";
+            authErr = error;
             dispatch_semaphore_signal(sem);
         }];
         dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
 
         if (!authOk) {
-            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Authentication cancelled or failed: %@", authMsg]);
+            if (authErr.code == LAErrorUserCancel || authErr.code == LAErrorSystemCancel || authErr.code == LAErrorAppCancel) {
+                write_cstr(err_buf, err_cap, @"Touch ID cancelled.");
+                return kDpkcCancelled;
+            }
+            if (authErr.code == LAErrorUserFallback) {
+                write_cstr(err_buf, err_cap, @"Use Password");
+                return kDpkcUserFallback;
+            }
+            if (authErr.code == LAErrorBiometryLockout) {
+                write_cstr(err_buf, err_cap, @"Touch ID is temporarily locked by macOS after too many attempts. Lock and unlock your Mac, then try again.");
+                return kDpkcBiometryLockout;
+            }
+            if (authErr.code == LAErrorAuthenticationFailed) {
+                write_cstr(err_buf, err_cap, @"Touch ID did not recognize your fingerprint. Try again or use a password.");
+                return kDpkcAuthFailed;
+            }
+            write_cstr(err_buf, err_cap, authErr.localizedDescription ?: @"Could not verify Touch ID.");
             return -3;
         }
 
@@ -206,7 +239,7 @@ int32_t vahren_dpkc_store_kek(
             &acErr
         );
         if (!ac) {
-            NSString *msg = acErr ? [(__bridge NSError *)acErr localizedDescription] : @"Failed creating Data Protection Keychain access control.";
+            NSString *msg = acErr ? [(__bridge NSError *)acErr localizedDescription] : @"Could not configure macOS Keychain access control.";
             if (acErr) CFRelease(acErr);
             write_cstr(err_buf, err_cap, msg);
             return -4;
@@ -231,33 +264,35 @@ int32_t vahren_dpkc_store_kek(
         CFRelease(ac);
 
         if (status == errSecMissingEntitlement) {
-            write_cstr(err_buf, err_cap, @"Data Protection Keychain entitlement missing (-34018). Launch the signed Vahren.app bundle to enable Touch ID.");
+            write_cstr(err_buf, err_cap, @"Touch ID requires the signed Vahren app bundle from the official download.");
             return (int32_t)status;
         }
         if (status != errSecSuccess) {
-            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"macOS Data Protection Keychain store failed (OSStatus %d).", (int)status]);
+            write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Could not save Touch ID key to macOS Keychain (code %d).", (int)status]);
             return (int32_t)status;
         }
-        return 0;
+        return kDpkcOk;
     }
 }
 
 int32_t vahren_dpkc_read_kek(
     const char *account,
     const char *reason,
+    const char *fallback_title,
     uint8_t *out_kek_32,
     char *err_buf,
     size_t err_cap
 ) {
     @autoreleasepool {
         if (!account || !out_kek_32) {
-            write_cstr(err_buf, err_cap, @"Invalid arguments for Keychain KEK read.");
+            write_cstr(err_buf, err_cap, @"Invalid arguments for Touch ID unlock.");
             return -1;
         }
         NSString *acct = [NSString stringWithUTF8String:account];
-        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"Unlock your Vahren sanctuary";
+        NSString *prompt = reason ? [NSString stringWithUTF8String:reason] : @"unlock your Vahren vault";
+        NSString *fbTitle = fallback_title ? [NSString stringWithUTF8String:fallback_title] : @"";
         if (!acct || !prompt) {
-            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Keychain KEK read.");
+            write_cstr(err_buf, err_cap, @"Invalid UTF-8 arguments for Touch ID unlock.");
             return -1;
         }
 
@@ -266,10 +301,14 @@ int32_t vahren_dpkc_read_kek(
         // and pass that evaluated LAContext to SecItemCopyMatching with zero double-prompting.
         LAContext *ctx = [[LAContext alloc] init];
         ctx.localizedReason = prompt;
-        ctx.localizedFallbackTitle = @"Use Passphrase";
+        ctx.localizedFallbackTitle = fbTitle ?: @"";
 
         NSError *bioCapErr = nil;
         BOOL bioEnrolled = [ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics error:&bioCapErr];
+        if (!bioEnrolled && bioCapErr != nil && bioCapErr.code == LAErrorBiometryLockout) {
+            write_cstr(err_buf, err_cap, @"Touch ID is temporarily locked after too many attempts. Enter your vault password, or lock and unlock your Mac to re-enable Touch ID.");
+            return kDpkcBiometryLockout;
+        }
         if (bioEnrolled) {
             dispatch_semaphore_t sem = dispatch_semaphore_create(0);
             __block BOOL authOk = NO;
@@ -284,15 +323,23 @@ int32_t vahren_dpkc_read_kek(
             dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
             if (!authOk) {
                 if (authErr.code == LAErrorUserCancel || authErr.code == LAErrorSystemCancel || authErr.code == LAErrorAppCancel) {
-                    write_cstr(err_buf, err_cap, @"Touch ID authentication cancelled.");
-                    return (int32_t)errSecUserCanceled;
+                    write_cstr(err_buf, err_cap, @"Touch ID cancelled.");
+                    return kDpkcCancelled;
                 }
                 if (authErr.code == LAErrorUserFallback) {
-                    write_cstr(err_buf, err_cap, @"Switched to vault password.");
-                    return (int32_t)errSecUserCanceled;
+                    write_cstr(err_buf, err_cap, @"Use Password");
+                    return kDpkcUserFallback;
                 }
-                write_cstr(err_buf, err_cap, authErr.localizedDescription ?: @"Touch ID authentication failed.");
-                return (int32_t)errSecAuthFailed;
+                if (authErr.code == LAErrorBiometryLockout) {
+                    write_cstr(err_buf, err_cap, @"Touch ID is temporarily locked after too many attempts. Enter your vault password, or lock and unlock your Mac to re-enable Touch ID.");
+                    return kDpkcBiometryLockout;
+                }
+                if (authErr.code == LAErrorAuthenticationFailed) {
+                    write_cstr(err_buf, err_cap, @"Touch ID did not recognize your fingerprint. Try again or enter your password.");
+                    return kDpkcAuthFailed;
+                }
+                write_cstr(err_buf, err_cap, authErr.localizedDescription ?: @"Touch ID could not verify your identity.");
+                return kDpkcAuthFailed;
             }
         }
 
@@ -312,15 +359,16 @@ int32_t vahren_dpkc_read_kek(
         if (status != errSecSuccess || result == NULL) {
             if (result != NULL) CFRelease(result);
             if (status == errSecUserCanceled) {
-                write_cstr(err_buf, err_cap, @"Touch ID authentication cancelled.");
+                write_cstr(err_buf, err_cap, @"Touch ID cancelled.");
+                return kDpkcCancelled;
             } else if (status == errSecItemNotFound) {
-                write_cstr(err_buf, err_cap, @"Touch ID KEK not found (re-enable Touch ID in Settings or unlock with passphrase).");
+                write_cstr(err_buf, err_cap, @"Touch ID needs to be set up again. Unlock with your password, then turn Touch ID back on in Settings.");
             } else if (status == errSecAuthFailed) {
-                write_cstr(err_buf, err_cap, @"Touch ID authentication failed or biometric set changed.");
+                write_cstr(err_buf, err_cap, @"Touch ID fingerprints changed or could not be verified. Unlock with your password, then turn Touch ID back on in Settings.");
             } else if (status == errSecMissingEntitlement) {
-                write_cstr(err_buf, err_cap, @"Data Protection Keychain entitlement missing (-34018).");
+                write_cstr(err_buf, err_cap, @"Touch ID requires the signed Vahren app bundle from the official download.");
             } else {
-                write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Keychain KEK read failed (OSStatus %d).", (int)status]);
+                write_cstr(err_buf, err_cap, [NSString stringWithFormat:@"Could not read Touch ID unlock key (code %d).", (int)status]);
             }
             return (int32_t)(status == errSecSuccess ? -5 : status);
         }
@@ -416,33 +464,33 @@ int32_t vahren_dpkc_read_kek(
 // ---------------------------------------------------------------------------
 
 static BOOL evaluate_owner_presence(NSString *prompt, NSString **outErrMsg) {
+    // Use LAPolicyDeviceOwnerAuthentication directly so macOS prefers Touch ID when enrolled
+    // AND natively switches to Mac login password if the user taps "Use Password" or hits lockout.
     LAContext *ctx = [[LAContext alloc] init];
     NSError *capErr = nil;
-    LAPolicy policy = LAPolicyDeviceOwnerAuthenticationWithBiometrics;
-    if (![ctx canEvaluatePolicy:policy error:&capErr]) {
-        ctx = [[LAContext alloc] init];
-        policy = LAPolicyDeviceOwnerAuthentication;
-        capErr = nil;
-        if (![ctx canEvaluatePolicy:policy error:&capErr]) {
-            if (outErrMsg) {
-                *outErrMsg = capErr.localizedDescription ?: @"macOS owner authentication is unavailable.";
-            }
-            return NO;
+    if (![ctx canEvaluatePolicy:LAPolicyDeviceOwnerAuthentication error:&capErr]) {
+        if (outErrMsg) {
+            *outErrMsg = capErr.localizedDescription ?: @"macOS owner authentication is unavailable.";
         }
+        return NO;
     }
     dispatch_semaphore_t sem = dispatch_semaphore_create(0);
     __block BOOL authOk = NO;
-    __block NSString *authMsg = @"";
-    [ctx evaluatePolicy:policy
+    __block NSError *authErr = nil;
+    [ctx evaluatePolicy:LAPolicyDeviceOwnerAuthentication
         localizedReason:prompt
                   reply:^(BOOL success, NSError * _Nullable error) {
         authOk = success;
-        authMsg = error.localizedDescription ?: @"";
+        authErr = error;
         dispatch_semaphore_signal(sem);
     }];
     dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
     if (!authOk && outErrMsg) {
-        *outErrMsg = authMsg;
+        if (authErr.code == LAErrorUserCancel || authErr.code == LAErrorSystemCancel || authErr.code == LAErrorAppCancel) {
+            *outErrMsg = @"Authentication cancelled.";
+        } else {
+            *outErrMsg = authErr.localizedDescription ?: @"Could not verify your Mac identity.";
+        }
     }
     return authOk;
 }

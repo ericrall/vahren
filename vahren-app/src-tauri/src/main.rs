@@ -6,7 +6,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::net::TcpStream;
@@ -18,7 +18,11 @@ use std::time::{Duration, Instant};
 
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, RunEvent, State, WebviewWindow,
+    WindowEvent,
+};
+use vahren_macos_keychain::KeychainAuthError;
 use vahren_sync::backup_key::{
     BACKUP_KEY_FILENAME, TRUST_CARD_FILENAME, open_keychain_backup_key, open_split_backup_key,
     read_backup_key_envelope, remove_backup_key_and_trust_card, seal_keychain_backup_key,
@@ -106,6 +110,299 @@ struct AppState {
     active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>>,
     optical_decoder: Arc<Mutex<AnimatedUrDecoder>>,
     icloud_sync_in_flight: Arc<AtomicBool>,
+    window_prefs: Arc<WindowPrefsStore>,
+}
+
+const MIN_WINDOW_W: f64 = 820.0;
+const MIN_WINDOW_H: f64 = 620.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+struct SavedWindowBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    maximized: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct PersistedWindowPrefs {
+    #[serde(default)]
+    window: Option<SavedWindowBounds>,
+    #[serde(default)]
+    dark_theme: bool,
+    #[serde(default)]
+    passphrase_hints: BTreeMap<String, bool>,
+}
+
+struct WindowPrefsStore {
+    path: PathBuf,
+    data: Mutex<PersistedWindowPrefs>,
+    dirty: AtomicBool,
+    save_gen: AtomicU64,
+}
+
+impl WindowPrefsStore {
+    fn load(path: PathBuf) -> Arc<Self> {
+        let parsed = fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<PersistedWindowPrefs>(&bytes).ok())
+            .unwrap_or_default();
+        Arc::new(Self {
+            path,
+            data: Mutex::new(parsed),
+            dirty: AtomicBool::new(false),
+            save_gen: AtomicU64::new(0),
+        })
+    }
+
+    fn snapshot(&self) -> PersistedWindowPrefs {
+        self.data
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    fn flush_now(&self) {
+        if !self.dirty.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let snap = self.snapshot();
+        if let Some(parent) = self.path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(bytes) = serde_json::to_vec_pretty(&snap) {
+            let tmp = self.path.with_extension("json.tmp");
+            if fs::write(&tmp, &bytes).is_ok() {
+                let _ = fs::rename(&tmp, &self.path);
+            }
+        }
+    }
+
+    fn schedule_save(self: &Arc<Self>) {
+        self.dirty.store(true, Ordering::SeqCst);
+        let seq_gen = self.save_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let store = Arc::clone(self);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            if store.save_gen.load(Ordering::SeqCst) == seq_gen {
+                store.flush_now();
+            }
+        });
+    }
+
+    fn set_dark_theme(self: &Arc<Self>, is_dark: bool) {
+        if let Ok(mut g) = self.data.lock() {
+            if g.dark_theme == is_dark {
+                return;
+            }
+            g.dark_theme = is_dark;
+        }
+        self.dirty.store(true, Ordering::SeqCst);
+        self.flush_now();
+    }
+
+    fn set_passphrase_hint(self: &Arc<Self>, account: &str, has_passphrase: bool) {
+        if let Ok(mut g) = self.data.lock() {
+            if g.passphrase_hints.get(account) == Some(&has_passphrase) {
+                return;
+            }
+            g.passphrase_hints.insert(account.to_string(), has_passphrase);
+        }
+        self.dirty.store(true, Ordering::SeqCst);
+        self.flush_now();
+    }
+
+    fn clear_passphrase_hint(self: &Arc<Self>, account: &str) {
+        if let Ok(mut g) = self.data.lock()
+            && g.passphrase_hints.remove(account).is_none()
+        {
+            return;
+        }
+        self.dirty.store(true, Ordering::SeqCst);
+        self.flush_now();
+    }
+
+    fn has_passphrase_hint(&self, account: &str) -> bool {
+        self.data
+            .lock()
+            .ok()
+            .and_then(|g| g.passphrase_hints.get(account).copied())
+            .unwrap_or(true)
+    }
+
+    fn update_window_bounds(self: &Arc<Self>, bounds: SavedWindowBounds) {
+        if let Ok(mut g) = self.data.lock() {
+            if bounds.maximized {
+                // Keep last-known normal dimensions when transitioning to maximized
+                if let Some(prev) = g.window.as_mut() {
+                    prev.maximized = true;
+                } else {
+                    g.window = Some(bounds);
+                }
+            } else {
+                g.window = Some(bounds);
+            }
+        }
+        self.schedule_save();
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LogicalRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+fn rect_intersection_area(a: LogicalRect, b: LogicalRect) -> f64 {
+    let x1 = a.x.max(b.x);
+    let y1 = a.y.max(b.y);
+    let x2 = (a.x + a.w).min(b.x + b.w);
+    let y2 = (a.y + a.h).min(b.y + b.h);
+    if x2 > x1 && y2 > y1 {
+        (x2 - x1) * (y2 - y1)
+    } else {
+        0.0
+    }
+}
+
+fn compute_restored_window_frame(
+    saved: Option<&SavedWindowBounds>,
+    work_areas: &[LogicalRect],
+    primary_work_area: Option<LogicalRect>,
+    titlebar_h: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    let fill_rect = |wa: LogicalRect| {
+        let inner_w = wa.w.max(MIN_WINDOW_W);
+        let inner_h = (wa.h - titlebar_h).max(MIN_WINDOW_H);
+        (wa.x, wa.y, inner_w, inner_h)
+    };
+
+    let Some(saved) = saved else {
+        return primary_work_area.or_else(|| work_areas.first().copied()).map(fill_rect);
+    };
+
+    let saved_outer = LogicalRect {
+        x: saved.x,
+        y: saved.y,
+        w: saved.width.max(MIN_WINDOW_W),
+        h: saved.height.max(MIN_WINDOW_H) + titlebar_h,
+    };
+
+    let matched = work_areas
+        .iter()
+        .copied()
+        .filter(|wa| {
+            let area = rect_intersection_area(saved_outer, *wa);
+            let titlebar_visible =
+                saved.y + titlebar_h.max(24.0) > wa.y && saved.y < wa.y + wa.h;
+            area >= 120.0 * 80.0 && titlebar_visible
+        })
+        .max_by(|a, b| {
+            rect_intersection_area(saved_outer, *a)
+                .total_cmp(&rect_intersection_area(saved_outer, *b))
+        });
+
+    let Some(wa) = matched else {
+        // Saved monitor was disconnected or moved out of bounds: fall back to clean screen-fill zoom.
+        return primary_work_area.or_else(|| work_areas.first().copied()).map(fill_rect);
+    };
+
+    if saved.maximized {
+        return Some(fill_rect(wa));
+    }
+
+    let max_inner_w = wa.w.max(MIN_WINDOW_W);
+    let max_inner_h = (wa.h - titlebar_h).max(MIN_WINDOW_H);
+    let w = saved.width.clamp(MIN_WINDOW_W, max_inner_w);
+    let h = saved.height.clamp(MIN_WINDOW_H, max_inner_h);
+    let max_x = (wa.x + wa.w - w).max(wa.x);
+    let max_y = (wa.y + wa.h - (h + titlebar_h)).max(wa.y);
+    let x = saved.x.clamp(wa.x, max_x);
+    let y = saved.y.clamp(wa.y, max_y);
+    Some((x, y, w, h))
+}
+
+fn restore_or_zoom_window(win: &WebviewWindow, prefs: &WindowPrefsStore) {
+    let snap = prefs.snapshot();
+    let sf = win.scale_factor().unwrap_or(1.0);
+    let titlebar_h = match (win.outer_size(), win.inner_size()) {
+        (Ok(outer), Ok(inner)) => {
+            let oh = outer.to_logical::<f64>(sf).height;
+            let ih = inner.to_logical::<f64>(sf).height;
+            (oh - ih).clamp(0.0, 64.0)
+        }
+        _ => 28.0,
+    };
+
+    let monitor_wa = |m: &tauri::Monitor| {
+        let msf = m.scale_factor();
+        let wa = m.work_area();
+        let pos = wa.position.to_logical::<f64>(msf);
+        let size = wa.size.to_logical::<f64>(msf);
+        LogicalRect {
+            x: pos.x,
+            y: pos.y,
+            w: size.width,
+            h: size.height,
+        }
+    };
+
+    let work_areas: Vec<LogicalRect> = win
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(monitor_wa)
+        .collect();
+    let primary_wa = win
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| win.primary_monitor().ok().flatten())
+        .map(|m| monitor_wa(&m));
+
+    if let Some((x, y, w, h)) =
+        compute_restored_window_frame(snap.window.as_ref(), &work_areas, primary_wa, titlebar_h)
+    {
+        // Always set_size BEFORE set_position on macOS (NSWindow anchors bottom-left on setContentSize).
+        let _ = win.set_size(LogicalSize::new(w, h));
+        let _ = win.set_position(LogicalPosition::new(x, y));
+    } else {
+        let _ = win.center();
+    }
+}
+
+fn capture_window_bounds(win: &WebviewWindow) -> Option<SavedWindowBounds> {
+    if win.is_minimized().unwrap_or(false) || win.is_fullscreen().unwrap_or(false) {
+        return None;
+    }
+    let sf = win.scale_factor().ok()?;
+    let inner = win.inner_size().ok()?.to_logical::<f64>(sf);
+    let pos = win.outer_position().ok()?.to_logical::<f64>(sf);
+    if inner.width < MIN_WINDOW_W || inner.height < MIN_WINDOW_H {
+        return None;
+    }
+    let mut maximized = win.is_maximized().unwrap_or(false);
+    if !maximized
+        && let Ok(Some(m)) = win.current_monitor()
+        && let Ok(outer) = win.outer_size()
+    {
+        let msf = m.scale_factor();
+        let wa = m.work_area().size.to_logical::<f64>(msf);
+        let out_l = outer.to_logical::<f64>(sf);
+        if (out_l.width - wa.width).abs() <= 4.0 && (out_l.height - wa.height).abs() <= 4.0 {
+            maximized = true;
+        }
+    }
+    Some(SavedWindowBounds {
+        x: pos.x,
+        y: pos.y,
+        width: inner.width,
+        height: inner.height,
+        maximized,
+    })
 }
 
 struct AtomicFlagResetGuard {
@@ -172,7 +469,7 @@ impl EnvelopeInputArg {
                     .lock()
                     .map_err(|_| "Shard picker state poisoned".to_string())?;
                 let path = map.get(&self.value).cloned().ok_or_else(|| {
-                    "Envelope file reference expired — please choose the file again.".to_string()
+                    "That envelope file selection expired. Please choose the file again.".to_string()
                 })?;
                 Ok(ShardInput::FilePath { path })
             }
@@ -186,10 +483,40 @@ impl EnvelopeInputArg {
 struct TouchIdStatus {
     supported: bool,
     enrolled: bool,
+    locked_out: bool,
     user_presence: bool,
     entitled: bool,
     enabled: bool,
+    has_passphrase_hint: bool,
     detail: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+enum TouchIdUnlockOutcome {
+    Unlocked {
+        status: Box<VaultStatus>,
+    },
+    Cancelled,
+    FallbackToPassword {
+        has_passphrase_hint: bool,
+    },
+    BiometryLockout {
+        message: String,
+        has_passphrase_hint: bool,
+    },
+    AuthFailed {
+        message: String,
+        has_passphrase_hint: bool,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+enum TouchIdCreateOutcome {
+    Created { status: Box<VaultStatus> },
+    Cancelled,
+    FallbackToPassword,
 }
 
 #[derive(Debug, Serialize)]
@@ -328,24 +655,45 @@ fn purge_touchid_keychain(
     }
 }
 
-fn current_touchid_status(vault: &Arc<Mutex<SanctuaryVault>>) -> TouchIdStatus {
-    let (account, has_wrap) = vault
+fn default_window_prefs_path() -> PathBuf {
+    default_vault_path()
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("window-state.json")
+}
+
+fn current_touchid_status(
+    vault: &Arc<Mutex<SanctuaryVault>>,
+    prefs: &WindowPrefsStore,
+) -> TouchIdStatus {
+    let (account, has_wrap, unlocked_pw_flag) = vault
         .lock()
-        .map(|g| (g.db_path_hash(), g.has_touchid_wrap()))
-        .unwrap_or_else(|_| ("default".into(), false));
+        .map(|g| {
+            let st = g.status().ok();
+            let pw_opt = st
+                .as_ref()
+                .filter(|s| s.unlocked && s.mode == Some(VaultMode::Real))
+                .map(|s| s.has_passphrase);
+            (g.db_path_hash(), g.has_touchid_wrap(), pw_opt)
+        })
+        .unwrap_or_else(|_| ("default".into(), false, None));
     let kc = vahren_macos_keychain::status(&account);
     let enabled = kc.enabled && has_wrap;
+    let has_passphrase_hint = unlocked_pw_flag.unwrap_or_else(|| prefs.has_passphrase_hint(&account));
     let detail = if kc.enabled && !has_wrap {
-        "Touch ID wrap file missing. Unlock with your password and re-enable Touch ID.".into()
+        "Touch ID needs to be set up again. Unlock with your password, then turn Touch ID back on in Settings.".into()
     } else {
         kc.detail
     };
     TouchIdStatus {
         supported: kc.supported,
         enrolled: kc.enrolled,
+        locked_out: kc.locked_out,
         user_presence: kc.user_presence,
         entitled: kc.entitled,
         enabled,
+        has_passphrase_hint,
         detail,
     }
 }
@@ -388,8 +736,9 @@ fn apply_window_theme(app: &AppHandle, is_dark: bool) {
 }
 
 #[tauri::command]
-fn set_window_theme(app: AppHandle, theme: String) {
+fn set_window_theme(app: AppHandle, state: State<'_, AppState>, theme: String) {
     let is_dark = theme.eq_ignore_ascii_case("dark");
+    state.window_prefs.set_dark_theme(is_dark);
     let app_handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         apply_window_theme(&app_handle, is_dark);
@@ -414,16 +763,24 @@ fn sync_window_title(app: &AppHandle, status: &VaultStatus) {
 
 #[tauri::command]
 fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.status()
+    let (account, status) = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
+        (guard.db_path_hash(), guard.status()?)
+    };
+    if status.unlocked && status.mode == Some(VaultMode::Real) {
+        state
+            .window_prefs
+            .set_passphrase_hint(&account, status.has_passphrase);
+    }
+    Ok(status)
 }
 
 #[tauri::command]
 fn touchid_status(state: State<'_, AppState>) -> TouchIdStatus {
-    current_touchid_status(&state.vault)
+    current_touchid_status(&state.vault, &state.window_prefs)
 }
 
 #[tauri::command]
@@ -433,23 +790,24 @@ async fn touchid_enable(
 ) -> Result<TouchIdStatus, String> {
     let passphrase = Zeroizing::new(passphrase);
     let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
     let epoch_counter = state.touchid_epoch.clone();
     let start_epoch = epoch_counter.load(Ordering::SeqCst);
     let account = touchid_account_for(&vault);
 
-    // 1. Verify passphrase unlocks Slot 0 (Real) and seal 64B root bundle under a fresh 32B KEK.
-    //    The raw user passphrase is NEVER written to macOS Keychain or disk.
+    // 1. Verify password unlocks Slot 0 (Real) and seal 64B root bundle under a fresh 32B KEK.
+    //    The raw user password is NEVER written to macOS Keychain or disk.
     let vault_for_prep = vault.clone();
     let (kek, orig_wrap_path) = tauri::async_runtime::spawn_blocking(move || {
         let guard = vault_for_prep
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         let wrap_path = guard.touchid_wrap_path();
         let kek = guard.prepare_touchid_kek_wrap(&passphrase)?;
         Ok::<_, String>((kek, wrap_path))
     })
     .await
-    .map_err(|e| format!("Touch ID key wrap task failed: {e}"))??;
+    .map_err(|e| format!("Could not prepare Touch ID unlock: {e}"))??;
 
     // 2. Store ONLY the random 32B KEK inside macOS Data Protection Keychain (.biometryCurrentSet).
     let vault_for_store = vault.clone();
@@ -457,9 +815,10 @@ async fn touchid_enable(
         let store_res = vahren_macos_keychain::store_kek(
             &account,
             &kek,
-            "Enable Touch ID Quick-Unlock for Vahren",
+            "turn on Touch ID unlock for Vahren",
+            "",
         );
-        // Guard against race if Lockdown / Passphrase Change / Re-Key / Vault Switch happened mid-prompt!
+        // Guard against race if Lockdown / Password Change / Re-Key / Vault Switch happened mid-prompt!
         if epoch_counter.load(Ordering::SeqCst) != start_epoch {
             let _ = vahren_macos_keychain::purge(&account);
             let _ = fs::remove_file(&orig_wrap_path);
@@ -470,12 +829,13 @@ async fn touchid_enable(
         }
         if let Err(err) = store_res {
             let _ = fs::remove_file(&orig_wrap_path);
-            return Err(err);
+            return Err(err.to_string());
         }
-        Ok(current_touchid_status(&vault_for_store))
+        prefs.set_passphrase_hint(&account, true);
+        Ok(current_touchid_status(&vault_for_store, &prefs))
     })
     .await
-    .map_err(|e| format!("Touch ID task failed: {e}"))??;
+    .map_err(|e| format!("Could not turn on Touch ID: {e}"))??;
 
     Ok(res)
 }
@@ -484,6 +844,7 @@ async fn touchid_enable(
 async fn touchid_enable_from_unlocked(state: State<'_, AppState>) -> Result<TouchIdStatus, String> {
     require_real_unlocked(&state.vault)?;
     let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
     let epoch_counter = state.touchid_epoch.clone();
     let start_epoch = epoch_counter.load(Ordering::SeqCst);
     let account = touchid_account_for(&vault);
@@ -493,42 +854,90 @@ async fn touchid_enable_from_unlocked(state: State<'_, AppState>) -> Result<Touc
         vahren_macos_keychain::store_kek(
             &account,
             &kek,
-            "Enable Touch ID Quick-Unlock for Vahren on this Mac",
-        )?;
+            "turn on Touch ID unlock for Vahren",
+            "",
+        )
+        .map_err(|e| e.to_string())?;
         if epoch_counter.load(Ordering::SeqCst) != start_epoch {
             let _ = vahren_macos_keychain::purge(&account);
             return Err("Vault state changed while enabling Touch ID.".into());
         }
-        let guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         if let Err(err) = guard.seal_touchid_wrap_from_unlocked(&kek) {
             let _ = vahren_macos_keychain::purge(&account);
             return Err(err);
         }
+        let has_pw = guard.status().map(|s| s.has_passphrase).unwrap_or(false);
         drop(guard);
-        Ok(current_touchid_status(&vault))
+        prefs.set_passphrase_hint(&account, has_pw);
+        Ok(current_touchid_status(&vault, &prefs))
     })
     .await
-    .map_err(|e| format!("Touch ID setup task failed: {e}"))?
+    .map_err(|e| format!("Could not turn on Touch ID: {e}"))?
 }
 
 #[tauri::command]
 async fn touchid_unlock(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<VaultStatus, String> {
+) -> Result<TouchIdUnlockOutcome, String> {
     let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
+    let epoch_counter = state.touchid_epoch.clone();
+    let start_epoch = epoch_counter.load(Ordering::SeqCst);
     let account = touchid_account_for(&vault);
+    let has_passphrase_hint = prefs.has_passphrase_hint(&account);
+    let fallback_title = if has_passphrase_hint {
+        "Use Password"
+    } else {
+        ""
+    };
 
-    let status = tauri::async_runtime::spawn_blocking(move || {
-        // macOS Data Protection Keychain (.biometryCurrentSet) enforces Touch ID directly
-        // before releasing the random 32-byte KEK (Zeroizing scrubs on drop/early-return).
-        let kek = vahren_macos_keychain::read_kek(&account, "Unlock your Vahren sanctuary")?;
-        let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        let kek = match vahren_macos_keychain::read_kek(
+            &account,
+            "unlock your Vahren vault",
+            fallback_title,
+        ) {
+            Ok(k) => k,
+            Err(KeychainAuthError::Cancelled) => return Ok(TouchIdUnlockOutcome::Cancelled),
+            Err(KeychainAuthError::UserFallback) => {
+                return Ok(TouchIdUnlockOutcome::FallbackToPassword {
+                    has_passphrase_hint,
+                });
+            }
+            Err(KeychainAuthError::BiometryLockout(message)) => {
+                return Ok(TouchIdUnlockOutcome::BiometryLockout {
+                    message,
+                    has_passphrase_hint,
+                });
+            }
+            Err(KeychainAuthError::AuthFailed(message)) => {
+                return Ok(TouchIdUnlockOutcome::AuthFailed {
+                    message,
+                    has_passphrase_hint,
+                });
+            }
+            Err(KeychainAuthError::Other(msg)) => return Err(msg),
+        };
+
+        if epoch_counter.load(Ordering::SeqCst) != start_epoch {
+            return Ok(TouchIdUnlockOutcome::Cancelled);
+        }
+
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         match guard.unlock_with_touchid_kek(&kek) {
-            Ok(st) => Ok(st),
+            Ok(st) => {
+                prefs.set_passphrase_hint(&account, st.has_passphrase);
+                Ok(TouchIdUnlockOutcome::Unlocked {
+                    status: Box::new(st),
+                })
+            }
             Err(err) => {
-                // If the vault was re-keyed or replaced so the local wrap no longer matches,
-                // purge the stale Touch ID entry automatically to prevent a broken unlock loop.
                 if err.contains("does not match this vault") || err.contains("wrap file missing") {
                     let _ = vahren_macos_keychain::purge(&account);
                     let _ = guard.delete_touchid_wrap();
@@ -538,10 +947,12 @@ async fn touchid_unlock(
         }
     })
     .await
-    .map_err(|e| format!("Touch ID unlock failed: {e}"))??;
+    .map_err(|e| format!("Touch ID unlock could not complete: {e}"))??;
 
-    sync_window_title(&app, &status);
-    Ok(status)
+    if let TouchIdUnlockOutcome::Unlocked { ref status } = outcome {
+        sync_window_title(&app, status);
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -550,7 +961,7 @@ fn touchid_disable(state: State<'_, AppState>) -> Result<TouchIdStatus, String> 
         let guard = state
             .vault
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         let st = guard.status()?;
         if st.unlocked
             && st.mode == Some(VaultMode::Real)
@@ -567,42 +978,63 @@ fn touchid_disable(state: State<'_, AppState>) -> Result<TouchIdStatus, String> 
     state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
     let account = touchid_account_for(&state.vault);
     purge_touchid_keychain(&state.vault, &account)?;
-    Ok(current_touchid_status(&state.vault))
+    Ok(current_touchid_status(&state.vault, &state.window_prefs))
 }
 
 #[tauri::command]
 async fn create_sanctuary_with_touchid(
     app: AppHandle,
     state: State<'_, AppState>,
-) -> Result<VaultStatus, String> {
+) -> Result<TouchIdCreateOutcome, String> {
     let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
+    let epoch_counter = state.touchid_epoch.clone();
+    let start_epoch = epoch_counter.load(Ordering::SeqCst);
     let account = touchid_account_for(&vault);
 
     {
         let guard = vault
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         if guard.status()?.initialized {
             return Err("Vault is already initialized at this location".into());
         }
     }
 
-    let status = tauri::async_runtime::spawn_blocking(move || {
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         // 1. Prompt Touch ID and store the random 32-byte KEK behind .biometryCurrentSet FIRST.
         //    If the user cancels Touch ID, vault.db is never created or mutated.
         let kek = vahren_vault::crypto::random_touchid_kek();
-        vahren_macos_keychain::store_kek(
+        match vahren_macos_keychain::store_kek(
             &account,
             &kek,
-            "Create your private Vahren sanctuary with Touch ID",
-        )?;
+            "create your private Vahren vault with Touch ID",
+            "Use Password",
+        ) {
+            Ok(()) => {}
+            Err(KeychainAuthError::Cancelled) => return Ok(TouchIdCreateOutcome::Cancelled),
+            Err(KeychainAuthError::UserFallback) => {
+                return Ok(TouchIdCreateOutcome::FallbackToPassword);
+            }
+            Err(err) => return Err(err.to_string()),
+        }
+
+        if epoch_counter.load(Ordering::SeqCst) != start_epoch {
+            let _ = vahren_macos_keychain::purge(&account);
+            return Ok(TouchIdCreateOutcome::Cancelled);
+        }
 
         // 2. Atomically initialize vault.db with CSPRNG roots and seal <vault>.touchid-wrap under kek.
         let mut guard = vault
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         match guard.create_sanctuary_with_touchid_kek(&kek) {
-            Ok(st) => Ok(st),
+            Ok(st) => {
+                prefs.set_passphrase_hint(&account, false);
+                Ok(TouchIdCreateOutcome::Created {
+                    status: Box::new(st),
+                })
+            }
             Err(err) => {
                 let _ = vahren_macos_keychain::purge(&account);
                 let _ = guard.delete_touchid_wrap();
@@ -611,10 +1043,12 @@ async fn create_sanctuary_with_touchid(
         }
     })
     .await
-    .map_err(|e| format!("Touch ID vault creation failed: {e}"))??;
+    .map_err(|e| format!("Could not create your vault with Touch ID: {e}"))??;
 
-    sync_window_title(&app, &status);
-    Ok(status)
+    if let TouchIdCreateOutcome::Created { ref status } = outcome {
+        sync_window_title(&app, status);
+    }
+    Ok(outcome)
 }
 
 #[tauri::command]
@@ -624,14 +1058,18 @@ async fn set_initial_passphrase(
 ) -> Result<VaultStatus, String> {
     let new_passphrase = Zeroizing::new(new_passphrase);
     let vault = state.vault.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let prefs = state.window_prefs.clone();
+    let account = touchid_account_for(&vault);
+    let st = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         guard.set_initial_passphrase(&new_passphrase)
     })
     .await
-    .map_err(|e| format!("Backup password setup failed: {e}"))?
+    .map_err(|e| format!("Could not save backup password: {e}"))??;
+    prefs.set_passphrase_hint(&account, true);
+    Ok(st)
 }
 
 #[tauri::command]
@@ -682,10 +1120,11 @@ async fn create_sanctuary(
     let real_passphrase = Zeroizing::new(real_passphrase);
     let decoy_passphrase = decoy_passphrase.map(Zeroizing::new);
     let vault = state.vault.clone();
+    let account = touchid_account_for(&vault);
     let status = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault
             .lock()
-            .map_err(|_| "Vault lock poisoned".to_string())?;
+            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
         let decoy_clean = decoy_passphrase
             .as_deref()
             .map(|s| s.trim())
@@ -693,8 +1132,9 @@ async fn create_sanctuary(
         guard.create_sanctuary(&real_passphrase, decoy_clean)
     })
     .await
-    .map_err(|e| format!("Key derivation task failed: {e}"))??;
+    .map_err(|e| format!("Could not create your vault: {e}"))??;
 
+    state.window_prefs.set_passphrase_hint(&account, true);
     sync_window_title(&app, &status);
     Ok(status)
 }
@@ -737,11 +1177,18 @@ fn destroy_vault(app: AppHandle, state: State<'_, AppState>) -> Result<VaultStat
     }
     let account = touchid_account_for(&state.vault);
     let _ = vahren_macos_keychain::purge(&account);
+    state.window_prefs.clear_passphrase_hint(&account);
+    if let Ok(mut shards) = state.picked_shard_paths.lock() {
+        shards.clear();
+    }
+    if let Ok(mut ggufs) = state.scanned_gguf_paths.lock() {
+        ggufs.clear();
+    }
 
     let mut guard = state
         .vault
         .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
+        .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
     let status = guard.destroy_vault_permanently()?;
     sync_window_title(&app, &status);
     Ok(status)
@@ -922,6 +1369,7 @@ async fn recover_with_mnemonic(
     .await
     .map_err(|e| format!("Recovery task failed: {e}"))??;
     let _ = purge_touchid_keychain(&state.vault, &account);
+    state.window_prefs.set_passphrase_hint(&account, true);
     sync_window_title(&app, &status);
     Ok(status)
 }
@@ -934,9 +1382,9 @@ async fn backup_encrypted_vault_dialog(
     require_real_unlocked(&state.vault)?;
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
-            .set_title("Save Atomic Encrypted Vault Backup Snapshot")
+            .set_title("Save Encrypted Vault Backup")
             .set_file_name("vahren-vault-backup.db")
-            .add_filter("Vahren Encrypted SQLite", &["db"])
+            .add_filter("Vahren Vault Backup", &["db"])
             .save_file()
     })
     .await?;
@@ -1685,7 +2133,7 @@ async fn start_scanned_local_gguf(
 ) -> Result<LocalRuntimeStatus, String> {
     require_real_unlocked(&state.vault)?;
     let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
-        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp`.".to_string()
+        "The built-in offline AI engine is missing from this copy of Vahren. Reinstall Vahren from the official download to restore it.".to_string()
     })?;
     let model_path = state
         .scanned_gguf_paths
@@ -1770,14 +2218,15 @@ fn spawn_managed_llama_blocking(
     while Instant::now() < deadline {
         if let Ok(mut guard) = managed.lock()
             && let Some(child) = guard.child.as_mut()
-            && let Ok(Some(exit_status)) = child.try_wait()
+            && let Ok(Some(_exit_status)) = child.try_wait()
         {
             guard.child = None;
             guard.model_id = None;
             guard.custom_model_name = None;
-            return Err(format!(
-                "On-device AI engine exited immediately ({exit_status}): verify the GGUF architecture is supported and port {MANAGED_LLAMA_PORT} is free."
-            ));
+            return Err(
+                "Could not start this AI model. It may be too large for your Mac's memory or incompatible with Vahren."
+                    .into(),
+            );
         }
         if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
             return Ok(());
@@ -1799,7 +2248,7 @@ async fn start_managed_local_ai(
         return Err("Selected model is for voice transcription, not chat reflections.".into());
     }
     let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
-        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp`.".to_string()
+        "The built-in offline AI engine is missing from this copy of Vahren. Reinstall Vahren from the official download to restore it.".to_string()
     })?;
     let models_dir = default_models_dir();
     let managed = state.managed_llama.clone();
@@ -1827,7 +2276,7 @@ async fn load_custom_gguf_dialog(
 ) -> Result<Option<LocalRuntimeStatus>, String> {
     require_real_unlocked(&state.vault)?;
     let llama_bin = find_helper_binary("llama-server").ok_or_else(|| {
-        "On-device AI engine (llama-server) is not bundled on this Mac yet. Install once via `brew install llama.cpp`.".to_string()
+        "The built-in offline AI engine is missing from this copy of Vahren. Reinstall Vahren from the official download to restore it.".to_string()
     })?;
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
@@ -2153,7 +2602,7 @@ async fn send_chat_message_streaming(
                     .filter(|s| !s.is_empty())
                     .or(saved_relay_url.as_deref())
                     .ok_or_else(|| {
-                        "Set your Home Box LAN address in Settings -> Home Box before using Home Box GPU offload."
+                        "Connect your Private Home Server in Settings -> Advanced & High-Security before using it for chat."
                             .to_string()
                     })?;
                 stream_home_box_chat_messages(
@@ -2245,7 +2694,7 @@ async fn export_heirloom_shards_dialog(
     require_real_unlocked(&state.vault)?;
     let picked = run_on_main_dialog(app, || {
         rfd::FileDialog::new()
-            .set_title("Choose Folder to Export 5 Individual Guardian Packets")
+            .set_title("Choose Folder to Save 5 Recovery Envelopes")
             .pick_folder()
     })
     .await?;
@@ -2367,7 +2816,7 @@ async fn export_sanctuary_dialog(
         };
         let ext = if is_json { "json" } else { "md" };
         rfd::FileDialog::new()
-            .set_title("Save Sovereign Export")
+            .set_title("Export Notes")
             .set_file_name(default_name)
             .add_filter(if is_json { "JSON" } else { "Markdown" }, &[ext])
             .save_file()
@@ -2503,9 +2952,9 @@ async fn switch_vault_dialog(
     let picked = run_on_main_dialog(app.clone(), move || {
         let dialog = rfd::FileDialog::new()
             .set_title(if create_new {
-                "Create New Sanctuary Vault File"
+                "Create New Vahren Vault"
             } else {
-                "Open Existing Sanctuary Vault File"
+                "Open Existing Vahren Vault"
             })
             .add_filter("Vahren Vault", &["db"]);
         if create_new {
@@ -3276,6 +3725,7 @@ async fn install_restored_snapshot_into_app(
     let account = reopened.db_path_hash();
     let _ = vahren_macos_keychain::purge(&account);
     let _ = reopened.delete_touchid_wrap();
+    state.window_prefs.clear_passphrase_hint(&account);
     let mut guard = state
         .vault
         .lock()
@@ -3341,6 +3791,9 @@ fn main() {
     }
     let path = default_vault_path();
     let vault = SanctuaryVault::open(&path).expect("failed to open Vahren SQLite sanctuary");
+    let window_prefs = WindowPrefsStore::load(default_window_prefs_path());
+    let window_prefs_for_setup = Arc::clone(&window_prefs);
+    let window_prefs_for_run = Arc::clone(&window_prefs);
     let state = AppState {
         vault: Arc::new(Mutex::new(vault)),
         ai_cancel: Arc::new(AtomicBool::new(false)),
@@ -3356,13 +3809,35 @@ fn main() {
         active_transfer: Arc::new(Mutex::new(None)),
         optical_decoder: Arc::new(Mutex::new(AnimatedUrDecoder::new())),
         icloud_sync_in_flight: Arc::new(AtomicBool::new(false)),
+        window_prefs,
     };
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(state)
-        .setup(|app| {
+        .setup(move |app| {
             vahren_macos_updater::init();
-            apply_window_theme(app.handle(), false);
+            let initial_dark = window_prefs_for_setup.snapshot().dark_theme;
+            apply_window_theme(app.handle(), initial_dark);
+            if let Some(win) = app.get_webview_window("main") {
+                restore_or_zoom_window(&win, &window_prefs_for_setup);
+                let _ = win.show();
+                let win_clone = win.clone();
+                let prefs_clone = Arc::clone(&window_prefs_for_setup);
+                win.on_window_event(move |event| match event {
+                    WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                        if let Some(bounds) = capture_window_bounds(&win_clone) {
+                            prefs_clone.update_window_bounds(bounds);
+                        }
+                    }
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed => {
+                        if let Some(bounds) = capture_window_bounds(&win_clone) {
+                            prefs_clone.update_window_bounds(bounds);
+                        }
+                        prefs_clone.flush_now();
+                    }
+                    _ => {}
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -3481,6 +3956,72 @@ fn main() {
             restore_and_unlock_from_icloud_split,
             unlock_with_icloud_backup_key,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Vahren desktop sanctuary");
+        .build(tauri::generate_context!())
+        .expect("error while building Vahren desktop app");
+
+    app.run(move |app_handle, event| {
+        if matches!(event, RunEvent::ExitRequested { .. } | RunEvent::Exit) {
+            if let Some(win) = app_handle.get_webview_window("main")
+                && let Some(bounds) = capture_window_bounds(&win)
+            {
+                window_prefs_for_run.update_window_bounds(bounds);
+            }
+            window_prefs_for_run.flush_now();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_geometry_defaults_to_screen_fill_clamps_and_handles_unplugged_monitor() {
+        let primary = LogicalRect {
+            x: 0.0,
+            y: 25.0,
+            w: 1512.0,
+            h: 920.0,
+        };
+        let external = LogicalRect {
+            x: 1512.0,
+            y: 0.0,
+            w: 2560.0,
+            h: 1415.0,
+        };
+
+        // 1. First launch (no saved state): fills primary monitor work area minus titlebar
+        let first = compute_restored_window_frame(None, &[primary], Some(primary), 28.0).unwrap();
+        assert_eq!(first, (0.0, 25.0, 1512.0, 892.0));
+
+        // 2. Saved normal size on primary monitor restores cleanly
+        let saved = SavedWindowBounds {
+            x: 100.0,
+            y: 80.0,
+            width: 1180.0,
+            height: 760.0,
+            maximized: false,
+        };
+        let restored =
+            compute_restored_window_frame(Some(&saved), &[primary], Some(primary), 28.0).unwrap();
+        assert_eq!(restored, (100.0, 80.0, 1180.0, 760.0));
+
+        // 3. Saved maximized on external monitor fills external monitor when connected
+        let ext_max = SavedWindowBounds {
+            x: 1512.0,
+            y: 0.0,
+            width: 1200.0,
+            height: 800.0,
+            maximized: true,
+        };
+        let on_ext =
+            compute_restored_window_frame(Some(&ext_max), &[primary, external], Some(primary), 28.0)
+                .unwrap();
+        assert_eq!(on_ext, (1512.0, 0.0, 2560.0, 1387.0));
+
+        // 4. External monitor unplugged: falls back cleanly to filling primary monitor
+        let unplugged =
+            compute_restored_window_frame(Some(&ext_max), &[primary], Some(primary), 28.0).unwrap();
+        assert_eq!(unplugged, (0.0, 25.0, 1512.0, 892.0));
+    }
 }

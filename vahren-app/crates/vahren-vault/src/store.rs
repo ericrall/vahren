@@ -1394,7 +1394,7 @@ impl EncryptedStore {
         if let Some(keys) = decoy_try {
             return Ok(keys);
         }
-        Err("Incorrect passphrase".into())
+        Err("Incorrect password. Please try again.".into())
     }
 
     pub fn upsert_record(
