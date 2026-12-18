@@ -95,7 +95,7 @@ Be skeptical of any app claiming magical or "unbreakable" protection across an e
 - ***United States v. Heppner* (S.D.N.Y., Feb 2026):** [American Bar Association: AI Communications Not Privileged](https://www.americanbar.org/groups/litigation/resources/newsletters/corporate-counsel/ai-communications-not-privileged-what-united-states-heppner-means-corporate-clients/)
 - **Browser Post-Quantum & Root Transitions (March 2027):** [Google Security Blog: Keeping HTTPS Connections Safe in Chrome](https://blog.google/security/keeping-https-connections-safe-in-chrome/)
 - **AI-Assisted Cryptanalysis (2026):** [CWI Amsterdam: AI Helps Uncover Weakness in Cryptographic Method (HAWK)](https://www.cwi.nl/en/news/ai-helps-uncover-weakness-in-cryptographic-method-of-amsterdamleiden-researchers/)
-- **Legal Reality & Local Non-Possession Deep Dive:** [02-legal-privilege-and-jurisdictional-shield.md](../02-legal-privilege-and-jurisdictional-shield.md)
+- **Legal Reality & Local Non-Possession Deep Dive:** [02-legal-privilege-and-jurisdictional-shield.md](./blueprint/02-legal-privilege-and-jurisdictional-shield.md)
 
 ---
 

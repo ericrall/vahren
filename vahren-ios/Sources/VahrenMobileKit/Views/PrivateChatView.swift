@@ -4,9 +4,14 @@ import SwiftUI
 /// Opens directly to a centered editorial prompt canvas; engine switcher and safety net
 /// unlock strictly after the user's primary actions.
 public struct PrivateChatView: View {
+    private enum ChatDestination: Hashable {
+        case thread(String)
+        case ephemeral
+    }
+
     @Bindable private var store: SanctuaryStore
     @State private var searchText = ""
-    @State private var navigationPath: [String] = []
+    @State private var navigationPath: [ChatDestination] = []
     @State private var pendingStarterPrompt: String?
     @State private var showBackupPassphraseSheet = false
 
@@ -65,24 +70,34 @@ public struct PrivateChatView: View {
             .navigationTitle("Chat")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    Button("Ephemeral Chat", systemImage: "flame") {
+                        navigationPath.append(.ephemeral)
+                    }
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button("New Chat", systemImage: "square.and.pencil") {
                         Task {
                             pendingStarterPrompt = nil
                             if let created = await store.createChatThread() {
-                                navigationPath.append(created.id)
+                                navigationPath.append(.thread(created.id))
                             }
                         }
                     }
                 }
             }
-            .navigationDestination(for: String.self) { threadId in
-                PrivateChatDetailView(
-                    store: store,
-                    threadId: threadId,
-                    initialDraft: pendingStarterPrompt ?? ""
-                )
-                .onAppear {
-                    pendingStarterPrompt = nil
+            .navigationDestination(for: ChatDestination.self) { dest in
+                switch dest {
+                case .ephemeral:
+                    EphemeralChatView(store: store)
+                case .thread(let threadId):
+                    PrivateChatDetailView(
+                        store: store,
+                        threadId: threadId,
+                        initialDraft: pendingStarterPrompt ?? ""
+                    )
+                    .onAppear {
+                        pendingStarterPrompt = nil
+                    }
                 }
             }
             .sheet(isPresented: $showBackupPassphraseSheet) {
@@ -132,7 +147,7 @@ public struct PrivateChatView: View {
                             Task {
                                 pendingStarterPrompt = starter.prompt
                                 if let created = await store.createChatThread() {
-                                    navigationPath.append(created.id)
+                                    navigationPath.append(.thread(created.id))
                                 }
                             }
                         } label: {
@@ -162,7 +177,7 @@ public struct PrivateChatView: View {
                     Task {
                         pendingStarterPrompt = nil
                         if let created = await store.createChatThread() {
-                            navigationPath.append(created.id)
+                            navigationPath.append(.thread(created.id))
                         }
                     }
                 } label: {
@@ -174,6 +189,15 @@ public struct PrivateChatView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .tint(SanctuaryTheme.vaultGold)
+
+                Button {
+                    navigationPath.append(.ephemeral)
+                } label: {
+                    Label("Ephemeral Chat (RAM Only)", systemImage: "flame")
+                        .font(.subheadline.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.regular)
 
                 if shouldShowEngineBanner {
                     tierHeaderCard
@@ -211,7 +235,7 @@ public struct PrivateChatView: View {
 
             Section {
                 ForEach(filteredThreads) { thread in
-                    NavigationLink(value: thread.id) {
+                    NavigationLink(value: ChatDestination.thread(thread.id)) {
                         threadRow(thread)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {

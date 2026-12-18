@@ -91,7 +91,27 @@ pub struct VaultStatus {
     pub cloud_backup_key_mode: Option<CloudBackupKeyMode>,
     pub cloud_backup_key_id: Option<String>,
     pub cloud_backup_key_fingerprint: Option<String>,
+    pub local_backup_dir: Option<String>,
+    pub local_backup_last_utc: Option<String>,
     pub kdf_summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalAutoBackupReport {
+    pub folder_path: String,
+    pub latest_path: String,
+    pub bytes: u64,
+    pub kept_snapshots: usize,
+    pub timestamp_utc: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EphemeralChatTurnResult {
+    pub reply: String,
+    pub model: String,
+    pub citations: Vec<ChatCitation>,
+    pub cancelled: bool,
+    pub engine: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +199,8 @@ impl SanctuaryVault {
             cloud_backup_key_mode,
             cloud_backup_key_id,
             cloud_backup_key_fingerprint,
+            local_backup_dir,
+            local_backup_last_utc,
         ) = if let Some(keys) = self.keys.as_ref()
             && keys.mode == VaultMode::Real
         {
@@ -204,10 +226,13 @@ impl SanctuaryVault {
                 cfg.cloud_backup_key_mode,
                 cfg.cloud_backup_key_id,
                 cfg.cloud_backup_key_fingerprint,
+                cfg.local_backup_dir,
+                cfg.local_backup_last_utc,
             )
         } else {
             (
                 None, None, false, 0, 15, None, false, true, false, None, None, None, None, None,
+                None, None,
             )
         };
 
@@ -230,6 +255,8 @@ impl SanctuaryVault {
             cloud_backup_key_mode,
             cloud_backup_key_id,
             cloud_backup_key_fingerprint,
+            local_backup_dir,
+            local_backup_last_utc,
             kdf_summary,
         })
     }
@@ -480,6 +507,113 @@ impl SanctuaryVault {
     pub fn backup_encrypted_vault(&self, dest: impl AsRef<Path>) -> Result<u64, String> {
         self.require_real_keys()?;
         self.store.backup_encrypted_vault(dest.as_ref())
+    }
+
+    /// Configures an optional non-cloud local folder or external drive for rolling encrypted
+    /// vault backups (`VaultMode::Real` only) and writes an immediate verified snapshot.
+    pub fn set_local_backup_dir(
+        &mut self,
+        folder: impl AsRef<Path>,
+    ) -> Result<(VaultStatus, LocalAutoBackupReport), String> {
+        let keys = self.require_real_keys()?;
+        let folder_path = folder.as_ref();
+        if !folder_path.exists() {
+            std::fs::create_dir_all(folder_path)
+                .map_err(|e| format!("Could not create backup folder: {e}"))?;
+        }
+        if !folder_path.is_dir() {
+            return Err("Selected local backup target is not a folder.".into());
+        }
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.local_backup_dir = Some(folder_path.display().to_string());
+        self.store.save_real_config(keys, &cfg)?;
+        let report = self.run_local_auto_backup()?;
+        Ok((self.status()?, report))
+    }
+
+    /// Disables automatic local folder backups (keeps any existing backup files untouched).
+    pub fn clear_local_backup_dir(&mut self) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.local_backup_dir = None;
+        self.store.save_real_config(keys, &cfg)?;
+        self.status()
+    }
+
+    /// Writes a rolling atomic encrypted `VACUUM INTO` vault snapshot to the configured local
+    /// backup directory (`Vahren-Latest.vahren-vault` + up to 5 timestamped snapshots),
+    /// strictly forbidden in Travel Decoy mode.
+    pub fn run_local_auto_backup(&self) -> Result<LocalAutoBackupReport, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        let Some(dir_str) = cfg.local_backup_dir.clone() else {
+            return Err("Local folder auto-backup is not configured.".into());
+        };
+        let dir = PathBuf::from(&dir_str);
+        if !dir.exists() {
+            return Err(format!(
+                "Local backup folder is not currently connected ({}). Reconnect your drive or pick a new folder.",
+                dir.display()
+            ));
+        }
+        if !dir.is_dir() {
+            return Err("Configured local backup path is not a folder.".into());
+        }
+
+        let (ts_slug, ts_utc) = format_utc_timestamps(store::unix_timestamp_secs());
+        let nonce_suffix = &crate::crypto::new_record_id()[..6];
+        let tmp_path = dir.join(format!(".vahren-autobackup-{nonce_suffix}.tmp"));
+        let stamped_path = dir.join(format!("Vahren-AutoBackup-{ts_slug}-{nonce_suffix}.vahren-vault"));
+        let latest_path = dir.join("Vahren-Latest.vahren-vault");
+        let latest_tmp = dir.join(format!(".vahren-latest-{nonce_suffix}.tmp"));
+
+        let bytes = self.store.backup_encrypted_vault(&tmp_path)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o600));
+        }
+        std::fs::rename(&tmp_path, &stamped_path)
+            .map_err(|e| format!("Could not finalize local auto-backup snapshot: {e}"))?;
+
+        if std::fs::copy(&stamped_path, &latest_tmp).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&latest_tmp, std::fs::Permissions::from_mode(0o600));
+            }
+            let _ = std::fs::rename(&latest_tmp, &latest_path);
+        }
+
+        // Prune older timestamped backups, keeping the newest 5 rolling copies.
+        const MAX_ROLLING_SNAPSHOTS: usize = 5;
+        let mut snapshots: Vec<PathBuf> = std::fs::read_dir(&dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok().map(|x| x.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("Vahren-AutoBackup-") && n.ends_with(".vahren-vault"))
+            })
+            .collect();
+        snapshots.sort();
+        while snapshots.len() > MAX_ROLLING_SNAPSHOTS {
+            let oldest = snapshots.remove(0);
+            let _ = std::fs::remove_file(&oldest);
+        }
+
+        cfg.local_backup_last_utc = Some(ts_utc.clone());
+        self.store.save_real_config(keys, &cfg)?;
+
+        Ok(LocalAutoBackupReport {
+            folder_path: dir_str,
+            latest_path: latest_path.display().to_string(),
+            bytes,
+            kept_snapshots: snapshots.len(),
+            timestamp_utc: ts_utc,
+        })
     }
 
     pub fn configure_decoy_passphrase(
@@ -1183,6 +1317,78 @@ impl SanctuaryVault {
         Ok((view_chat_record(&saved), system_prompt, turns, citations))
     }
 
+    /// Prepares a strictly volatile, RAM-only Ephemeral (Ghost) chat turn.
+    /// Guarantees ZERO SQLite writes, ZERO `VHRNCHAT1` records, and ZERO iCloud/sync emissions,
+    /// while optionally grounding the answer in volatile-RAM Vault notes or pinned PDFs.
+    pub fn prepare_ephemeral_chat_turn(
+        &self,
+        volatile_history: &[crate::local_ai::ChatTurn],
+        user_prompt: &str,
+        use_vault_memory: bool,
+        pinned_record_ids: &[String],
+    ) -> Result<(String, Vec<crate::local_ai::ChatTurn>, Vec<ChatCitation>), String> {
+        let keys = self.require_real_keys()?;
+        let trimmed_prompt = user_prompt.trim();
+        if trimmed_prompt.is_empty() {
+            return Err("Enter a message before sending.".into());
+        }
+
+        // Read-only volatile-RAM Vault & PDF RAG context (zero disk index, zero DB write)
+        let cfg = self.store.load_real_config(keys)?;
+        let mut rag_block = String::new();
+        let mut citations: Vec<ChatCitation> = Vec::new();
+        if use_vault_memory || !pinned_record_ids.is_empty() {
+            let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+            let mut pinned_att_texts: Vec<(String, String, String)> = Vec::new();
+            for pid in pinned_record_ids {
+                if let Ok(atts) = self.store.list_attachments(keys, CHAMBER_INNER_HEARTH, pid) {
+                    for meta in atts.into_iter().take(4) {
+                        if let Ok((m, bytes)) =
+                            self.store.read_attachment_bytes(keys, CHAMBER_INNER_HEARTH, &meta.id)
+                            && let Ok(text) =
+                                extract_attachment_text_in_ram(&m.filename, &m.mime_type, &bytes)
+                        {
+                            pinned_att_texts.push((pid.clone(), m.filename, text));
+                        }
+                    }
+                }
+            }
+            let (block, cites) = build_chat_rag_context(
+                &listed.records,
+                pinned_record_ids,
+                &pinned_att_texts,
+                trimmed_prompt,
+                use_vault_memory,
+                cfg.high_isolation_mode,
+                9_000,
+            );
+            rag_block = block;
+            citations = cites;
+        }
+
+        let mut system_prompt = String::from(
+            "You are Vahren Ephemeral Private AI, running strictly in volatile memory with zero disk storage, zero cloud logging, and zero training. Be clear, direct, accurate, and grounded. Do not invent facts or claim legal/medical privilege. When private vault excerpts are provided below, ground your answer in them and cite their titles naturally.",
+        );
+        if !rag_block.is_empty() {
+            system_prompt.push_str("\n\n--- PRIVATE VAULT CONTEXT (LOCAL RAM ONLY) ---\n");
+            system_prompt.push_str(&rag_block);
+        }
+
+        // Keep up to the most recent 23 prior turns plus this new user turn
+        let start = volatile_history.len().saturating_sub(23);
+        let mut turns: Vec<crate::local_ai::ChatTurn> = volatile_history[start..]
+            .iter()
+            .filter(|t| matches!(t.role.as_str(), "user" | "assistant"))
+            .cloned()
+            .collect();
+        turns.push(crate::local_ai::ChatTurn {
+            role: "user".into(),
+            content: trimmed_prompt.to_string(),
+        });
+
+        Ok((system_prompt, turns, citations))
+    }
+
     /// Commits a completed assistant reply into the encrypted `VHRNCHAT1` chat thread.
     #[allow(clippy::too_many_arguments)]
     pub fn commit_assistant_reply(
@@ -1612,7 +1818,7 @@ impl SanctuaryVault {
     fn require_unlocked_keys(&self) -> Result<&UnlockedKeys, String> {
         self.keys
             .as_ref()
-            .ok_or_else(|| "Sanctuary is locked — enter passphrase to unlock".to_string())
+            .ok_or_else(|| "Vault is locked: enter your passphrase to unlock".to_string())
     }
 
     fn require_real_keys(&self) -> Result<&UnlockedKeys, String> {
@@ -1622,6 +1828,31 @@ impl SanctuaryVault {
         }
         Ok(keys)
     }
+}
+
+/// Converts Unix epoch seconds to `(YYYYMMDD-HHMMSS, YYYY-MM-DDTHH:MM:SSZ)` using Howard Hinnant's
+/// civil-from-days algorithm with zero external date-crate dependencies.
+fn format_utc_timestamps(unix_secs: u64) -> (String, String) {
+    let days = (unix_secs / 86_400) as i64;
+    let rem = unix_secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+
+    let slug = format!("{year:04}{month:02}{day:02}-{hour:02}{minute:02}{second:02}");
+    let iso = format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z");
+    (slug, iso)
 }
 
 fn validate_chamber_for_mode(mode: VaultMode, chamber: &str) -> Result<(), String> {
@@ -2665,5 +2896,127 @@ mod tests {
         // Forensic check: vault passes all uniform 512B/4KiB encryption invariants!
         let audit = vault.store.forensic_audit().unwrap();
         assert!(audit.passed_all_forensic_checks);
+    }
+
+    #[test]
+    fn ephemeral_chat_turn_performs_zero_sqlite_writes_and_supports_in_ram_rag() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("vault.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("sovereign-passphrase", None).unwrap();
+
+        let note = vault
+            .save_entry_full(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Tax Residency Memo".to_string(),
+                "Key date: April 15 filing deadline and Form 8840 check.".to_string(),
+                false,
+                Some(vec!["tax".into()]),
+                None,
+            )
+            .unwrap();
+
+        let (threads_before, trashed_before) = vault.list_chat_threads().unwrap();
+        assert_eq!(threads_before.len(), 0);
+        assert_eq!(trashed_before.len(), 0);
+
+        let prior_history = vec![
+            crate::local_ai::ChatTurn {
+                role: "user".into(),
+                content: "First ephemeral question".into(),
+            },
+            crate::local_ai::ChatTurn {
+                role: "assistant".into(),
+                content: "First ephemeral answer".into(),
+            },
+        ];
+
+        let (sys, turns, cites) = vault
+            .prepare_ephemeral_chat_turn(
+                &prior_history,
+                "What form is in my Tax Residency Memo?",
+                true,
+                std::slice::from_ref(&note.id),
+            )
+            .unwrap();
+
+        assert!(sys.contains("Form 8840"));
+        assert_eq!(turns.len(), 3);
+        assert_eq!(turns[2].role, "user");
+        assert!(!cites.is_empty());
+        assert_eq!(cites[0].record_id, note.id);
+
+        // Critical guarantee: Ephemeral Chat created ZERO SQLite chat rows!
+        let (threads_after, trashed_after) = vault.list_chat_threads().unwrap();
+        assert_eq!(threads_after.len(), 0);
+        assert_eq!(trashed_after.len(), 0);
+        let raw_db = std::fs::read(&db).unwrap();
+        assert!(
+            !raw_db.windows(24).any(|w| w == b"First ephemeral question"),
+            "Ephemeral history must never be written to vault.db"
+        );
+    }
+
+    #[test]
+    fn local_auto_backup_writes_rolling_encrypted_snapshots_prunes_old_and_blocks_decoy() {
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("vault.db");
+        let backup_dir = dir.path().join("external-drive-backups");
+        let mut vault = SanctuaryVault::open_with_kdf(&db, KdfParams::fast_for_tests()).unwrap();
+        vault
+            .create_sanctuary("real-passphrase-123", Some("decoy-passphrase-456"))
+            .unwrap();
+        vault
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Secret Sovereign Plan".to_string(),
+                "Never leaked in plaintext to local auto-backup.".to_string(),
+                false,
+            )
+            .unwrap();
+
+        let (st, rep1) = vault.set_local_backup_dir(&backup_dir).unwrap();
+        assert_eq!(
+            st.local_backup_dir.as_deref(),
+            Some(backup_dir.to_string_lossy().as_ref())
+        );
+        assert!(st.local_backup_last_utc.is_some());
+        assert!(rep1.bytes > 0);
+        assert_eq!(rep1.kept_snapshots, 1);
+        let latest = backup_dir.join("Vahren-Latest.vahren-vault");
+        assert!(latest.exists());
+        assert!(SanctuaryVault::verify_vault_snapshot_file(&latest).unwrap());
+
+        // Zero plaintext leak in snapshot bytes
+        let snap_bytes = std::fs::read(&latest).unwrap();
+        assert!(
+            !snap_bytes
+                .windows(21)
+                .any(|w| w == b"Secret Sovereign Plan")
+        );
+
+        // Run 6 additional backups and verify rolling retention caps at 5 stamped files
+        for _ in 0..6 {
+            let rep = vault.run_local_auto_backup().unwrap();
+            assert!(rep.kept_snapshots <= 5);
+        }
+        let stamped_count = std::fs::read_dir(&backup_dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .starts_with("Vahren-AutoBackup-")
+            })
+            .count();
+        assert_eq!(stamped_count, 5);
+
+        // Travel Decoy mode must be strictly rejected from running or configuring local auto-backup
+        vault.lock().unwrap();
+        vault.unlock("decoy-passphrase-456").unwrap();
+        assert!(vault.run_local_auto_backup().is_err());
+        assert!(vault.set_local_backup_dir(&backup_dir).is_err());
     }
 }

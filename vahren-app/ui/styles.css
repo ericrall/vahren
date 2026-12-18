@@ -1341,6 +1341,48 @@ body[data-mode="proof"] .calm-inline { display: none; }
   background: var(--bg-surface);
   font-size: 13px;
 }
+.ephemeral-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+.ephemeral-toggle:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+.ephemeral-toggle.active {
+  background: var(--gold-soft);
+  border-color: var(--gold);
+  color: var(--badge-gold-text);
+}
+.ephemeral-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 22px;
+  border-bottom: 1px solid var(--border);
+  background: var(--gold-soft);
+  color: var(--badge-gold-text);
+  font-size: 12.5px;
+}
+.ephemeral-banner-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .chat-messages {
   flex: 1;
   overflow-y: auto;

@@ -3,7 +3,7 @@
 **Prepared for:** Vahren Architectural Design (Layer 3 Cryptography & Layer 6 Adversarial Threat Model)  
 **Date:** December 15, 2026  
 **Epistemic Standard:** Primary sources only (official security engineering publications from Apple Security Research, Google Project Zero, Google TAG/GTIG, Microsoft Learn, Citizen Lab, Amnesty International Security Lab, Qubes OS, Trustworthy Systems / seL4, GrapheneOS, Betrusted / Precursor / Xous, OpenTitan, Tillitis, Tails, GlobalPlatform, Blockchain Commons, and peer-reviewed IEEE / ACM / USENIX papers).  
-**Related Documents:** [Layer 3: Cryptographic & Enclave Architecture](../03-cryptographic-and-enclave-architecture.md) | [Layer 6: Adversarial Threat Model](../06-adversarial-threat-model-and-verification.md) | [Post-Quantum Cryptography Research](./post-quantum-cryptography.md)
+**Related Documents:** [Layer 3: Cryptographic & Enclave Architecture](../docs/blueprint/03-cryptographic-and-enclave-architecture.md) | [Layer 6: Adversarial Threat Model](../docs/blueprint/06-adversarial-threat-model-and-verification.md) | [Post-Quantum Cryptography Research](./post-quantum-cryptography.md)
 
 ---
 

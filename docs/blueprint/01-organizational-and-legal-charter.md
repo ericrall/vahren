@@ -1,8 +1,10 @@
+> **Status Notice (Long-Term Target Specification):** This document is a future-state architectural and governance specification, not a description of incorporated legal entities or deployed hosted infrastructure. For what is built, tested, and shipped today, see [README.md](../../README.md) and [SOVEREIGN-LAUNCH-AND-ROADMAP.md](../SOVEREIGN-LAUNCH-AND-ROADMAP.md).
+
 # Layer 1: Organizational Structure, Steward-Ownership & Legal Mission-Lock Charter
 
 **Document:** `01-organizational-and-legal-charter.md`  
 **Defends Against:** Corporate betrayal, hostile acquisition, venture-capital mission drift, founder corruption, regulatory capture of equity holders, and bankruptcy asset liquidation.  
-**Related Specifications:** [README.md](./README.md) | [Layer 2: Legal Privilege Shield](./02-legal-privilege-and-jurisdictional-shield.md) | [Layer 5: Economics & Conversion](./05-trust-preserving-economics-and-conversion.md)
+**Related Specifications:** [README.md](../../README.md) | [Layer 2: Legal Privilege Shield](./02-legal-privilege-and-jurisdictional-shield.md) | [Layer 5: Economics & Conversion](./05-trust-preserving-economics-and-conversion.md)
 
 ---
 

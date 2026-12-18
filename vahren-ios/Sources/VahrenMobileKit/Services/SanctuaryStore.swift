@@ -52,6 +52,11 @@ public final class SanctuaryStore {
     public private(set) var activeMode: VaultMode = .real
     public private(set) var journalEntries: [JournalEntry] = []
     public private(set) var chatThreads: [ChatThread] = []
+    /// Strictly RAM-only Ephemeral Chat state (never serialized to disk, never synced to iCloud).
+    public private(set) var ephemeralMessages: [ChatMessage] = []
+    public var ephemeralUseVaultMemory = false
+    public var ephemeralPinnedRecordIds: [String] = []
+    public static let ephemeralStreamId = "__ephemeral__"
     public private(set) var familyEntries: [JournalEntry] = []
     public var selectedChatTier: ChatInferenceTier = .appleFoundation
     public private(set) var isStreamingChat = false
@@ -366,6 +371,9 @@ public final class SanctuaryStore {
         streamingChatThreadId = nil
         journalEntries = []
         chatThreads = []
+        ephemeralMessages = []
+        ephemeralUseVaultMemory = false
+        ephemeralPinnedRecordIds = []
         familyEntries = []
         homeBoxAIStatus = nil
         icloudSyncEnabled = false
@@ -1687,6 +1695,128 @@ public final class SanctuaryStore {
                         completion: stopped,
                         citations: citations
                     )
+                }
+            } catch {
+                await MainActor.run {
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
+                    self.errorMessage = error.localizedDescription
+                }
+            }
+        }
+        chatStreamTask = task
+        await task.value
+    }
+
+    /// Immediately wipes the RAM-only Ephemeral Chat buffer and cancels any active ephemeral stream.
+    public func burnEphemeralChat() {
+        if streamingChatThreadId == Self.ephemeralStreamId {
+            chatStreamTask?.cancel()
+            chatStreamTask = nil
+            isStreamingChat = false
+            streamingChatText = ""
+            streamingChatThreadId = nil
+        }
+        ephemeralMessages = []
+        ephemeralUseVaultMemory = false
+        ephemeralPinnedRecordIds = []
+    }
+
+    /// Sends a turn inside RAM-only Ephemeral Chat. Performs zero disk writes and zero iCloud sync
+    /// frames, while optionally reading unlocked Vault Notes in volatile RAM for citations.
+    public func sendEphemeralMessage(
+        prompt: String,
+        customProvider: (@Sendable (String, [ChatTurnInput], @Sendable (String) async -> Void) async throws -> LocalChatCompletion)? = nil
+    ) async {
+        guard isUnlocked, activeMode == .real else {
+            errorMessage = LocalChatError.decoyModeForbidden.localizedDescription
+            return
+        }
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isStreamingChat else { return }
+
+        if selectedChatTier == .homeBoxLan && coldSanctuaryMode && customProvider == nil {
+            errorMessage = LocalChatError.homeBoxBlockedInOfflineMode.localizedDescription
+            return
+        }
+
+        errorMessage = nil
+        statusMessage = nil
+
+        let userMsg = ChatMessage(role: .user, content: trimmed)
+        ephemeralMessages.append(userMsg)
+
+        let (ragBlock, citations) = InRAMVaultRetriever.buildContext(
+            entries: journalEntries,
+            pinnedRecordIds: ephemeralPinnedRecordIds,
+            query: trimmed,
+            useVaultMemory: ephemeralUseVaultMemory
+        )
+        var systemPrompt = "You are Vahren Ephemeral Private AI, running strictly in volatile RAM with zero disk logging, zero sync, and zero cloud training. Be direct, clear, accurate, and grounded. Do not invent facts or claim legal or medical privilege. When private vault excerpts are provided below, cite their note titles naturally."
+        if !ragBlock.isEmpty {
+            systemPrompt += "\n\n--- PRIVATE VAULT CONTEXT (LOCAL RAM ONLY) ---\n" + ragBlock
+        }
+
+        let recentTurns: [ChatTurnInput] = ephemeralMessages.suffix(20).map {
+            ChatTurnInput(role: $0.role.rawValue, content: $0.content)
+        }
+
+        isStreamingChat = true
+        streamingChatText = ""
+        streamingChatThreadId = Self.ephemeralStreamId
+        let chosenTier = selectedChatTier
+        let currentRelayURL = relayURL
+        let client = homeBoxAIClient
+
+        let task = Task<Void, Never> { [weak self] in
+            guard let self else { return }
+            do {
+                let onSnapshot: @Sendable (String) async -> Void = { [weak self] partial in
+                    await MainActor.run {
+                        self?.streamingChatText = partial
+                    }
+                }
+                let completion: LocalChatCompletion
+                if let customProvider {
+                    completion = try await customProvider(systemPrompt, recentTurns, onSnapshot)
+                } else {
+                    switch chosenTier {
+                    case .homeBoxLan:
+                        completion = try await client.streamChat(
+                            baseURL: currentRelayURL,
+                            systemPrompt: systemPrompt,
+                            turns: recentTurns,
+                            preferredModel: nil,
+                            onSnapshot: onSnapshot
+                        )
+                    default:
+                        completion = try await AppleFoundationChatEngine.streamChat(
+                            systemPrompt: systemPrompt,
+                            turns: recentTurns,
+                            onSnapshot: onSnapshot
+                        )
+                    }
+                }
+                await MainActor.run {
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
+                    guard self.isUnlocked, self.activeMode == .real else { return }
+                    let replyMsg = ChatMessage(
+                        role: .assistant,
+                        content: completion.response,
+                        model: completion.model,
+                        tier: completion.tier,
+                        citations: citations
+                    )
+                    self.ephemeralMessages.append(replyMsg)
+                }
+            } catch is CancellationError {
+                await MainActor.run {
+                    self.isStreamingChat = false
+                    self.streamingChatText = ""
+                    self.streamingChatThreadId = nil
                 }
             } catch {
                 await MainActor.run {

@@ -3,7 +3,7 @@
 **Prepared for:** Digital Sanctuary Architectural Design (Layer 3 — Sovereign Cryptographic & Enclave Architecture)  
 **Date:** December 9, 2026  
 **Epistemic Standard:** Primary sources only (NIST CSRC FIPS/SP/IR publications, ISO/IEC amendments, NSA/ONCD/CISA and BSI/ANSSI/EU advisories, IETF RFCs and active working-group drafts, arXiv preprints, IACR Cryptology ePrint Archive papers, and first-party protocol specifications).  
-**Related Documents:** [Layer 3: Cryptographic & Enclave Architecture](../03-cryptographic-and-enclave-architecture.md) | [AI-Assisted Math & Late-2026 Cryptographic Shockwave](./ai-math-cryptography-and-observer-dependent-data.md)
+**Related Documents:** [Layer 3: Cryptographic & Enclave Architecture](../docs/blueprint/03-cryptographic-and-enclave-architecture.md) | [AI-Assisted Math & Late-2026 Cryptographic Shockwave](./ai-math-cryptography-and-observer-dependent-data.md)
 
 ---
 
@@ -263,7 +263,7 @@ Even mathematically sound PQC standards fail catastrophically when implemented n
 
 ### 4.4 Concrete Architectural Mapping to Vahren (Layer 3)
 
-Every major cryptographic decision in Vahren's [Layer 3 Specification](../03-cryptographic-and-enclave-architecture.md) maps directly onto 2026's verified PQC primary-source landscape—and explicitly hardens against *both* a CRQC *and* an AI-driven collapse of structured lattices:
+Every major cryptographic decision in Vahren's [Layer 3 Specification](../docs/blueprint/03-cryptographic-and-enclave-architecture.md) maps directly onto 2026's verified PQC primary-source landscape—and explicitly hardens against *both* a CRQC *and* an AI-driven collapse of structured lattices:
 
 ```mermaid
 flowchart TD

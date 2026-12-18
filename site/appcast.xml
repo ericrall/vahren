@@ -6,27 +6,27 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.14.3</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.14.3</link>
-      <pubDate>Fri, 18 Dec 2026 03:43:24 +0000</pubDate>
-      <sparkle:version>20</sparkle:version>
-      <sparkle:shortVersionString>0.14.3</sparkle:shortVersionString>
+      <title>Vahren v0.15.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.15.0</link>
+      <pubDate>Fri, 18 Dec 2026 05:18:38 +0000</pubDate>
+      <sparkle:version>21</sparkle:version>
+      <sparkle:shortVersionString>0.15.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.14.3</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.15.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.14.3</h3>
-        <ul><li>Fixes Touch ID password fallback and cancel handling, remembers window size with default screen-fill zoom, rewrites intimidating Settings jargon (including Private Home Server) into plain English, fixes Chat list scrolling and Chat Trash/Undo, and upgrades all 14 inline feature visuals to WCAG AA contrast.</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.14.3">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.15.0</h3>
+        <ul><li>Sovereign Private AI &amp; Vault: RAM-only Ephemeral Chat with instant Burn Now, immutable Hugging Face commit-SHA pinning across all 7 curated models, optional zero-cloud Automatic Local Folder Backup, Linux desktop CI verification, and user chat bubble polish.</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.15.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.14.3/Vahren-v0.14.3-macos-arm64.zip"
-        length="20084685"
+        url="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.zip"
+        length="20129432"
         type="application/octet-stream"
-        sparkle:edSignature="Zm1jomOg4EO9qbwcXWr89/kNt8w1+XJ8+RkJHKIu9yBqOPrVQylacARpPRJxKng6k30BsSQQvo1qoo8idVyhAg==" />
+        sparkle:edSignature="9zuthLVKpc8i43cSfUVg/f0P0yVxKab9JYLD1SlS9iSEZgCezQlGU0h+ga89naMXoPXATyP7NSUOktBqyMndCg==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: swkm/bDPzUmXmnM8VD7mZ3Z5/kS8vblIX5FlgJhSJWzYmyDFzCcWG3C9J4aCVV2SUB2VOKOYOm8T4bREiKTcDw==
-length: 1783
+edSignature: LqpDqYbnbuJqB3EXw9zjt/9IG+BGcImh8cpXKnUDsgDGWcOXVh+E2K3BFqttwoQQOURVj358GOyriGcspEg9Bw==
+length: 1738
 -->

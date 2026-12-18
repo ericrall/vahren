@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vahren Security &amp; Transparency: Sovereign Architecture, Threat Model &amp; Honest Limits</title>
+  <meta name="description" content="Complete technical transparency for Vahren: active vault cryptography vs. post-quantum protocol modules, exact outbound network touchpoints, explicit non-goals, honest competitor comparison, and 60-second local verification." />
+  <link rel="canonical" href="https://vahren.rall.digital/security/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/security/" />
+  <meta property="og:title" content="Vahren Security &amp; Transparency: Sovereign Architecture &amp; Honest Limits" />
+  <meta property="og:description" content="Every active cipher, every optional network touchpoint, every explicit non-goal, and how Vahren compares honestly to LM Studio, Ollama, Proton Lumo, Obsidian, and Standard Notes." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Vahren Security &amp; Transparency" />
+  <meta name="twitter:description" content="Sovereign Private AI &amp; Vault: exact active cryptography, 4-row outbound network disclosure, pre-audit transparency, and 60-second verification." />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root {
+      --bg-base: #0a0b0d;
+      --bg-surface: #121418;
+      --bg-elevated: #181b21;
+      --bg-hover: #20252f;
+      --border: rgba(255, 250, 240, 0.09);
+      --border-strong: rgba(255, 250, 240, 0.18);
+      --surface-rim: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      --text-primary: #f4f1ea;
+      --text-secondary: #b5bcc8;
+      --text-muted: #8b95a7;
+      --emerald: #10b981;
+      --gold: #d9ab54;
+      --sapphire: #4f8ff7;
+      --rose: #f43f5e;
+      --font-serif: "New York", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(ellipse 80% 38% at 50% -6%, rgba(217, 171, 84, 0.11), transparent 62%),
+        radial-gradient(ellipse 46% 32% at 88% 16%, rgba(16, 185, 129, 0.06), transparent 58%),
+        var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.64;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 6px; }
+
+    .container { width: 100%; max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+    @media (max-width: 640px) { .container { padding: 0 18px; } }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(10, 11, 13, 0.9);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 68px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: radial-gradient(circle at 30% 20%, rgba(217, 171, 84, 0.34), rgba(16, 185, 129, 0.14) 72%);
+      border: 1px solid rgba(217, 171, 84, 0.45);
+      display: grid;
+      place-items: center;
+      color: var(--gold);
+      flex-shrink: 0;
+    }
+    .brand-name { font-family: var(--font-serif); font-size: 20px; font-weight: 600; }
+    .nav-links { display: flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-secondary); flex-wrap: wrap; }
+    .nav-link {
+      display: inline-flex;
+      align-items: center;
+      min-height: 40px;
+      padding: 0 11px;
+      border-radius: 8px;
+      white-space: nowrap;
+      transition: color var(--transition), background var(--transition);
+    }
+    .nav-link:hover, .nav-link.active { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+    .nav-link.active { color: #fde68a; }
+
+    .hero { padding: 62px 0 42px; }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #fde68a;
+      background: rgba(217, 171, 84, 0.12);
+      border: 1px solid rgba(217, 171, 84, 0.34);
+      margin-bottom: 18px;
+    }
+    .hero h1 {
+      margin: 0 0 14px;
+      font-family: var(--font-serif);
+      font-size: clamp(2rem, 4.4vw, 3.2rem);
+      font-weight: 600;
+      line-height: 1.12;
+      letter-spacing: -0.02em;
+    }
+    .hero p { margin: 0 0 22px; max-width: 68ch; font-size: 17px; color: var(--text-secondary); }
+
+    .pill-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+    .jump-pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+    .jump-pill:hover { color: var(--text-primary); border-color: rgba(217, 171, 84, 0.45); }
+
+    section { padding: 48px 0; border-top: 1px solid var(--border); }
+    .sec-eyebrow {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--gold);
+      margin-bottom: 8px;
+    }
+    .sec-title {
+      margin: 0 0 10px;
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.8vw, 2.1rem);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .sec-sub { margin: 0 0 24px; color: var(--text-secondary); max-width: 70ch; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    @media (max-width: 820px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: var(--surface-rim);
+    }
+    .card h3 { margin: 10px 0 8px; font-size: 17.5px; font-weight: 600; }
+    .card p, .card li { font-size: 14.5px; color: var(--text-secondary); }
+    .card p { margin: 0; }
+    .card ul { margin: 10px 0 0; padding-left: 18px; }
+    .card li { margin-bottom: 7px; }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+    .tag.gold { color: #fde68a; border-color: rgba(217, 171, 84, 0.4); background: rgba(217, 171, 84, 0.1); }
+    .tag.emerald { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1); }
+    .tag.blue { color: #93c5fd; border-color: rgba(79, 143, 247, 0.4); background: rgba(79, 143, 247, 0.1); }
+    .tag.rose { color: #fda4af; border-color: rgba(244, 63, 94, 0.4); background: rgba(244, 63, 94, 0.1); }
+
+    .notice-banner {
+      padding: 18px 22px;
+      border-radius: 14px;
+      border: 1px solid rgba(217, 171, 84, 0.36);
+      background: rgba(217, 171, 84, 0.08);
+      font-size: 14.5px;
+      color: var(--text-secondary);
+      margin-bottom: 22px;
+    }
+    .notice-banner strong { color: #fde68a; }
+
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: var(--bg-surface);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 680px; }
+    th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    tr:last-child td { border-bottom: none; }
+    th {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      background: rgba(255, 255, 255, 0.02);
+    }
+    td { color: var(--text-secondary); }
+    td strong { color: var(--text-primary); }
+    td.ok { color: #6ee7b7; font-weight: 600; }
+
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #e2e8f0;
+    }
+
+    pre {
+      margin: 0;
+      padding: 18px 20px;
+      border-radius: 14px;
+      background: #07080a;
+      border: 1px solid var(--border-strong);
+      overflow-x: auto;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.6;
+      color: #e2e8f0;
+    }
+
+    .inline-link { color: #fde68a; text-decoration: underline; text-underline-offset: 3px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 11px;
+      border: 1px solid var(--border-strong);
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .btn:hover { background: var(--bg-hover); }
+    .btn-gold { background: linear-gradient(135deg, #e2b45a, #c79335); color: #090c11; border-color: #f0c975; }
+
+    footer {
+      padding: 36px 0 54px;
+      border-top: 1px solid var(--border);
+      color: var(--text-muted);
+      font-size: 13.5px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 14px; }
+    .footer-links a { color: var(--text-secondary); text-decoration: underline; text-underline-offset: 3px; }
+    svg.ic { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.8; fill: none; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a href="../" class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </span>
+        <span class="brand-name">Vahren</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="../">Home</a>
+        <a class="nav-link active" href="./">Security</a>
+        <a class="nav-link" href="../guide/">Privacy Guide</a>
+        <a class="nav-link" href="../privacy/">Privacy Policy</a>
+        <a class="nav-link" href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="container hero">
+      <div class="eyebrow">Sovereign Security &amp; Transparency · Mac v0.15.0 · iOS v1.8.0 · Apache-2.0</div>
+      <h1>No black boxes.<br/>Every cipher, every socket, every limit.</h1>
+      <p>
+        Privacy tools earn trust by separating what is running in production binaries today from what is a protocol module or future roadmap item, and by stating plainly what software alone cannot defeat. Here is the exact engineering truth of Vahren.
+      </p>
+      <div class="pill-row">
+        <a class="jump-pill" href="#crypto">Active vs. PQ Cryptography</a>
+        <a class="jump-pill" href="#network">4-Row Network Disclosure</a>
+        <a class="jump-pill" href="#ephemeral">Ephemeral Chat &amp; Zero-Cloud Backup</a>
+        <a class="jump-pill" href="#limits">Explicit Non-Goals</a>
+        <a class="jump-pill" href="#compare">Competitor Comparison</a>
+        <a class="jump-pill" href="#audit">Audit Status &amp; Verification</a>
+      </div>
+    </div>
+
+    <section id="crypto">
+      <div class="container">
+        <div class="sec-eyebrow">01 · Cryptographic Architecture</div>
+        <h2 class="sec-title">Active vault encryption vs. post-quantum protocol modules</h2>
+        <p class="sec-sub">
+          Many privacy products blur marketing claims about post-quantum cryptography. Vahren draws a hard line between what encrypts your vault database on disk today and which NIST Category 5 asymmetric primitives live in <code>vahren-core</code> for authenticated relays and future network key exchange.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Layer</th>
+                <th>Status Today</th>
+                <th>Exact Primitives &amp; Implementation</th>
+                <th>Quantum &amp; Security Property</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Local Vault Storage &amp; Sync Envelopes</strong></td>
+                <td class="ok">Active in Mac v0.15.0 &amp; iOS v1.8.0</td>
+                <td><code>XChaCha20-Poly1305</code> (256-bit keys, 192-bit random nonces), <code>Argon2id</code> (64 MiB, 3 iterations, 1 lane), <code>BLAKE3</code> key derivation &amp; opaque tags, <code>512 B</code> / <code>4 KiB</code> bucket padding, SQLite <code>secure_delete = ON</code>, <code>0o600</code> permissions.</td>
+                <td>256-bit symmetric AEAD retains ~128-bit post-quantum security margin under Grover's algorithm (NIST guidance) without asymmetric harvest-now-decrypt-later exposure.</td>
+              </tr>
+              <tr>
+                <td><strong>Hardware Biometric Unlock</strong></td>
+                <td class="ok">Active on macOS &amp; iOS</td>
+                <td>In-process Apple Data Protection Keychain (<code>kSecUseDataProtectionKeychain</code> + <code>.biometryCurrentSet</code>) wrapping vault roots under a random 32-byte KEK. Raw passphrase is never stored on disk; unsigned builds refuse legacy login-keychain downgrade.</td>
+                <td><code>⌘⇧L</code> Emergency Lockdown purges the KEK immediately and zeroes active memory.</td>
+              </tr>
+              <tr>
+                <td><strong>Two-Half Splitting &amp; Shared Recovery</strong></td>
+                <td class="ok">Active on macOS &amp; iOS</td>
+                <td>2-of-2 <code>OsRng</code> one-time-pad XOR splitting (Paired Phone 1-note tap approval, Home Box LAN/Tailscale, or USB folder) and 3-of-5 <code>GF(256)</code> Shamir paper envelopes for the separate Shared Folder.</td>
+                <td>Single isolated device leaks mathematically <code>0</code> bits (information-theoretic) even against unbounded future compute.</td>
+              </tr>
+              <tr>
+                <td><strong>Post-Quantum Asymmetric Core (<code>vahren-core</code>)</strong></td>
+                <td><strong>Tested &amp; Benchmarked</strong> (Relay / Future Hosted Protocols)</td>
+                <td><code>X-Wing</code> hybrid KEM (RustCrypto <code>fips203 ML-KEM-1024</code> + <code>x25519-dalek</code> + <code>PSK</code>, pluggable <code>HQC-256</code> slot), <code>fips205 SLH-DSA-SHAKE-256f</code> hash-based root signatures &amp; Merkle transparency log, <code>RFC 9576</code> split-attester blinded token PoC.</td>
+                <td>NIST Category 5 post-quantum primitives with zero legacy RSA crates in <code>Cargo.lock</code> and <code>#![forbid(unsafe_code)]</code>. Wired into <code>vahren-relay</code> / <code>burst_ai.rs</code> as network services launch.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="network">
+      <div class="container">
+        <div class="sec-eyebrow">02 · Outbound Network Disclosure</div>
+        <h2 class="sec-title">Every single network call Vahren can make</h2>
+        <p class="sec-sub">
+          The desktop WebView is compiled with <code>connect-src 'none'</code> and contains zero <code>fetch</code>, zero analytics SDKs, zero crash reporters, and zero telemetry. Every network call originates strictly in auditable Rust or Swift code, and only on explicit user opt-in:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th>Default</th>
+                <th>Destination</th>
+                <th>What Leaves Your Device &amp; Verification</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Vault, Notes, Private AI Chat (Apple AI / installed GGUF), Ephemeral Chat, Voice, Search, Optical QR</strong></td>
+                <td class="ok">Always Local</td>
+                <td><code>None</code> (or <code>127.0.0.1</code> loopback only)</td>
+                <td>Zero bytes leave your machine. Verified in Little Snitch / LuLu and enforced by <code>connect-src 'none'</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>1-Click Open-Weight Model Download</strong></td>
+                <td>Opt-in (on click)</td>
+                <td><code>huggingface.co</code> (pinned 40-char git commit SHA URLs)</td>
+                <td>Downloads static GGUF/GGML model weights only. Never uses mutable <code>/resolve/main/</code> URLs; fails closed if compiled-in SHA-256 digest does not match.</td>
+              </tr>
+              <tr>
+                <td><strong>Sparkle 2 Signed Security Updates (macOS)</strong></td>
+                <td>Toggleable Off</td>
+                <td><code>vahren.rall.digital/appcast.xml</code> &amp; GitHub Releases</td>
+                <td>Checks EdDSA-signed release feed with <code>sendsSystemProfile = false</code> (zero hardware/OS fingerprinting). Disable in Settings for strict air-gap operation.</td>
+              </tr>
+              <tr>
+                <td><strong>Optional Multi-Device Sync / LAN GPU Offload</strong></td>
+                <td>Off by default</td>
+                <td>Apple iCloud Drive (<code>iCloud.digital.rall.vahren</code>) OR your own LAN/Tailscale <code>vahren-node</code></td>
+                <td>Only 4 KiB <code>XChaCha20-Poly1305</code> ciphertext frames or local LAN prompts to your own hardware. Zero Vahren-operated cloud servers exist.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="ephemeral">
+      <div class="container">
+        <div class="sec-eyebrow">03 · Zero-Trace Chat &amp; Zero-Cloud Backups</div>
+        <h2 class="sec-title">Ephemeral RAM-Only Chat &amp; Automatic Local Folder Backup</h2>
+        <div class="grid-2">
+          <div class="card">
+            <span class="tag gold">New in Mac v0.15.0 &amp; iOS v1.8.0</span>
+            <h3>Ephemeral Chat (Strict RAM Only)</h3>
+            <p>
+              Toggle <strong>Ephemeral</strong> directly inside Private Chat when you want zero persistence. Prompts and replies stay strictly in volatile memory, write zero rows to encrypted SQLite, generate zero iCloud sync frames, can still read Vault notes in RAM on demand, vanish instantly on <strong>Burn Now</strong>, and auto-wipe on Lock or Assume-Spyware focus loss.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag emerald">Zero Cloud Required</span>
+            <h3>Automatic Local Folder Backup</h3>
+            <p>
+              Prefer zero Apple iCloud involvement? Pick any local folder, external SSD, USB stick, Syncthing folder, or home NAS in <em>Settings &rarr; More backup options</em>. Vahren automatically writes rolling <code>0o600</code> encrypted <code>VACUUM INTO</code> snapshots (latest 5 timestamped files plus <code>Vahren-Latest.vahren-vault</code>) whenever you save or lock, and blocks backups in Travel Decoy mode.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="limits">
+      <div class="container">
+        <div class="sec-eyebrow">04 · Explicit Non-Goals &amp; Threat Boundaries</div>
+        <h2 class="sec-title">What Vahren does NOT protect against</h2>
+        <p class="sec-sub">
+          Honest engineering names every boundary up front so you can match your setup to your real threat model.
+        </p>
+
+        <div class="grid-2">
+          <div class="card">
+            <span class="tag rose">Endpoint Limit</span>
+            <h3>Active Kernel Spyware on the Open Screen</h3>
+            <p>
+              No user-space app can defeat a root kernel keylogger or macOS 15+ <code>ScreenCaptureKit</code> capture of the single note visibly open on an infected screen. Paired Phone limits blast radius to 1 note in RAM + 1 physical tap per split note; for true kernel isolation, use a dedicated Airplane-Mode <strong>Offline Phone</strong> via camera-only <code>VUR1</code> QR.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag rose">Legal Limit</span>
+            <h3>Encryption Is Not Automatic Courtroom Privilege</h3>
+            <p>
+              Following <em>U.S. v. Heppner</em> (Feb 2026), software encryption protects confidentiality and ensures zero third-party vendor possession, but it does <em>not</em> by itself create attorney-client or clinician privilege. Statutory privilege comes from sharing directly with retained licensed counsel or clinicians (for example via sealed <code>.vahren-counsel</code> packets).
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag rose">Hardware Limit</span>
+            <h3>APFS / SSD Wear-Leveling on Single-Row Delete</h3>
+            <p>
+              Deleting a single note executes SQLite <code>secure_delete = ON</code> logically, which cannot guarantee physical flash-cell erasure on modern SSDs. When you need cryptographic erasure after deleting sensitive records, run <strong>Refresh Vault Encryption (Re-Key)</strong> in Advanced Settings to rotate root keys and rewrite the vault cleanly.
+            </p>
+          </div>
+          <div class="card">
+            <span class="tag rose">Audit Stage</span>
+            <h3>Pre-Third-Party-Audit Open Beta</h3>
+            <p>
+              Vahren has completed an open <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Security Review</a> (16 remediated findings across Phase 1 &amp; Phase 2) and automated <code>proptest</code> / cross-language interop suites, but has not yet completed a funded third-party external cryptographic audit. Keep independent offline backups of irreplaceable records.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="compare">
+      <div class="container">
+        <div class="sec-eyebrow">05 · Honest Landscape Comparison</div>
+        <h2 class="sec-title">When to choose another tool, and when to choose Vahren</h2>
+        <p class="sec-sub">
+          Good privacy tools complement each other. Here is a fair comparison against strong alternatives as of 2026.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Tool</th>
+                <th>Where They Shine (Choose Them When...)</th>
+                <th>How Vahren Differs</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>LM Studio / Jan / Ollama</strong></td>
+                <td>You are a developer tuning quantizations, GGUF flags, OpenAI-compatible APIs, or running multi-model agent pipelines.</td>
+                <td>Vahren encrypts every chat, note, voice memo, and PDF at rest in one uniform <code>XChaCha20-Poly1305</code> vault (with Ephemeral RAM mode, Touch ID, Travel Decoy, and Mac &lt;-&gt; iPhone E2EE sync) rather than storing plaintext JSON histories.</td>
+              </tr>
+              <tr>
+                <td><strong>Proton Lumo / Venice AI / Apple PCC</strong></td>
+                <td>You want 70B+ frontier-class cloud reasoning from any browser or thin phone and accept trusting a third-party vendor's no-logs or confidential-compute perimeter.</td>
+                <td>Vahren's primary AI runs wholly on your own Apple Silicon or your own LAN Home Box with zero vendor servers, zero account login, and zero remote prompt transport.</td>
+              </tr>
+              <tr>
+                <td><strong>Obsidian + Local AI Plugins</strong></td>
+                <td>You want an extensible Markdown graph, hundreds of community plugins, and plaintext files readable by every text editor.</td>
+                <td>Plaintext Markdown folders are indexed by Spotlight, visible to backup daemons and other apps, and carry plugin supply-chain risk. Vahren trades plugin extensibility for one sealed encrypted vault with in-RAM RAG and 1-click Markdown export whenever you want out.</td>
+              </tr>
+              <tr>
+                <td><strong>Standard Notes / Notesnook</strong></td>
+                <td>You want battle-tested, externally audited, cross-platform web + mobile + desktop E2EE notes synced through a managed cloud service.</td>
+                <td>Vahren pairs an encrypted vault directly with native offline Metal &amp; Apple Foundation Private AI Chat, Ephemeral RAM chat, Assume-Spyware 1-note pairing, and camera-only <code>VUR1</code> air-gap transfers, with zero vendor cloud servers.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="audit">
+      <div class="container">
+        <div class="sec-eyebrow">06 · Audit Pathway &amp; 60-Second Verification</div>
+        <h2 class="sec-title">Don't trust our prose. Verify the binaries and tests yourself.</h2>
+
+        <div class="notice-banner">
+          <strong>Independent Audit Roadmap:</strong> Vahren maintains a public <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Audit Scope</a>, <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/REPRODUCIBLE-BUILDS.md" target="_blank" rel="noopener">Reproducible Build Guide</a>, and <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet NGI0 Commons Fund Proposal</a> targeting our first independent external cryptographic audit (Radically Open Security / Cure53 / Trail of Bits) prior to pursuing Privacy Guides listing. Read the complete engineering roadmap in <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/docs/SOVEREIGN-LAUNCH-AND-ROADMAP.md" target="_blank" rel="noopener">docs/SOVEREIGN-LAUNCH-AND-ROADMAP.md</a>.
+        </div>
+
+        <pre><code># 1. Verify Apple Developer ID signature &amp; Gatekeeper notarization (RALL DIGITAL LLC)
+codesign --verify --deep --strict --verbose=2 /Applications/Vahren.app
+spctl --assess --type execute --verbose=4 /Applications/Vahren.app
+
+# 2. Verify zero plaintext inside any real vault.db (read-only, no passphrase needed)
+vahren-cli inspect /path/to/vault.db --json
+
+# 3. Verify zero legacy RSA crates and run all Rust &amp; Swift security/interop tests
+cd vahren-core &amp;&amp; cargo test --release
+cd ../vahren-app &amp;&amp; cargo test --release --workspace
+cd ../vahren-ios &amp;&amp; swift test</code></pre>
+
+        <div style="margin-top:22px;display:flex;flex-wrap:wrap;gap:12px;">
+          <a class="btn btn-gold" href="../#download">Download Vahren (Mac v0.15.0) &rarr;</a>
+          <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Read Internal Security Review</a>
+          <a class="btn" href="https://github.com/ericrall/vahren/blob/main/security/AUDIT-SCOPE.md" target="_blank" rel="noopener">Read Audit Scope</a>
+          <a class="btn" href="../guide/">Read 5-Minute Plain-English Guide</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="container">
+    <div><strong>Vahren</strong> · Sovereign Private AI &amp; Vault · Open-Source Apache-2.0.</div>
+    <div class="footer-links">
+      <a href="../">Home</a>
+      <a href="../guide/">Plain-English Guide</a>
+      <a href="../privacy/">Privacy Policy</a>
+      <a href="https://github.com/ericrall/vahren" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

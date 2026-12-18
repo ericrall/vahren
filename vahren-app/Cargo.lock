@@ -4338,7 +4338,7 @@ dependencies = [
 
 [[package]]
 name = "vahren-cli"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -4366,7 +4366,7 @@ dependencies = [
 
 [[package]]
 name = "vahren-desktop"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "directories",
  "rfd",
@@ -4383,7 +4383,7 @@ dependencies = [
 
 [[package]]
 name = "vahren-ffi"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4395,28 +4395,28 @@ dependencies = [
 
 [[package]]
 name = "vahren-macos-keychain"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "zeroize",
 ]
 
 [[package]]
 name = "vahren-macos-updater"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "vahren-node"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "vahren-relay",
 ]
 
 [[package]]
 name = "vahren-relay"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "blake3",
  "hex",
@@ -4432,7 +4432,7 @@ dependencies = [
 
 [[package]]
 name = "vahren-sync"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "blake3",
  "chacha20poly1305",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "vahren-vault"
-version = "0.2.0"
+version = "0.15.0"
 dependencies = [
  "argon2",
  "blake3",

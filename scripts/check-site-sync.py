@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 DEPLOYED_HTML = [
     ROOT / "site/index.html",
+    ROOT / "site/security/index.html",
     ROOT / "site/guide/index.html",
     ROOT / "site/privacy/index.html",
     ROOT / "prototype/vahren-prototype.html",
@@ -64,6 +65,23 @@ def main() -> int:
         errors.append(f"site/guide/index.html is missing Mac version v{mac_ver}")
     if f"v{ios_ver}" not in guide_html:
         errors.append(f"site/guide/index.html is missing iOS version v{ios_ver}")
+
+    security_path = ROOT / "site/security/index.html"
+    if security_path.exists():
+        sec_html = security_path.read_text(encoding="utf-8")
+        if f"v{mac_ver}" not in sec_html:
+            errors.append(f"site/security/index.html is missing Mac version v{mac_ver}")
+        if f"v{ios_ver}" not in sec_html:
+            errors.append(f"site/security/index.html is missing iOS version v{ios_ver}")
+
+    for asset_rel in [
+        "site/og-card.png",
+        "site/assets/vahren-chat-paper.png",
+        "site/assets/vahren-ephemeral-dark.png",
+        "site/assets/vahren-backup-paper.png",
+    ]:
+        if not (ROOT / asset_rel).is_file():
+            errors.append(f"Missing required site visual asset: {asset_rel}")
 
     appcast_path = ROOT / "site/appcast.xml"
     if not appcast_path.exists():

@@ -1,3 +1,5 @@
+> **Status Notice (Long-Term Target Specification):** This document is a future-state architectural and governance specification, not a description of incorporated legal entities or deployed hosted infrastructure. For what is built, tested, and shipped today, see [README.md](../../README.md) and [SOVEREIGN-LAUNCH-AND-ROADMAP.md](../SOVEREIGN-LAUNCH-AND-ROADMAP.md).
+
 # Layer 2: Honest Legal Privilege, Constitutional Custody & Jurisdictional Shield
 
 **Document:** `02-legal-privilege-and-jurisdictional-shield.md`  

@@ -1,6 +1,17 @@
 # Changelog
 
-All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
+All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, Linux desktop, and native SwiftUI iOS app) are documented here.
+
+## [v0.15.0] (macOS Build 21) / [v1.8.0] (iOS Build 10) - 2026-12-18
+### Added
+- **True RAM-Only Ephemeral Chat (macOS & iOS):** Added a 1-click **Ephemeral** mode inside Private Chat (`prepare_ephemeral_chat_turn` / `send_ephemeral_chat_streaming` in Rust + `EphemeralChatView` / `sendEphemeralMessage` in Swift). Conversations stay strictly in volatile RAM, write zero rows to SQLite, emit zero iCloud sync frames, support read-only Vault RAG citations on demand, clear immediately on **Burn Now**, and auto-wipe on Lock or Assume-Spyware focus loss.
+- **Immutable Hugging Face Commit-SHA Pinning (`local_models.rs`):** Replaced all mutable `/resolve/main/` URLs across all 7 curated open-weight models (`Qwen3 1.7B/4B/8B/14B`, `Qwen 2.5 1.5B`, `Llama 3.2 3B`, `Whisper Tiny`) with verified immutable 40-character Hugging Face git commit SHA URLs paired with compiled-in SHA-256 digests and an automated unit test (`curated_models_pin_immutable_commit_shas_and_valid_sha256`).
+- **Automatic Local Folder Backup (Zero Cloud, macOS):** Added optional rolling local/USB/Syncthing/NAS auto-backup (`set_local_backup_dir`, `run_local_auto_backup`, `clear_local_backup_dir`) writing `0o600` encrypted `VACUUM INTO` snapshots (latest 5 timestamped copies plus `Vahren-Latest.vahren-vault`) on debounced save and lock, strictly blocked in Travel Decoy mode.
+- **Linux Desktop CI & iOS `LocalMLXEngineProtocol` Seam:** Added a `linux-desktop` Tauri v2 Clippy (`-D warnings`) and test job to `.github/workflows/ci.yml` + Linux bundle metadata in `tauri.conf.json`, and added a zero-dependency `LocalMLXEngineProtocol` + `LocalMLXModelDescriptor` seam on iOS ready for future offline MLX Swift weights.
+- **Dedicated `/security/` Transparency Page, Sovereign Positioning & Real App Visuals:** Published `https://vahren.rall.digital/security/` (separating active 256-bit `XChaCha20-Poly1305` symmetric vault encryption from `vahren-core` NIST Category 5 asymmetric protocol modules, exact 4-row outbound network disclosure, explicit non-goals, honest competitor comparison, and 60-second verification), created `site/og-card.png` and real `v0.15.0` Paper Light & Obsidian Dark app screenshots, archived legacy `01`-`06` blueprint chapters into `docs/blueprint/` with target-state banners, and authored the master specification `docs/SOVEREIGN-LAUNCH-AND-ROADMAP.md`.
+
+### Fixed
+- **User Chat Bubble Leading Whitespace (`vahren-app/ui/app.js`):** Removed template indentation inside `.chat-bubble` (`white-space: pre-wrap`) so user chat messages align flush inside both Paper Light and Obsidian Dark bubbles.
 
 ## [v0.14.3] (macOS) - 2026-12-17
 ### Fixed

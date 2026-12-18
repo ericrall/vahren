@@ -108,7 +108,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Fastest download (~15 seconds). Great for quick offline chat on any Mac.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen_Qwen3-1.7B-Q4_K_M.gguf",
-        download_url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/dcb19155b962dbb6389f4691a982043a8e651022/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
         expected_sha256: "72c5c3cb38fa32d5256e2fe30d03e7a64c6c79e668ad84057e3bd66e250b24fb",
         min_ram_gb: 8,
         approx_bytes: 1_282_439_584,
@@ -121,7 +121,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Fast everyday offline chat (~30 seconds download) on any 8 GB+ Mac.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen3-4B-Q4_K_M.gguf",
-        download_url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf",
         expected_sha256: "7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5",
         min_ram_gb: 8,
         approx_bytes: 2_497_280_256,
@@ -134,7 +134,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Strong reasoning and speed for Macs with 16 GB+ memory. Works completely offline.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen3-8B-Q4_K_M.gguf",
-        download_url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/Qwen3-8B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
         expected_sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
         min_ram_gb: 16,
         approx_bytes: 5_027_783_488,
@@ -147,7 +147,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Optional power upgrade for complex writing, contracts, and PDFs on 24 GB+ Macs.",
         kind: ModelKind::ChatLlm,
         filename: "Qwen3-14B-Q4_K_M.gguf",
-        download_url: "https://huggingface.co/Qwen/Qwen3-14B-GGUF/resolve/main/Qwen3-14B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-14B-GGUF/resolve/530227a7d994db8eca5ab5ced2fb692b614357fd/Qwen3-14B-Q4_K_M.gguf",
         expected_sha256: "500a8806e85ee9c83f3ae08420295592451379b4f8cf2d0f41c15dffeb6b81f0",
         min_ram_gb: 24,
         approx_bytes: 9_001_752_960,
@@ -160,7 +160,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Ultra-lightweight offline fallback for constrained storage or older Macs.",
         kind: ModelKind::ChatLlm,
         filename: "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        download_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
         expected_sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
         min_ram_gb: 8,
         approx_bytes: 1_117_320_736,
@@ -173,7 +173,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Fast alternative offline model for 8 GB+ Macs.",
         kind: ModelKind::ChatLlm,
         filename: "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        download_url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         expected_sha256: "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
         min_ram_gb: 8,
         approx_bytes: 2_019_377_696,
@@ -186,7 +186,7 @@ pub const CURATED_MODELS: &[CuratedModelSpec] = &[
         tagline: "Transcribes spoken voice notes strictly on your Mac with zero cloud upload.",
         kind: ModelKind::SpeechToText,
         filename: "ggml-tiny.en.bin",
-        download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+        download_url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.en.bin",
         expected_sha256: "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
         min_ram_gb: 8,
         approx_bytes: 77_704_715,
@@ -1343,5 +1343,50 @@ mod tests {
         assert_eq!(range_requests.load(Ordering::Relaxed), 5);
         assert!(!pdir.exists(), "chunk staging dir should be cleaned after assembly");
         assert_eq!(fs::read(model_file_path(dir.path(), &test_spec)).unwrap(), payload);
+    }
+
+    #[test]
+    fn curated_models_pin_immutable_commit_shas_and_valid_sha256() {
+        assert!(!CURATED_MODELS.is_empty());
+        for spec in CURATED_MODELS {
+            assert!(
+                !spec.download_url.contains("/resolve/main/"),
+                "Model {} must pin an immutable commit SHA, not /resolve/main/",
+                spec.id
+            );
+            let after_resolve = spec
+                .download_url
+                .split("/resolve/")
+                .nth(1)
+                .expect("expected /resolve/<commit>/ in curated URL");
+            let commit_sha = after_resolve
+                .split('/')
+                .next()
+                .expect("expected commit hash segment");
+            assert_eq!(
+                commit_sha.len(),
+                40,
+                "Model {} commit SHA must be 40 hex chars, got {}",
+                spec.id,
+                commit_sha
+            );
+            assert!(
+                commit_sha.chars().all(|c| c.is_ascii_hexdigit()),
+                "Model {} commit SHA must be hex: {}",
+                spec.id,
+                commit_sha
+            );
+            assert_eq!(
+                spec.expected_sha256.len(),
+                64,
+                "Model {} expected_sha256 must be 64 hex chars",
+                spec.id
+            );
+            assert!(
+                spec.expected_sha256.chars().all(|c| c.is_ascii_hexdigit()),
+                "Model {} expected_sha256 must be hex",
+                spec.id
+            );
+        }
     }
 }

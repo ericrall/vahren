@@ -6,6 +6,9 @@
   <title>Vahren Privacy Policy</title>
   <meta name="description" content="Plain-English Privacy Policy for Vahren on macOS and iOS. Zero accounts, zero tracking, zero server copies." />
   <link rel="canonical" href="https://vahren.rall.digital/privacy/" />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
   <style>
     :root {
       --bg: #0a0b0d;
@@ -83,7 +86,7 @@
 
     <h2>1. Data &amp; Private AI Chats Stored on Your Device</h2>
     <p>
-      All Private AI chat conversations, notes, records, tags, attachments, and encrypted presence shares you create inside Vahren remain encrypted locally on your own Mac or iPhone. Private AI chat runs strictly on-device (via Vahren's bundled Apple Silicon Metal <code>llama-server</code> on macOS or Apple's on-device Foundation Models on iOS 26+, never Private Cloud Compute) or strictly over your local network to your own self-hosted <code>vahren-node</code> Home Box GPU when you explicitly choose Home Box offload. Vault &amp; PDF context lookup runs strictly in volatile RAM with zero disk index and zero temporary files. RALL DIGITAL LLC operates no cloud AI or vault database, logs zero prompts, and holds no recovery key or backdoor.
+      All Private AI chat conversations, notes, records, tags, attachments, and encrypted presence shares you create inside Vahren remain encrypted locally on your own Mac or iPhone. Optional <strong>Ephemeral Chat</strong> keeps prompts and replies strictly in volatile RAM with zero database writes and zero sync frames. Private AI chat runs strictly on-device (via Vahren's bundled Apple Silicon Metal <code>llama-server</code> on macOS with immutable commit-SHA + SHA-256 verified weights, or Apple's on-device Foundation Models on macOS 26+ and iOS 26+, never Private Cloud Compute) or strictly over your local network to your own self-hosted <code>vahren-node</code> Home Box GPU when you explicitly choose Home Box offload. Vault &amp; PDF context lookup runs strictly in volatile RAM with zero disk index and zero temporary files. Optional <strong>Automatic Local Folder Backup</strong> writes rolling encrypted snapshots solely to a local or external folder you choose. RALL DIGITAL LLC operates no cloud AI or vault database, logs zero prompts, and holds no recovery key or backdoor. See our full <a href="../security/">Security &amp; Network Disclosure</a>.
     </p>
 
     <h2>2. Biometrics (Face ID &amp; Touch ID)</h2>

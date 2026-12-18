@@ -1,3 +1,5 @@
+> **Status Notice (Long-Term Target Specification):** This document is a future-state architectural and governance specification, not a description of incorporated legal entities or deployed hosted infrastructure. For what is built, tested, and shipped today, see [README.md](../../README.md) and [SOVEREIGN-LAUNCH-AND-ROADMAP.md](../SOVEREIGN-LAUNCH-AND-ROADMAP.md).
+
 # Layer 6: Adversarial Threat Model, Honest Residual Limits & Verification Charter
 
 **Document:** `06-adversarial-threat-model-and-verification.md`  
@@ -60,7 +62,7 @@ Every threat below assumes a **well-funded, motivated, intelligent adversary** â
 
 Implicit trust is built on **radical intellectual honesty**, never claims of magical invincibility. Even with all five concentric layers active, **four irreducible physical-world boundaries remain**, and every user is informed of them plainly:
 
-1. **Compromised Endpoint OS / Zero-Click Spyware (e.g., Pegasus-Class Implants):** Once classical plaintext is materialized into RAM and rendered onto smartphone glass for human eyes, a kernel-level implant on that *unlocked* endpoint can capture screen pixels or keystrokes (the *Classical Copyability Wall* documented in [our research report](./research/ai-math-cryptography-and-observer-dependent-data.md)).
+1. **Compromised Endpoint OS / Zero-Click Spyware (e.g., Pegasus-Class Implants):** Once classical plaintext is materialized into RAM and rendered onto smartphone glass for human eyes, a kernel-level implant on that *unlocked* endpoint can capture screen pixels or keystrokes (the *Classical Copyability Wall* documented in [our research report](../../research/ai-math-cryptography-and-observer-dependent-data.md)).
    - *Mitigations:* Support hardened endpoint OSes (GrapheneOS / Apple Lockdown Mode), isolate Tier-0 materialization to strict short presence windows, and offer an optional dedicated air-gapped Vahren Handheld/E-Ink reader roadmap for ultra-high-risk journalists/activists.
 2. **Simultaneous Physical Rubber-Hose Coercion While Co-Present:** If an armed adversary physically forces a user inside their own home alongside their unlocked Home Node and Pocket Token, cryptography cannot stop physical violence.
    - *Mitigations:* Plausible-deniability **Decoy Sanctuary** (Chamber outer volume + uniform TRNG noise) + silent duress alarm trigger + hardware-timed recovery delays.

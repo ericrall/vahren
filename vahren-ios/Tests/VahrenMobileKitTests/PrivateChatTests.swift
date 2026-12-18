@@ -278,4 +278,123 @@ struct PrivateChatTests {
         #expect(store.errorMessage == nil)
         #expect((store.lastICloudSyncReport?.pushedInnerFrames ?? 0) >= 0)
     }
+
+    @Test("Ephemeral Chat stays strictly in RAM, writes zero threads, supports read-only RAG, and wipes on Burn and Lock")
+    @MainActor
+    func ephemeralChatLeavesZeroDiskThreadsSupportsInRAMRAGAndWipesOnBurnAndLock() async throws {
+        let tmpDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-ios-ephemeral-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+        let engine = CryptoKitVaultEngine(
+            fileURL: tmpDir.appending(path: "vault.vhrn"),
+            kdfIterations: 2_000
+        )
+        let store = SanctuaryStore(
+            engine: engine,
+            keychain: KeychainKEKStore(directoryURL: tmpDir),
+            localSupportDirectory: tmpDir
+        )
+        store.coldSanctuaryMode = false
+        await store.createSanctuary(passphrase: "sovereign-ephemeral-pass", enableBiometrics: false)
+        let decoyOk = await store.configureTravelDecoy(
+            realPassphrase: "sovereign-ephemeral-pass",
+            decoyPassphrase: "decoy-ephemeral-pass"
+        )
+        #expect(decoyOk)
+
+        await store.saveQuickEntry(
+            in: .myJournal,
+            title: "Residency Checklist",
+            body: "Form 8840 filing deadline is June 15.",
+            tags: ["tax"]
+        )
+        #expect(store.chatThreads.isEmpty)
+
+        store.ephemeralUseVaultMemory = true
+        await store.sendEphemeralMessage(prompt: "What is my Form 8840 deadline?") { systemPrompt, turns, onSnapshot in
+            #expect(systemPrompt.contains("Form 8840"))
+            #expect(turns.count == 1)
+            await onSnapshot("June 15.")
+            return LocalChatCompletion(
+                response: "Your Residency Checklist lists June 15 for Form 8840.",
+                model: "Apple On-Device Model",
+                tier: .appleFoundation,
+                engine: "ephemeral-test"
+            )
+        }
+
+        // Critical guarantee: zero persisted chat threads written to vault!
+        #expect(store.chatThreads.isEmpty)
+        #expect(store.ephemeralMessages.count == 2)
+        #expect(store.ephemeralMessages[1].citations.first?.title == "Residency Checklist")
+
+        // Instant Burn wipes RAM buffer completely
+        store.burnEphemeralChat()
+        #expect(store.ephemeralMessages.isEmpty)
+        #expect(!store.ephemeralUseVaultMemory)
+
+        // Lock also wipes RAM buffer automatically
+        await store.sendEphemeralMessage(prompt: "Transient sensitive question") { _, _, _ in
+            LocalChatCompletion(
+                response: "Transient answer.",
+                model: "Apple On-Device Model",
+                tier: .appleFoundation,
+                engine: "ephemeral-test"
+            )
+        }
+        #expect(store.ephemeralMessages.count == 2)
+        await store.lock()
+        #expect(store.ephemeralMessages.isEmpty)
+
+        // Travel Decoy rejects ephemeral chat cleanly
+        await store.unlock(passphrase: "decoy-ephemeral-pass")
+        #expect(store.activeMode == .decoy)
+        await store.sendEphemeralMessage(prompt: "Should be rejected in decoy")
+        #expect(store.ephemeralMessages.isEmpty)
+        #expect(store.errorMessage?.contains("Travel Decoy") == true)
+    }
+
+    @Test("LocalMLXEngineProtocol seam supports pinned commit SHA descriptors without external packages")
+    func localMLXEngineProtocolSeamCompilesAndStreams() async throws {
+        struct StubMLXEngine: LocalMLXEngineProtocol {
+            let availableModels: [LocalMLXModelDescriptor] = [
+                LocalMLXModelDescriptor(
+                    id: "qwen3-1.7b-mlx",
+                    displayName: "Qwen3 1.7B MLX 4-bit",
+                    commitSHA: "dcb19155b962dbb6389f4691a982043a8e651022",
+                    expectedSHA256: "f570be6092e7966e5aa7e318b9b8b4238820266078349d273473e79b21c2ffdd",
+                    approxBytes: 1_190_000_000
+                ),
+            ]
+            func isModelInstalled(_ modelId: String) async -> Bool {
+                availableModels.contains(where: { $0.id == modelId })
+            }
+            func streamChat(
+                modelId: String,
+                systemPrompt: String,
+                turns: [ChatTurnInput],
+                onSnapshot: @Sendable (String) async -> Void
+            ) async throws -> LocalChatCompletion {
+                await onSnapshot("ok")
+                return LocalChatCompletion(
+                    response: "ok",
+                    model: modelId,
+                    tier: .onDeviceSilicon,
+                    engine: LocalModelBackendKind.mlxSwift.rawValue
+                )
+            }
+        }
+
+        let mlx = StubMLXEngine()
+        #expect(await mlx.isModelInstalled("qwen3-1.7b-mlx"))
+        let out = try await mlx.streamChat(
+            modelId: "qwen3-1.7b-mlx",
+            systemPrompt: "test",
+            turns: [ChatTurnInput(role: "user", content: "hi")],
+            onSnapshot: { _ in }
+        )
+        #expect(out.engine == "mlx_swift")
+    }
 }

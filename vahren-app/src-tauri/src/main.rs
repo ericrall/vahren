@@ -1,7 +1,7 @@
-//! Vahren `v0.2.0` Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.15.0` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
-//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, strict 127.0.0.1 streaming AI,
-//! encrypted attachments & voice memos, 24-word Emergency Recovery Sheet, and native macOS Touch ID.
+//! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, bundled offline local AI +
+//! RAM-only Ephemeral Chat, encrypted attachments & voice memos, Local Auto-Backup, and native Touch ID.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
@@ -47,7 +47,7 @@ use vahren_vault::heirloom::{
 };
 use vahren_vault::import::ImportSummary;
 use vahren_vault::local_ai::{
-    LocalAiStatus, ReflectionLens, WeeklyThreadSummary, probe_home_box_ai,
+    ChatTurn, LocalAiStatus, ReflectionLens, WeeklyThreadSummary, probe_home_box_ai,
     probe_macos_apple_foundation, stream_home_box_chat_messages, stream_local_chat_messages,
     stream_macos_apple_foundation_chat,
 };
@@ -73,7 +73,9 @@ use vahren_vault::store::{
     AttachmentMeta, CloudBackupKeyMode, JournalRecord, ListRecordsResult, RawDiskProof,
     ReKeySummary, SanctuaryPulse, SearchHit,
 };
-use vahren_vault::{ReflectResult, SanctuaryVault, VaultStatus};
+use vahren_vault::{
+    EphemeralChatTurnResult, LocalAutoBackupReport, ReflectResult, SanctuaryVault, VaultStatus,
+};
 use zeroize::Zeroizing;
 
 struct ManagedLlamaState {
@@ -2639,6 +2641,194 @@ async fn send_chat_message_streaming(
     .map_err(|e| format!("Private chat stream failed: {e}"))?
 }
 
+#[derive(Debug, Clone, Deserialize)]
+struct EphemeralHistoryTurnArg {
+    role: String,
+    content: String,
+}
+
+/// Strictly volatile RAM-only Ephemeral (Ghost) Chat: streams from local Apple AI, Metal
+/// `llama-server`, or Private Home Server while guaranteeing ZERO SQLite writes and ZERO sync frames.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+async fn send_ephemeral_chat_streaming(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    history: Vec<EphemeralHistoryTurnArg>,
+    prompt: String,
+    use_vault_memory: Option<bool>,
+    pinned_record_ids: Option<Vec<String>>,
+    inference_tier: Option<String>,
+    home_box_url: Option<String>,
+    preferred_model: Option<String>,
+) -> Result<EphemeralChatTurnResult, String> {
+    require_real_unlocked(&state.vault)?;
+    let vault = state.vault.clone();
+    let cancel = state.ai_cancel.clone();
+    cancel.store(false, Ordering::Relaxed);
+    let tier = match inference_tier.as_deref() {
+        Some("home_box_lan") => ChatInferenceTier::HomeBoxLan,
+        Some("apple_foundation") => ChatInferenceTier::AppleFoundation,
+        _ => ChatInferenceTier::OnDeviceSilicon,
+    };
+    let use_mem = use_vault_memory.unwrap_or(false);
+    let pins = pinned_record_ids.unwrap_or_default();
+    let turns_in: Vec<ChatTurn> = history
+        .into_iter()
+        .map(|h| ChatTurn {
+            role: h.role,
+            content: h.content,
+        })
+        .collect();
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let (system_prompt, turns, citations, mut ai_cfg, saved_relay_url) = {
+            let guard = vault
+                .lock()
+                .map_err(|_| "Vault lock poisoned".to_string())?;
+            let (sys, turns, cites) =
+                guard.prepare_ephemeral_chat_turn(&turns_in, &prompt, use_mem, &pins)?;
+            let cfg = guard.local_ai_config();
+            let relay_url = guard
+                .load_real_config()
+                .ok()
+                .and_then(|c| c.sync_relay_url);
+            (sys, turns, cites, cfg, relay_url)
+        };
+
+        if let Some(ref m) = preferred_model
+            && !m.trim().is_empty()
+        {
+            ai_cfg.preferred_model = Some(m.trim().to_string());
+        }
+
+        let completion = match tier {
+            ChatInferenceTier::AppleFoundation => stream_macos_apple_foundation_chat(
+                &system_prompt,
+                &turns,
+                &cancel,
+                |tok| {
+                    let _ = app.emit("chat-token", tok);
+                },
+            )?,
+            ChatInferenceTier::HomeBoxLan => {
+                let target_url = home_box_url
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .or(saved_relay_url.as_deref())
+                    .ok_or_else(|| {
+                        "Connect your Private Home Server in Settings -> Advanced & Extra Security before using it for chat."
+                            .to_string()
+                    })?;
+                stream_home_box_chat_messages(
+                    target_url,
+                    &system_prompt,
+                    &turns,
+                    preferred_model.as_deref(),
+                    &cancel,
+                    |tok| {
+                        let _ = app.emit("chat-token", tok);
+                    },
+                )?
+            }
+            _ => stream_local_chat_messages(&system_prompt, &turns, &ai_cfg, &cancel, |tok| {
+                let _ = app.emit("chat-token", tok);
+            })?,
+        };
+
+        // Never write ephemeral replies to vault.db or sync frames.
+        Ok(EphemeralChatTurnResult {
+            reply: completion.response,
+            model: completion.model,
+            citations,
+            cancelled: completion.cancelled,
+            engine: completion.engine,
+        })
+    })
+    .await
+    .map_err(|e| format!("Ephemeral chat stream failed: {e}"))?
+}
+
+#[tauri::command]
+async fn set_local_backup_dir_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<(VaultStatus, LocalAutoBackupReport)>, String> {
+    require_real_unlocked(&state.vault)?;
+    let chosen = run_on_main_dialog(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose Local Folder or External Drive for Automatic Encrypted Backups")
+            .pick_folder()
+    })
+    .await?;
+    let Some(folder) = chosen else {
+        return Ok(None);
+    };
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let res = guard.set_local_backup_dir(&folder)?;
+    Ok(Some(res))
+}
+
+#[tauri::command]
+fn run_local_backup_now(state: State<'_, AppState>) -> Result<(VaultStatus, LocalAutoBackupReport), String> {
+    require_real_unlocked(&state.vault)?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    let report = guard.run_local_auto_backup()?;
+    let status = guard.status()?;
+    Ok((status, report))
+}
+
+#[tauri::command]
+fn clear_local_backup_dir(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    require_real_unlocked(&state.vault)?;
+    let mut guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.clear_local_backup_dir()
+}
+
+#[tauri::command]
+fn reveal_local_backup_dir(state: State<'_, AppState>) -> Result<(), String> {
+    require_real_unlocked(&state.vault)?;
+    let folder = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard
+            .status()?
+            .local_backup_dir
+            .ok_or_else(|| "Local folder auto-backup is not configured.".to_string())?
+    };
+    let path = PathBuf::from(&folder);
+    if !path.exists() {
+        return Err("Backup folder is not connected right now.".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("/usr/bin/open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Could not open Finder: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| format!("Could not open folder: {e}"))?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn reflect_on_entry(
     app: AppHandle,
@@ -3918,6 +4108,11 @@ fn main() {
             list_attachable_vault_notes,
             probe_home_box_ai_cmd,
             send_chat_message_streaming,
+            send_ephemeral_chat_streaming,
+            set_local_backup_dir_dialog,
+            run_local_backup_now,
+            clear_local_backup_dir,
+            reveal_local_backup_dir,
             reflect_on_entry,
             generate_weekly_thread,
             export_heirloom_shards_dialog,

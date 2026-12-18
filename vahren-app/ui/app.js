@@ -69,6 +69,7 @@ function svgIcon(name, size = 16) {
     touchid: `<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>`,
     qr: `<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 19h2"/>`,
     icloud: `<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>`,
+    flame: `<path d="M12 2c.5 3-2 4.5-2 7a4 4 0 0 0 8 0c0-2.5-1.5-4-2-5.5C14.5 5 13 6 12 2Z"/><path d="M8.5 14.5A4.5 4.5 0 0 0 12 22a5 5 0 0 0 5-5c0-2.2-1.2-3.8-2-4.8"/>`,
   };
   const body = paths[name] || paths.shield;
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
@@ -354,6 +355,11 @@ const state = {
   chatThreads: [],
   chatTrashedThreads: [],
   activeChatThread: null,
+  ephemeralChatMode: false,
+  ephemeralMessages: [],
+  ephemeralUseMemory: false,
+  ephemeralPinnedIds: [],
+  localBackupBusy: false,
   chatSearchQuery: "",
   chatPromptDraft: "",
   chatTier: "on_device_silicon", // "apple_foundation" | "on_device_silicon" | "home_box_lan"
@@ -444,6 +450,7 @@ const state = {
 
 let autoSaveTimer = null;
 let icloudSyncTimer = null;
+let localBackupTimer = null;
 let icloudPollTicks = 0;
 let lastActivityMs = Date.now();
 let mediaRecorder = null;
@@ -498,7 +505,7 @@ function computeJourney(input = null) {
   const noteCount = Math.max(records.length, attachableNotes.length);
   const trashCount = trashedRecords.length;
   const hasAnyContent = chatCount > 0 || noteCount > 0;
-  const hasBackup = Boolean(s.icloud_folder_path || s.has_recovery_kit || s.has_passphrase);
+  const hasBackup = Boolean(s.icloud_folder_path || s.local_backup_dir || s.has_recovery_kit || s.has_passphrase);
   const hasHomeBox = Boolean((syncConfig && syncConfig.relay_url) || syncRelayDraft);
   const hasInstalledGguf = Boolean(
     (lm.models || []).some((m) => m.kind === "chat_llm" && m.installed) || lm.running_custom_model_name
@@ -971,9 +978,28 @@ function scheduleIcloudSync() {
   if (
     !state.status ||
     !state.status.unlocked ||
-    state.status.mode !== "real" ||
-    !state.status.icloud_folder_path
+    state.status.mode !== "real"
   ) {
+    return;
+  }
+  if (state.status.local_backup_dir) {
+    if (localBackupTimer) clearTimeout(localBackupTimer);
+    localBackupTimer = setTimeout(() => {
+      localBackupTimer = null;
+      if (state.status && state.status.unlocked && state.status.mode === "real" && state.status.local_backup_dir) {
+        invoke("run_local_backup_now")
+          .then(([st]) => {
+            if (st) state.status = st;
+            const lbl = document.getElementById("localBackupTimeLabel");
+            if (lbl && st && st.local_backup_last_utc) {
+              lbl.textContent = `Last backed up ${fmtLocalTimestamp(st.local_backup_last_utc)}`;
+            }
+          })
+          .catch(() => {});
+      }
+    }, 4500);
+  }
+  if (!state.status.icloud_folder_path) {
     return;
   }
   if (icloudSyncTimer) clearTimeout(icloudSyncTimer);
@@ -1316,7 +1342,11 @@ function computeRenderScrollKeys() {
     const k = `wizard|${state.onboardingStep}`;
     return { auth: k, list: k, detail: k, chat: k };
   }
-  const chatId = state.activeChatThread ? state.activeChatThread.id : "";
+  const chatId = state.ephemeralChatMode
+    ? "__ephemeral__"
+    : state.activeChatThread
+      ? state.activeChatThread.id
+      : "";
   return {
     auth: "ws",
     list: `ws|${state.status.mode}|${state.activeTab}|${state.listSubView}|${state.chatListSubView}`,
@@ -1397,7 +1427,13 @@ function render() {
   restoreScrollSnapshots(root, scrollSnaps);
   if (shouldScrollChatBottom) {
     const chatScroll = document.getElementById("chatMessagesScroll");
-    if (chatScroll && state.activeChatThread && (state.activeChatThread.payload?.messages?.length > 0 || state.chatStreaming)) {
+    const hasChatMessages = state.ephemeralChatMode
+      ? state.ephemeralMessages.length > 0 || state.chatStreaming
+      : Boolean(
+          state.activeChatThread &&
+            (state.activeChatThread.payload?.messages?.length > 0 || state.chatStreaming)
+        );
+    if (chatScroll && hasChatMessages) {
       chatScroll.scrollTop = chatScroll.scrollHeight;
     }
   }
@@ -2844,9 +2880,17 @@ function renderChatWorkspace() {
         .join("");
 
   const activePayload = active && active.payload ? active.payload : null;
-  const useMem = activePayload ? Boolean(activePayload.use_vault_memory) : false;
-  const pinnedIds =
-    activePayload && Array.isArray(activePayload.pinned_record_ids)
+  const isEphemeral = Boolean(state.ephemeralChatMode);
+  const useMem = isEphemeral
+    ? Boolean(state.ephemeralUseMemory)
+    : activePayload
+      ? Boolean(activePayload.use_vault_memory)
+      : false;
+  const pinnedIds = isEphemeral
+    ? Array.isArray(state.ephemeralPinnedIds)
+      ? state.ephemeralPinnedIds
+      : []
+    : activePayload && Array.isArray(activePayload.pinned_record_ids)
       ? activePayload.pinned_record_ids
       : [];
 
@@ -2866,7 +2910,11 @@ function renderChatWorkspace() {
   const hasMultipleEngines =
     (afAvailable ? 1 : 0) + (localReady || installedChatModels.length > 0 ? 1 : 0) + (j.hasHomeBox ? 1 : 0) > 1;
 
-  const messages = activePayload && Array.isArray(activePayload.messages) ? activePayload.messages : [];
+  const messages = isEphemeral
+    ? state.ephemeralMessages || []
+    : activePayload && Array.isArray(activePayload.messages)
+      ? activePayload.messages
+      : [];
   const needsFirstModelSetup =
     !afAvailable && !localReady && installedChatModels.length === 0 && !isDownloading && state.chatTier !== "home_box_lan";
 
@@ -2896,8 +2944,12 @@ function renderChatWorkspace() {
     messagesHtml = `
       <div class="chat-empty-minimal">
         ${svgVisual("local-ai", { compact: true })}
-        <h2>Ask anything privately.</h2>
-        <p>Runs on your hardware. Never leaves your Mac.</p>
+        <h2>${isEphemeral ? "Ephemeral chat (memory only)." : "Ask anything privately."}</h2>
+        <p>${
+          isEphemeral
+            ? "Zero writes to your vault or iCloud. Clears completely when burned or locked."
+            : "Runs on your hardware. Never leaves your Mac."
+        }</p>
         <div class="prompt-chip-row">
           ${CHAT_STARTERS.map(
             (st, idx) => `
@@ -2933,16 +2985,17 @@ function renderChatWorkspace() {
         const metaHtml = isUser
           ? ""
           : `<div class="chat-msg-meta">
-               <span>${esc(m.model || "Local AI")}</span>
+               <span>${esc(m.model || "Local AI")}${isEphemeral ? " · Memory only" : ""}</span>
                <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;text-decoration:none;" data-copy-msg="${esc(m.id)}">Copy</button>
-               <button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;text-decoration:none;" data-promote-msg="${esc(m.id)}">Save to Vault</button>
+               ${
+                 !isEphemeral
+                   ? `<button type="button" class="text-link-btn" style="min-height:auto;padding:0 4px;font-size:11.5px;text-decoration:none;" data-promote-msg="${esc(m.id)}">Save to Vault</button>`
+                   : ""
+               }
              </div>`;
         return `
           <div class="chat-msg-row ${isUser ? "user" : "assistant"}">
-            <div class="chat-bubble">
-              ${contentHtml}
-              ${citationsHtml}
-            </div>
+            <div class="chat-bubble">${contentHtml}${citationsHtml}</div>
             ${metaHtml}
           </div>
         `;
@@ -3050,8 +3103,25 @@ function renderChatWorkspace() {
          </div>`
       : "";
 
-  const showChatTopBar = j.chatCount > 0 || state.chatTrashedThreads.length > 0 || Boolean(active) || hasMultipleEngines;
+  const showChatTopBar = true;
   const showChatListCol = (j.chatCount > 0 || showChatTrashTab) && !state.chatListCollapsed;
+
+  const ephemeralBannerHtml = isEphemeral
+    ? `<div class="ephemeral-banner">
+         <span class="ephemeral-banner-left">
+           ${svgIcon("flame", 15)}
+           <span><strong>Ephemeral Chat (RAM Only):</strong> Nothing is written to your vault database or synced to iCloud.</span>
+         </span>
+         <div style="display:flex;gap:8px;align-items:center;">
+           ${
+             (state.ephemeralMessages || []).length > 0
+               ? `<button type="button" class="btn btn-danger btn-sm" id="btnBurnEphemeral" style="min-height:30px;padding:0 10px;font-size:12px;">Burn Now</button>`
+               : ""
+           }
+           <button type="button" class="btn btn-sm" id="btnExitEphemeral" style="min-height:30px;padding:0 10px;font-size:12px;">Exit Ephemeral</button>
+         </div>
+       </div>`
+    : "";
 
   const listColHtml = showChatListCol
     ? `
@@ -3096,12 +3166,18 @@ function renderChatWorkspace() {
                        : ""
                    }
                    ${
-                     active
-                       ? `<input id="chatThreadTitle" class="chat-title-input" type="text" value="${esc(active.title || "Private Chat")}" placeholder="Chat title…" />`
-                       : `<span style="font-family:var(--font-serif);font-size:17px;font-weight:600;padding-left:4px;">Private Chat</span>`
+                     isEphemeral
+                       ? `<span style="font-family:var(--font-serif);font-size:17px;font-weight:600;padding-left:4px;">Ephemeral Chat</span>`
+                       : active
+                         ? `<input id="chatThreadTitle" class="chat-title-input" type="text" value="${esc(active.title || "Private Chat")}" placeholder="Chat title…" />`
+                         : `<span style="font-family:var(--font-serif);font-size:17px;font-weight:600;padding-left:4px;">Private Chat</span>`
                    }
                  </div>
                  <div class="chat-toolbar-controls">
+                   <button type="button" class="ephemeral-toggle ${isEphemeral ? "active" : ""}" id="btnToggleEphemeral" title="Zero-disk RAM-only chat (never saved or synced)" aria-pressed="${isEphemeral}">
+                     ${svgIcon("flame", 13)}
+                     <span>${isEphemeral ? "Ephemeral On" : "Ephemeral"}</span>
+                   </button>
                    <span class="chat-engine-label">${esc(activeEngineText)}</span>
                    <div class="popover-anchor">
                      <button type="button" class="icon-btn" id="btnChatMoreMenu" title="Chat options" aria-label="Chat options" aria-expanded="${state.openPopover === "chat-more"}">
@@ -3114,6 +3190,7 @@ function renderChatWorkspace() {
             : ""
         }
 
+        ${ephemeralBannerHtml}
         ${readinessHtml}
 
         <div class="chat-messages" id="chatMessagesScroll">
@@ -3212,6 +3289,10 @@ async function triggerLoadCustomGguf() {
 function bindChatWorkspaceEvents() {
   const createNewChatAction = async () => {
     state.openPopover = null;
+    state.ephemeralChatMode = false;
+    state.ephemeralMessages = [];
+    state.ephemeralUseMemory = false;
+    state.ephemeralPinnedIds = [];
     state.chatListSubView = "active";
     try {
       const created = await invoke("create_chat_thread", {
@@ -3231,6 +3312,52 @@ function bindChatWorkspaceEvents() {
   };
   document.getElementById("btnNewChatThread")?.addEventListener("click", createNewChatAction);
   document.getElementById("btnNewChatFromMenu")?.addEventListener("click", createNewChatAction);
+
+  document.getElementById("btnToggleEphemeral")?.addEventListener("click", () => {
+    if (state.chatStreaming) return;
+    state.openPopover = null;
+    if (state.ephemeralChatMode) {
+      const hadMsgs = state.ephemeralMessages.length > 0;
+      state.ephemeralChatMode = false;
+      state.ephemeralMessages = [];
+      state.ephemeralUseMemory = false;
+      state.ephemeralPinnedIds = [];
+      if (hadMsgs) {
+        showToast("Exited Ephemeral Chat and cleared RAM buffer.", "info");
+      }
+    } else {
+      state.ephemeralChatMode = true;
+      state.ephemeralMessages = [];
+      state.ephemeralUseMemory = false;
+      state.ephemeralPinnedIds = [];
+      skipNextChatScrollRestore = true;
+      showToast("Ephemeral Chat active: RAM-only, zero disk writes.", "info");
+    }
+    render();
+    document.getElementById("chatPromptInput")?.focus();
+  });
+
+  document.getElementById("btnBurnEphemeral")?.addEventListener("click", () => {
+    if (state.chatStreaming) return;
+    state.ephemeralMessages = [];
+    state.chatPromptDraft = "";
+    render();
+    showToast("Ephemeral chat burned from RAM. Zero disk traces written.", "info");
+    document.getElementById("chatPromptInput")?.focus();
+  });
+
+  document.getElementById("btnExitEphemeral")?.addEventListener("click", () => {
+    if (state.chatStreaming) return;
+    const hadMsgs = state.ephemeralMessages.length > 0;
+    state.ephemeralChatMode = false;
+    state.ephemeralMessages = [];
+    state.ephemeralUseMemory = false;
+    state.ephemeralPinnedIds = [];
+    render();
+    if (hadMsgs) {
+      showToast("Exited Ephemeral Chat and cleared RAM buffer.", "info");
+    }
+  });
 
   document.querySelectorAll("[data-chat-subview]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -3330,6 +3457,10 @@ function bindChatWorkspaceEvents() {
       const tid = card.getAttribute("data-chat-id");
       if (!tid || state.chatStreaming) return;
       try {
+        state.ephemeralChatMode = false;
+        state.ephemeralMessages = [];
+        state.ephemeralUseMemory = false;
+        state.ephemeralPinnedIds = [];
         state.activeChatThread = await invoke("open_chat_thread", { threadId: tid });
         skipNextChatScrollRestore = true;
         if (state.attachableNotes.length === 0) {
@@ -3527,6 +3658,11 @@ function bindChatWorkspaceEvents() {
 
   const toggleVaultMemAction = async () => {
     state.openPopover = null;
+    if (state.ephemeralChatMode) {
+      state.ephemeralUseMemory = !state.ephemeralUseMemory;
+      render();
+      return;
+    }
     try {
       if (!state.activeChatThread) {
         state.activeChatThread = await invoke("create_chat_thread", {
@@ -3555,6 +3691,14 @@ function bindChatWorkspaceEvents() {
   document.getElementById("btnChatAttachNotes")?.addEventListener("click", async () => {
     state.openPopover = null;
     try {
+      if (state.ephemeralChatMode) {
+        state.attachableNotes = await invoke("list_attachable_vault_notes");
+        openModal({
+          type: "chat_pin_notes",
+          selectedIds: [...(state.ephemeralPinnedIds || [])],
+        });
+        return;
+      }
       if (!state.activeChatThread) {
         state.activeChatThread = await invoke("create_chat_thread", {
           title: "New Private Chat",
@@ -3574,8 +3718,13 @@ function bindChatWorkspaceEvents() {
 
   document.querySelectorAll("[data-unpin-note]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      if (!state.activeChatThread) return;
       const pid = btn.getAttribute("data-unpin-note");
+      if (state.ephemeralChatMode) {
+        state.ephemeralPinnedIds = (state.ephemeralPinnedIds || []).filter((id) => id !== pid);
+        render();
+        return;
+      }
+      if (!state.activeChatThread) return;
       const nextPins = (state.activeChatThread.payload?.pinned_record_ids || []).filter((id) => id !== pid);
       try {
         state.activeChatThread = await invoke("update_chat_thread_settings", {
@@ -3660,7 +3809,10 @@ function bindChatWorkspaceEvents() {
   document.querySelectorAll("[data-copy-msg]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const mid = btn.getAttribute("data-copy-msg");
-      const msg = state.activeChatThread?.payload?.messages?.find((m) => m.id === mid);
+      const sourceList = state.ephemeralChatMode
+        ? state.ephemeralMessages || []
+        : state.activeChatThread?.payload?.messages || [];
+      const msg = sourceList.find((m) => m.id === mid);
       if (!msg) return;
       try {
         await navigator.clipboard.writeText(msg.content);
@@ -3719,6 +3871,68 @@ function bindChatWorkspaceEvents() {
     const text = (state.chatPromptDraft || "").trim();
     if (!text) return;
 
+    const homeBoxUrl =
+      state.chatTier === "home_box_lan"
+        ? (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || null
+        : null;
+
+    if (state.ephemeralChatMode) {
+      const priorHistory = (state.ephemeralMessages || []).map((m) => ({
+        role: m.role,
+        content: m.content,
+      }));
+      const nowSec = Math.floor(Date.now() / 1000);
+      state.ephemeralMessages = [
+        ...(state.ephemeralMessages || []),
+        {
+          id: `eph-u-${Date.now()}`,
+          role: "user",
+          content: text,
+          created_at: nowSec,
+          citations: [],
+        },
+      ];
+      state.chatPromptDraft = "";
+      state.chatStreaming = true;
+      state.chatStreamingText = "";
+      skipNextChatScrollRestore = true;
+      render();
+      try {
+        const res = await invoke("send_ephemeral_chat_streaming", {
+          prompt: text,
+          history: priorHistory,
+          useVaultMemory: Boolean(state.ephemeralUseMemory),
+          pinnedRecordIds: state.ephemeralPinnedIds || [],
+          inferenceTier: state.chatTier,
+          homeBoxUrl,
+          preferredModel: state.status?.preferred_ai_model || null,
+        });
+        state.chatStreaming = false;
+        state.chatStreamingText = "";
+        if (state.ephemeralChatMode) {
+          state.ephemeralMessages = [
+            ...(state.ephemeralMessages || []),
+            {
+              id: `eph-a-${Date.now()}`,
+              role: "assistant",
+              content: res.assistant_content,
+              model: res.model_name,
+              created_at: Math.floor(Date.now() / 1000),
+              citations: res.citations || [],
+            },
+          ];
+        }
+        render();
+        document.getElementById("chatPromptInput")?.focus();
+      } catch (err) {
+        state.chatStreaming = false;
+        state.chatStreamingText = "";
+        showToast(String(err), "error");
+        render();
+      }
+      return;
+    }
+
     try {
       if (!state.activeChatThread) {
         state.activeChatThread = await invoke("create_chat_thread", {
@@ -3730,10 +3944,6 @@ function bindChatWorkspaceEvents() {
       const threadId = state.activeChatThread.id;
       const useVaultMemory = Boolean(state.activeChatThread.payload?.use_vault_memory);
       const pinnedRecordIds = state.activeChatThread.payload?.pinned_record_ids || [];
-      const homeBoxUrl =
-        state.chatTier === "home_box_lan"
-          ? (state.syncConfig && state.syncConfig.relay_url) || state.syncRelayDraft || null
-          : null;
 
       // Optimistically show the user's message while streaming starts
       const prevPayload = state.activeChatThread.payload || {
@@ -3865,6 +4075,27 @@ function renderSettingsPanel() {
                      <button type="button" class="btn btn-gold btn-sm" id="btnSetupIcloudSplit" ${state.icloudSyncBusy ? "disabled" : ""}>Set Up Two-Part Backup Key…</button>
                      <button type="button" class="btn btn-sm" id="btnEnableIcloudCustom" ${state.icloudSyncBusy || (!s.has_passphrase && !s.has_recovery_kit && !s.cloud_backup_key_mode) ? "disabled" : ""}>Choose Custom Folder…</button>
                    </div>`
+            }
+          </div>
+
+          <div class="card">
+            <h3>Automatic Local Folder Backup (No Cloud)</h3>
+            <p style="font-size:12.5px;color:var(--text-secondary);margin-top:0;">
+              Automatically writes an encrypted rolling backup (latest 5 timestamped copies plus <code>Vahren-Latest.vahren-vault</code>) to any local folder, USB drive, Syncthing folder, or home NAS whenever you save or lock. Zero cloud accounts required.
+            </p>
+            ${
+              s.local_backup_dir
+                ? `<div class="mono-box">
+                     Folder: <strong>${esc(s.local_backup_dir)}</strong><br/>
+                     <span id="localBackupTimeLabel">${s.local_backup_last_utc ? `Last backed up ${esc(fmtLocalTimestamp(s.local_backup_last_utc))}` : "Active: backs up automatically on save and lock"}</span>
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <button type="button" class="btn btn-gold btn-sm" id="btnRunLocalBackupNow" ${state.localBackupBusy ? "disabled" : ""}>${state.localBackupBusy ? "Backing up…" : "Back Up Now"}</button>
+                     <button type="button" class="btn btn-sm" id="btnSetLocalBackupDir" ${state.localBackupBusy ? "disabled" : ""}>Change Folder…</button>
+                     <button type="button" class="btn btn-sm" id="btnRevealLocalBackupDir">Show Folder</button>
+                     <button type="button" class="btn btn-danger btn-sm" id="btnClearLocalBackupDir" ${state.localBackupBusy ? "disabled" : ""}>Turn Off</button>
+                   </div>`
+                : `<button type="button" class="btn btn-gold btn-sm" id="btnSetLocalBackupDir" ${state.localBackupBusy ? "disabled" : ""}>${state.localBackupBusy ? "Setting up…" : "Choose Local / External Backup Folder…"}</button>`
             }
           </div>
 
@@ -4376,7 +4607,7 @@ function renderSettingsPanel() {
           <div class="settings-inline-row">
             <div>
               <strong>More backup options</strong>
-              <small>Two-Part Backup Key, custom sync folder, manual backup file</small>
+              <small>Automatic local/USB folder backup (no cloud), Two-Part Key, custom sync folder, manual backup file</small>
             </div>
             <button type="button" class="btn btn-sm" data-settings-page="backup-more">Open ${svgIcon("chevron-right", 14)}</button>
           </div>
@@ -5153,6 +5384,12 @@ function renderModal() {
       </div>
     `;
     document.getElementById("btnClearChatPins")?.addEventListener("click", async () => {
+      if (state.ephemeralChatMode) {
+        state.ephemeralPinnedIds = [];
+        closeModal();
+        render();
+        return;
+      }
       if (!state.activeChatThread) return;
       try {
         state.activeChatThread = await invoke("update_chat_thread_settings", {
@@ -5169,10 +5406,16 @@ function renderModal() {
       }
     });
     document.getElementById("btnSaveChatPins")?.addEventListener("click", async () => {
-      if (!state.activeChatThread) return;
       const checked = Array.from(document.querySelectorAll("[data-pin-checkbox]:checked")).map((el) =>
         el.getAttribute("data-pin-checkbox")
       );
+      if (state.ephemeralChatMode) {
+        state.ephemeralPinnedIds = checked;
+        closeModal();
+        render();
+        return;
+      }
+      if (!state.activeChatThread) return;
       try {
         state.activeChatThread = await invoke("update_chat_thread_settings", {
           threadId: state.activeChatThread.id,
@@ -6875,6 +7118,65 @@ function bindWorkspaceEvents() {
     }
   });
 
+  // Automatic Local Folder Backup (Zero Cloud)
+  document.getElementById("btnSetLocalBackupDir")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.localBackupBusy = true;
+    render();
+    try {
+      const res = await invoke("set_local_backup_dir_dialog");
+      state.localBackupBusy = false;
+      if (res) {
+        const [status, report] = res;
+        state.status = status;
+        showToast(
+          `Automatic local backup active (${fmtBytes(report.bytes || 0)} written to ${report.folder_path}).`,
+          "success"
+        );
+      }
+      render();
+    } catch (err) {
+      state.localBackupBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnRunLocalBackupNow")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.localBackupBusy = true;
+    render();
+    try {
+      const [status, report] = await invoke("run_local_backup_now");
+      state.status = status;
+      state.localBackupBusy = false;
+      showToast(
+        `Encrypted backup written (${fmtBytes(report.bytes || 0)}, ${report.kept_snapshots} rolling snapshot${report.kept_snapshots === 1 ? "" : "s"}).`,
+        "success"
+      );
+      render();
+    } catch (err) {
+      state.localBackupBusy = false;
+      showToast(String(err), "error");
+      render();
+    }
+  });
+  document.getElementById("btnRevealLocalBackupDir")?.addEventListener("click", async () => {
+    try {
+      await invoke("reveal_local_backup_dir");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnClearLocalBackupDir")?.addEventListener("click", async () => {
+    try {
+      state.status = await invoke("clear_local_backup_dir");
+      showToast("Automatic local folder backup turned off (existing snapshots were kept).", "info");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+
   document.getElementById("idleLockSelect")?.addEventListener("change", async (e) => {
     const mins = Number(e.target.value);
     try {
@@ -7102,7 +7404,7 @@ function bindWorkspaceEvents() {
   });
   document.getElementById("btnCopyPulse")?.addEventListener("click", () => {
     if (!state.pulse) return;
-    const summary = `Vahren v0.2 Local Summary (Zero Content): journal=${state.pulse.hearth_entries}, family=${state.pulse.family_entries}, files=${state.pulse.total_attachments}, active_days_30d=${state.pulse.distinct_active_days_30d}, backup_key=${state.pulse.has_recovery_kit}`;
+    const summary = `Vahren v0.15 Local Summary (Zero Content): journal=${state.pulse.hearth_entries}, family=${state.pulse.family_entries}, files=${state.pulse.total_attachments}, active_days_30d=${state.pulse.distinct_active_days_30d}, backup_key=${state.pulse.has_recovery_kit}`;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(summary).then(() => showToast("Copied anonymous summary.", "success"));
     }
@@ -7390,10 +7692,15 @@ function scrubAllSensitiveUiState() {
     clearTimeout(icloudSyncTimer);
     icloudSyncTimer = null;
   }
+  if (localBackupTimer) {
+    clearTimeout(localBackupTimer);
+    localBackupTimer = null;
+  }
   const toastRoot = document.getElementById("toast-root");
   if (toastRoot) toastRoot.innerHTML = "";
   state.icloudSyncBusy = false;
   state.icloudLastReport = null;
+  state.localBackupBusy = false;
   if (mediaRecorder && mediaRecorder.state !== "inactive") {
     try {
       mediaRecorder.onstop = null;
@@ -7442,6 +7749,10 @@ function scrubAllSensitiveUiState() {
   state.chatThreads = [];
   state.chatTrashedThreads = [];
   state.activeChatThread = null;
+  state.ephemeralChatMode = false;
+  state.ephemeralMessages = [];
+  state.ephemeralUseMemory = false;
+  state.ephemeralPinnedIds = [];
   state.chatSearchQuery = "";
   state.chatPromptDraft = "";
   state.chatStreaming = false;
@@ -7499,6 +7810,9 @@ async function lockNow(reason = "Vault locked.", constitutionalLockdown = false)
   try {
     if (!constitutionalLockdown) {
       await flushSaveSilent();
+      if (state.status && state.status.unlocked && state.status.mode === "real" && state.status.local_backup_dir) {
+        await invoke("run_local_backup_now").catch(() => {});
+      }
       if (state.status && state.status.unlocked && state.status.mode === "real" && state.status.icloud_folder_path) {
         await invoke("sync_icloud_now", { writeSnapshot: true }).catch(() => {});
       }
@@ -7614,14 +7928,17 @@ document.addEventListener("visibilitychange", () => {
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && (state.activeChatThread || state.ephemeralMessages.length > 0)))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
     state.draftBody = "";
     state.attachments = [];
     state.diskProof = null;
-    if (!state.chatStreaming) state.activeChatThread = null;
+    if (!state.chatStreaming) {
+      state.activeChatThread = null;
+      state.ephemeralMessages = [];
+    }
     render();
     return;
   }
@@ -7639,14 +7956,17 @@ window.addEventListener("blur", () => {
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && (state.activeChatThread || state.ephemeralMessages.length > 0)))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
     state.draftBody = "";
     state.attachments = [];
     state.diskProof = null;
-    if (!state.chatStreaming) state.activeChatThread = null;
+    if (!state.chatStreaming) {
+      state.activeChatThread = null;
+      state.ephemeralMessages = [];
+    }
     render();
   }
 });

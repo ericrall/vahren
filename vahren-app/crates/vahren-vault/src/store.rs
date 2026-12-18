@@ -152,6 +152,12 @@ pub struct RealVaultConfig {
     /// iCloud Drive & Home Box sync propagate `SoftDelete` and never resurrect shredded notes or chats.
     #[serde(default)]
     pub shredded_record_ids: BTreeMap<String, u64>,
+    /// Optional non-cloud local folder or external drive path for automatic rolling encrypted vault
+    /// snapshots (`Vahren-AutoBackup-*.vahren-vault` + `Vahren-Latest.vahren-vault`). Real mode only.
+    #[serde(default)]
+    pub local_backup_dir: Option<String>,
+    #[serde(default)]
+    pub local_backup_last_utc: Option<String>,
 }
 
 impl Default for RealVaultConfig {
@@ -178,6 +184,8 @@ impl Default for RealVaultConfig {
             cloud_backup_key_fingerprint: None,
             high_isolation_mode: false,
             shredded_record_ids: BTreeMap::new(),
+            local_backup_dir: None,
+            local_backup_last_utc: None,
         }
     }
 }
@@ -1022,6 +1030,8 @@ impl EncryptedStore {
             last_backup_utc: None,
             icloud_folder_path: old_cfg.icloud_folder_path.clone(),
             icloud_last_sync_utc: None,
+            local_backup_dir: old_cfg.local_backup_dir.clone(),
+            local_backup_last_utc: None,
             icloud_device_cursors: BTreeMap::new(),
             cloud_backup_key_mode: None,
             cloud_backup_key_id: None,

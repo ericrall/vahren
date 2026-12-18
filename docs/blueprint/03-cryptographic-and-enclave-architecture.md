@@ -1,8 +1,10 @@
+> **Status Notice (Long-Term Target Specification):** This document is a future-state architectural and governance specification, not a description of incorporated legal entities or deployed hosted infrastructure. For what is built, tested, and shipped today, see [README.md](../../README.md) and [SOVEREIGN-LAUNCH-AND-ROADMAP.md](../SOVEREIGN-LAUNCH-AND-ROADMAP.md).
+
 # Layer 3: Anti-AI-Math Cryptography, Presence-Bound Ephemeral Existence (PBEE) & Sovereign AI Enclave Stack
 
 **Document:** `03-cryptographic-and-enclave-architecture.md`  
 **Defends Against:** AI-assisted mathematical breakthroughs, Harvest Now / Decrypt Later (HNDL), quantum cryptanalysis, cloud server breaches, rogue insiders, supply-chain backdoors, and forensic attribution outside live presence.  
-**Primary-Source Foundation:** [research/ai-math-cryptography-and-observer-dependent-data.md](./research/ai-math-cryptography-and-observer-dependent-data.md) | [research/post-quantum-cryptography.md](./research/post-quantum-cryptography.md)  
+**Primary-Source Foundation:** [research/ai-math-cryptography-and-observer-dependent-data.md](../../research/ai-math-cryptography-and-observer-dependent-data.md) | [research/post-quantum-cryptography.md](../../research/post-quantum-cryptography.md)  
 **Related Specifications:** [Layer 2: Legal Privilege Shield](./02-legal-privilege-and-jurisdictional-shield.md) | [Layer 4: Frictionless UX & Estate](./04-frictionless-ux-and-estate-continuity.md)
 
 ---
@@ -162,7 +164,7 @@ The most realistic insider or state-coercion threat against any E2EE product is 
 
 ## 5. Honest Quantum Boundary & Forward-Compatible Quantum Interface (2027–2035+)
 
-Primary experimental literature (detailed in [our research report](./research/ai-math-cryptography-and-observer-dependent-data.md)) establishes a sober engineering boundary for 2026:
+Primary experimental literature (detailed in [our research report](../../research/ai-math-cryptography-and-observer-dependent-data.md)) establishes a sober engineering boundary for 2026:
 - **Quantum memory coherence today** reaches >1 millisecond in 2D superconducting transmons (*Nature*, Nov 2025), >10 minutes in trapped ions, 1 hour in optical AFC memories, and 6 to >18 hours in liquid-helium rare-earth nuclear-spin crystals — **not years-long consumer pocket storage**.
 - Therefore, **PBEE delivers AI-proof information-theoretic immunity and PUF/FIPS-4 observer-effect physics on classical silicon TODAY**, while abstracting Layer 3 behind three quantum-ready protocol traits so Vahren absorbs true quantum hardware seamlessly as it matures:
 

@@ -3,6 +3,50 @@ import Foundation
 import FoundationModels
 #endif
 
+/// On-device and LAN inference backends supported by Vahren on iOS.
+public enum LocalModelBackendKind: String, Codable, Sendable, Equatable {
+    case appleFoundation = "apple_foundation"
+    case mlxSwift = "mlx_swift"
+    case homeBoxLan = "home_box_lan"
+}
+
+/// Metadata describing an optional future on-device MLX Swift open-weight model (e.g. Qwen3 1.7B/4B)
+/// pinned by immutable Hugging Face commit SHA and SHA-256 digest.
+public struct LocalMLXModelDescriptor: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let displayName: String
+    public let commitSHA: String
+    public let expectedSHA256: String
+    public let approxBytes: UInt64
+
+    public init(
+        id: String,
+        displayName: String,
+        commitSHA: String,
+        expectedSHA256: String,
+        approxBytes: UInt64
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.commitSHA = commitSHA
+        self.expectedSHA256 = expectedSHA256
+        self.approxBytes = approxBytes
+    }
+}
+
+/// Extension seam for future offline `mlx-swift` open-weight inference on iPhone (zero third-party
+/// package dependencies required today; drop-in conformers implement streaming without altering UI).
+public protocol LocalMLXEngineProtocol: Sendable {
+    var availableModels: [LocalMLXModelDescriptor] { get }
+    func isModelInstalled(_ modelId: String) async -> Bool
+    func streamChat(
+        modelId: String,
+        systemPrompt: String,
+        turns: [ChatTurnInput],
+        onSnapshot: @Sendable (String) async -> Void
+    ) async throws -> LocalChatCompletion
+}
+
 /// Single conversation turn passed to an on-device or Home Box LAN inference engine.
 public struct ChatTurnInput: Codable, Sendable, Equatable {
     public let role: String

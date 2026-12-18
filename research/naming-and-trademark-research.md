@@ -6,7 +6,7 @@
 **Prepared for:** Project Sanctum — Founding Blueprint (Legal, Brand, Hardware & Open-Source Ecosystem Architecture)  
 **Date:** December 9, 2026  
 **Epistemic Standard:** Live primary-source web, package-registry, and trademark-index verification across USPTO/Trademarkia records, Swiss Federal Institute of Intellectual Property (IPI / IGE & Swissreg), WIPO Madrid & OFCOM `.swiss` regulations, GitHub repositories, Rust `crates.io`, mobile app stores, and active AI/privacy/Web3/security vendors. Every collision severity rating (`BLOCKED`, `CROWDED`, `CAUTION`, `CLEANER`) is backed by explicit observed evidence.  
-**Related Documents:** [README — Founding Blueprint](../README.md) | [Layer 1: Organizational & Legal Charter](../01-organizational-and-legal-charter.md) | [Layer 4: Frictionless UX & Estate Continuity](../04-frictionless-ux-and-estate-continuity.md)
+**Related Documents:** [README — Founding Blueprint](../README.md) | [Layer 1: Organizational & Legal Charter](../docs/blueprint/01-organizational-and-legal-charter.md) | [Layer 4: Frictionless UX & Estate Continuity](../docs/blueprint/04-frictionless-ux-and-estate-continuity.md)
 
 > [!CAUTION]
 > **Not Formal Legal Clearance Counsel:** This dossier is a **preliminary primary-source screening and brand-architecture investigation**, *not* a formal trademark clearance opinion. Public web indexing does not capture every pending unpublished national application, state common-law mark, unregistered European commercial name, or phonetic/visual similarity ruling under USPTO *DuPont* factors or Swiss MSchG Art. 3. Before incorporating the Swiss *Stiftung* / Wyoming Perpetual Purpose Trust, cutting hardware tooling for the Home Cube, or publishing public crates, **commission formal comprehensive clearance searches (Knockout + Full Availability Opinion)** from qualified IP counsel across **USPTO (Classes 9, 42, 45)**, **Swiss IGE / Swissreg**, **EUIPO**, and the **WIPO Global Brand Database**.
@@ -271,7 +271,7 @@ Execute the following **6-stage sequence** in strict order *before* announcing t
 
 ### Stage 5: Anchored Trademark Filing Sequence & Verified Official Fees (2025–2026 Schedules)
 
-Hold all primary brand trademarks inside the **Swiss *Stiftung*** (and license them strictly to the operating Wyoming Purpose Trust / PBC under a mission-locked, revocable trademark charter per [Layer 1: Organizational & Legal Charter](../01-organizational-and-legal-charter.md)!):
+Hold all primary brand trademarks inside the **Swiss *Stiftung*** (and license them strictly to the operating Wyoming Purpose Trust / PBC under a mission-locked, revocable trademark charter per [Layer 1: Organizational & Legal Charter](../docs/blueprint/01-organizational-and-legal-charter.md)!):
 
 | Jurisdiction & Portal | Target Nice Classes | Official Government Fee Schedule (Verified Dec 2026) | Strategic Filing Notes |
 | :--- | :---: | :--- | :--- |
