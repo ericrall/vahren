@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability Disclosure (Do Not Open Public Issue)
+    url: https://github.com/ericrall/vahren/blob/main/SECURITY.md
+    about: Please review SECURITY.md and report cryptographic or security vulnerabilities privately.
+  - name: Security Architecture & 4-Row Network Disclosure
+    url: https://vahren.rall.digital/security/
+    about: Active ciphers vs. post-quantum modules, exact outbound network touchpoints, and explicit non-goals.
+  - name: General Feedback, Wave 1 Impressions & Q&A (GitHub Discussions)
+    url: https://github.com/ericrall/vahren/discussions
+    about: Share Wave 1 testing feedback, UX impressions, or architecture questions with the community.

@@ -1,0 +1,36 @@
+name: Bug Report
+description: Report a bug or unexpected behavior on macOS, iOS, Linux, CLI, or Home Box.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS (Vahren.app)
+        - iOS (TestFlight / SwiftUI)
+        - Linux Desktop (vahren-desktop)
+        - CLI / Home Box (vahren-cli / vahren-node)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App / Binary Version & OS
+      placeholder: "e.g., Vahren v0.15.0 (Build 21) on macOS 26.1 (Apple Silicon)"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: "1. Open Vahren...\n2. Click...\n3. Observe..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true

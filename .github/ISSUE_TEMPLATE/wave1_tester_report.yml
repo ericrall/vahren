@@ -1,0 +1,50 @@
+name: Wave 1 Tester Scorecard (2-Minute Report)
+description: Share pass/fail impressions from testing Vahren v0.15.0 (Mac) and/or v1.8.0 (iOS TestFlight).
+title: "[Wave 1] "
+labels: ["wave-1-feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for stress-testing Vahren in Wave 1. Blunt, honest friction reports are the highest-value feedback we can get before our public technical launch.
+  - type: dropdown
+    id: cohort
+    attributes:
+      label: Which testing lens fits you best?
+      options:
+        - Local LLM tinkerer (Metal AI, Apple AI, custom .gguf, Ephemeral Chat)
+        - Privacy / Legal / Health professional (Vault encryption, .vahren-counsel, Local Auto-Backup)
+        - Rust / Security engineer (cargo test, vahren-cli inspect, Little Snitch / LuLu, Keychain)
+        - Everyday Mac + iPhone TestFlight user (onboarding, UX, Touch ID / Face ID, iCloud E2EE sync)
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Hardware & OS Versions
+      placeholder: "e.g., M3 MacBook Pro 16GB (macOS 26.x), iPhone 16 Pro (iOS 26.x TestFlight)"
+    validations:
+      required: true
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Core Wave 1 Pass/Fail Checks
+      options:
+        - label: macOS Gatekeeper opened cleanly with zero warnings (Apple-notarized)
+        - label: Reached first Private AI reply in under 2 minutes from opening the .dmg
+        - label: Tested Ephemeral Chat (RAM Only) + Burn Now / Lock wipe
+        - label: Tested Backup or Sync (Local Folder Auto-Backup, 24-word Backup Key, or iCloud Drive E2EE)
+        - label: Verified zero unexpected outbound connections (Little Snitch / LuLu) or ran vahren-cli inspect
+  - type: textarea
+    id: friction
+    attributes:
+      label: Biggest point of confusion, slowdown, or bug
+      description: Tell us the exact screen or moment where you hesitated, got annoyed, or hit an error.
+      placeholder: "Describe what felt confusing, slow, or broken..."
+    validations:
+      required: true
+  - type: textarea
+    id: keep_or_change
+    attributes:
+      label: What worked great vs. what would make you trust this daily?
+      placeholder: "Optional notes on copy, UX, model speed, or security boundaries..."
