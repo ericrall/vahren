@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vahren Engineering Blog: Rust, Local AI &amp; Applied Cryptography</title>
+  <meta name="description" content="Zero-tracker engineering walkthroughs from building Vahren: RAM-only ephemeral AI chat, SHA-pinned Hugging Face weights, macOS Data Protection Keychain KEK wrapping, and RustCrypto post-quantum modules." />
+  <link rel="canonical" href="https://vahren.rall.digital/blog/" />
+  <link rel="me" href="https://mastodon.social/@ericrall" />
+  <link rel="alternate" type="application/rss+xml" title="Vahren Releases &amp; Engineering Notes" href="https://vahren.rall.digital/feed.xml" />
+  <meta name="fediverse:creator" content="@ericrall@mastodon.social" />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://vahren.rall.digital/blog/" />
+  <meta property="og:title" content="Vahren Engineering Blog" />
+  <meta property="og:description" content="Zero-tracker engineering walkthroughs on Rust, local AI supply-chain integrity, RAM-only ephemeral chat, and Apple Keychain cryptography." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#b5bcc8; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.65; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:860px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; flex-wrap:wrap; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:48px 0 72px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(2rem,4vw,2.75rem); line-height:1.14; margin:0 0 12px; }
+    .lead { color:var(--sec); font-size:16.5px; margin:0 0 36px; max-width:66ch; }
+    .post-card { display:block; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:26px; margin:0 0 20px; text-decoration:none; transition:border-color 160ms ease, background 160ms ease; }
+    .post-card:hover { border-color:var(--border-strong); background:var(--elevated); }
+    .post-meta { font-family:var(--mono); font-size:12px; color:var(--muted); margin-bottom:8px; }
+    .post-title { font-family:var(--serif); font-size:1.5rem; line-height:1.25; color:var(--text); margin:0 0 10px; }
+    .post-summary { color:var(--sec); font-size:15.5px; margin:0 0 14px; }
+    .tags { display:flex; flex-wrap:wrap; gap:8px; }
+    .tag { font-family:var(--mono); font-size:11.5px; color:var(--emerald); background:rgba(16,185,129,0.1); border:1px solid rgba(16,185,129,0.22); padding:3px 9px; border-radius:999px; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../">Vahren</a>
+        <div class="nav-links">
+          <a href="../">Home</a>
+          <a href="../security/">Security</a>
+          <a href="../compare/local-ai-privacy/">Local AI Comparison</a>
+          <a href="../feed.xml">RSS</a>
+          <a href="https://mastodon.social/@ericrall" rel="me noopener">Mastodon</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Engineering Notes &amp; Walkthroughs · Zero Trackers · RSS Syndicated</div>
+    <h1>Vahren Engineering Blog</h1>
+    <p class="lead">
+      Code-first notes on building a local-first private AI client and encrypted vault in Rust, Objective-C, and SwiftUI. Every claim links to live source files and passing tests. Subscribe via <a href="../feed.xml">RSS</a> or follow <a href="https://mastodon.social/@ericrall" rel="me noopener">@ericrall@mastodon.social</a>.
+    </p>
+
+    <a class="post-card" href="./ram-only-ai-and-pinned-weights-in-rust/">
+      <div class="post-meta">2026-12-18 · 11 min read · Eric Rall</div>
+      <h2 class="post-title">RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust</h2>
+      <p class="post-summary">
+        Why running an LLM locally only solves half the privacy problem, and how we built zero-disk ephemeral turns with in-RAM RAG, parallel HTTP Range downloads pinned to immutable 40-char Hugging Face commit SHAs, and an in-process macOS Data Protection Keychain KEK bridge in Vahren v0.15.0.
+      </p>
+      <div class="tags">
+        <span class="tag">rust</span>
+        <span class="tag">local-ai</span>
+        <span class="tag">cryptography</span>
+        <span class="tag">macos-keychain</span>
+        <span class="tag">supply-chain</span>
+      </div>
+    </a>
+  </main>
+
+  <footer class="container">
+    <div><strong>Vahren</strong> · Sovereign Private AI &amp; Vault · Apache-2.0</div>
+    <div><a href="../">Home</a> · <a href="../security/">Security</a> · <a href="../feed.xml">RSS</a> · <a href="https://mastodon.social/@ericrall" rel="me noopener">@ericrall@mastodon.social</a></div>
+  </footer>
+</body>
+</html>

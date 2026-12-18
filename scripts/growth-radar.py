@@ -40,6 +40,8 @@ DEFAULT_TO = "eric@rall.digital"
 LIVE_URLS = [
     "https://vahren.rall.digital/",
     "https://vahren.rall.digital/security/",
+    "https://vahren.rall.digital/blog/",
+    "https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/",
     "https://vahren.rall.digital/robots.txt",
     "https://vahren.rall.digital/sitemap.xml",
     "https://vahren.rall.digital/feed.xml",

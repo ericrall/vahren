@@ -6,7 +6,14 @@
     <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
     <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
     <language>en-us</language>
-    <lastBuildDate>Fri, 18 Dec 2026 05:25:00 +0000</lastBuildDate>
+    <lastBuildDate>Fri, 18 Dec 2026 23:20:00 +0000</lastBuildDate>
+    <item>
+      <title>RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust</title>
+      <link>https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/</link>
+      <guid isPermaLink="true">https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/</guid>
+      <pubDate>Fri, 18 Dec 2026 23:20:00 +0000</pubDate>
+      <description>A code-level Rust and Objective-C engineering walkthrough of Vahren v0.15.0: zero-SQLite RAM-only ephemeral AI chat with in-RAM RAG, parallel HTTP Range downloads pinned to immutable 40-char Hugging Face commit SHAs and SHA-256 digests, and macOS Data Protection Keychain .biometryCurrentSet KEK wrapping.</description>
+    </item>
     <item>
       <title>Vahren v0.15.0 (macOS) &amp; v1.8.0 (iOS TestFlight): Ephemeral RAM Chat, Commit-Pinned Models &amp; Local Auto-Backup</title>
       <link>https://github.com/ericrall/vahren/releases/tag/v0.15.0</link>

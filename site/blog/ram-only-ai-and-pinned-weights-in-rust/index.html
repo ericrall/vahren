@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust | Vahren Engineering</title>
+  <meta name="description" content="A code-level Rust walkthrough of Vahren v0.15.0: zero-SQLite RAM-only ephemeral AI chat with in-RAM RAG, parallel Range downloads pinned to immutable Hugging Face commit SHAs and SHA-256 digests, and macOS Data Protection Keychain .biometryCurrentSet KEK wrapping." />
+  <link rel="canonical" href="https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/" />
+  <link rel="me" href="https://mastodon.social/@ericrall" />
+  <link rel="alternate" type="application/rss+xml" title="Vahren Releases &amp; Engineering Notes" href="https://vahren.rall.digital/feed.xml" />
+  <meta name="fediverse:creator" content="@ericrall@mastodon.social" />
+  <meta property="og:type" content="article" />
+  <meta property="og:url" content="https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/" />
+  <meta property="og:title" content="RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust" />
+  <meta property="og:description" content="Why local inference only solves half the privacy problem, with verbatim Rust and Objective-C patterns from Vahren v0.15.0 (Apache-2.0)." />
+  <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust" />
+  <meta name="twitter:description" content="Code-level Rust walkthrough of zero-disk ephemeral AI chat, immutable HF commit-SHA pinning, and macOS Data Protection Keychain KEK wrapping." />
+  <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "TechArticle",
+    "headline": "RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust",
+    "datePublished": "2026-12-18",
+    "dateModified": "2026-12-18",
+    "author": {
+      "@type": "Person",
+      "name": "Eric Rall",
+      "url": "https://mastodon.social/@ericrall"
+    },
+    "publisher": {
+      "@type": "Organization",
+      "name": "RALL DIGITAL LLC",
+      "url": "https://vahren.rall.digital/"
+    },
+    "mainEntityOfPage": "https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/",
+    "image": "https://vahren.rall.digital/og-card.png",
+    "proficiencyLevel": "Expert",
+    "programmingLanguage": ["Rust", "Objective-C", "Swift"]
+  }
+  </script>
+  <style>
+    :root { --bg:#0a0b0d; --surface:#121418; --elevated:#181b21; --codebg:#0e1014; --border:rgba(255,250,240,0.09); --border-strong:rgba(255,250,240,0.18); --text:#f4f1ea; --sec:#c5cbd6; --muted:#8b95a7; --gold:#d9ab54; --emerald:#6ee7b7; --rose:#fda4af; --serif:"New York","Iowan Old Style",Georgia,serif; --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans); line-height:1.72; -webkit-font-smoothing:antialiased; }
+    a { color:#fde68a; text-decoration:underline; text-underline-offset:3px; }
+    .container { max-width:820px; margin:0 auto; padding:0 22px; }
+    header { border-bottom:1px solid var(--border); padding:18px 0; }
+    nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand { font-family:var(--serif); font-size:20px; font-weight:600; color:var(--text); text-decoration:none; }
+    .nav-links { display:flex; flex-wrap:wrap; gap:16px; font-size:14px; }
+    .nav-links a { color:var(--sec); text-decoration:none; }
+    .nav-links a:hover { color:var(--text); }
+    main { padding:46px 0 72px; }
+    .kicker { font-family:var(--mono); font-size:11.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--gold); margin-bottom:10px; }
+    h1 { font-family:var(--serif); font-size:clamp(1.95rem,4vw,2.75rem); line-height:1.15; margin:0 0 14px; }
+    .byline { font-family:var(--mono); font-size:12.5px; color:var(--muted); margin-bottom:26px; }
+    h2 { font-family:var(--serif); font-size:1.58rem; line-height:1.25; margin:42px 0 12px; color:var(--text); }
+    h3 { font-size:1.08rem; margin:24px 0 8px; color:var(--text); }
+    p, li { color:var(--sec); font-size:16px; }
+    ul, ol { padding-left:22px; }
+    li { margin:7px 0; }
+    strong { color:var(--text); }
+    code { font-family:var(--mono); font-size:0.86em; background:rgba(255,255,255,0.06); padding:1px 5px; border-radius:5px; color:#e2e8f0; }
+    pre { background:var(--codebg); border:1px solid var(--border); border-radius:12px; padding:16px 18px; overflow-x:auto; line-height:1.52; margin:18px 0; }
+    pre code { background:none; padding:0; font-size:13.2px; color:#dbe3ee; }
+    .callout { background:var(--surface); border:1px solid var(--border); border-left:3px solid var(--gold); border-radius:10px; padding:16px 20px; margin:22px 0; }
+    .callout.warn { border-left-color:var(--rose); }
+    .callout p { margin:0; font-size:15px; }
+    .table-wrap { overflow-x:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); margin:20px 0; }
+    table { width:100%; border-collapse:collapse; font-size:14px; min-width:560px; }
+    th, td { text-align:left; padding:12px 14px; border-bottom:1px solid var(--border); vertical-align:top; }
+    tr:last-child td { border-bottom:none; }
+    th { font-family:var(--mono); font-size:11px; text-transform:uppercase; letter-spacing:0.06em; color:var(--muted); }
+    .diagram { font-family:var(--mono); font-size:12.5px; line-height:1.45; color:#d8e1ec; background:var(--codebg); border:1px solid var(--border); border-radius:12px; padding:16px 18px; overflow-x:auto; white-space:pre; margin:20px 0; }
+    .cta-row { display:flex; flex-wrap:wrap; gap:12px; margin-top:32px; }
+    .btn { display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:10px; border:1px solid var(--border-strong); background:var(--elevated); color:var(--text); text-decoration:none; font-weight:600; font-size:14px; }
+    .btn-gold { background:linear-gradient(135deg,#e2b45a,#c79335); color:#090c11; border-color:#f0c975; }
+    footer { border-top:1px solid var(--border); padding:28px 0 44px; font-size:13.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container">
+      <nav>
+        <a class="brand" href="../../">Vahren</a>
+        <div class="nav-links">
+          <a href="../../">Home</a>
+          <a href="../">Blog</a>
+          <a href="../../security/">Security</a>
+          <a href="../../compare/local-ai-privacy/">Comparison</a>
+          <a href="https://mastodon.social/@ericrall" rel="me noopener">Mastodon</a>
+          <a href="https://github.com/ericrall/vahren">GitHub</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="kicker">Rust Engineering Walkthrough · Vahren v0.15.0 (Apache-2.0)</div>
+    <h1>RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust</h1>
+    <div class="byline">Published 2026-12-18 by <a href="https://mastodon.social/@ericrall" rel="me noopener">Eric Rall (@ericrall@mastodon.social)</a> · Source: <a href="https://github.com/ericrall/vahren">ericrall/vahren</a></div>
+
+    <p>
+      Running an open-weight LLM on your own machine eliminates cloud logging and third-party subpoena exposure, which solves the network half of private AI. While building <a href="../../">Vahren</a> (an Apache-2.0 local-first AI chat client and encrypted personal vault for macOS, iOS, and Linux), we ran straight into three local-endpoint problems that most offline LLM runners still skip:
+    </p>
+    <ol>
+      <li><strong>Plaintext disk persistence:</strong> Chat histories land in unencrypted JSON or SQLite inside your home directory, readable by Spotlight, Time Machine, cloud backup agents, or anyone walking up to an unlocked laptop.</li>
+      <li><strong>Trust-on-first-use model downloads:</strong> One-click model downloaders commonly resolve mutable <code>/resolve/main/</code> Hugging Face URLs without verifying a compiled-in cryptographic digest before loading gigabytes of binary weights.</li>
+      <li><strong>"Touch ID" implemented as a UI gate:</strong> Storing a passphrase in the legacy macOS login Keychain behind a LocalAuthentication dialog lets any user-level process call <code>SecItemCopyMatching</code> without touching the biometric sensor.</li>
+    </ol>
+
+    <p>
+      This walkthrough documents the exact Rust, Objective-C, and SQLite mechanisms shipped in Vahren <code>v0.15.0</code> (macOS / Linux) and <code>v1.8.0</code> (iOS TestFlight), alongside the security boundaries we explicitly do <em>not</em> claim to solve.
+    </p>
+
+    <div class="callout warn">
+      <p><strong>Pre-external-audit disclosure:</strong> Vahren is open-source under Apache-2.0 and has completed internal reviews plus 89 Rust tests and 34 Swift tests, but has <strong>not</strong> yet undergone a paid independent cryptographic audit. Do not rely on any pre-audit alpha as your sole defense against nation-state endpoint spyware. Full boundaries live at <a href="../../security/">/security/</a>.</p>
+    </div>
+
+    <h2>1. Architecture Split: What Runs Where</h2>
+    <p>
+      Rather than packaging Electron (~200 MB) or forcing a remote daemon, Vahren keeps all cryptography, storage, RAG retrieval, and model verification inside a shared Rust workspace (<code>vahren-core</code> + <code>vahren-vault</code> + <code>vahren-sync</code>), paired with thin OS shells:
+    </p>
+
+    <div class="diagram">macOS / Linux Desktop (~15 MB Tauri v2, CSP: connect-src 'none')
+  |
+  |-- vahren-vault (Rust) ----&gt; 512 B padded XChaCha20-Poly1305 SQLite (Argon2id KDF)
+  |                         |-- RAM-only Ephemeral turns (&amp;self, 0 SQLite writes)
+  |                         |-- Parallel Range downloader (commit-SHA + SHA-256)
+  |                         +-- Managed llama-server sidecar (127.0.0.1:18434 only)
+  |
+  |-- vahren-macos-keychain --&gt; In-process Obj-C Data Protection Keychain KEK bridge
+  |                             (kSecUseDataProtectionKeychain + .biometryCurrentSet)
+  |
+  +-- iOS Companion (v1.8.0) -&gt; Native SwiftUI + Rust UniFFI (vahren-ffi) + MLX Swift</div>
+
+    <p>
+      The desktop webview enforces <code>default-src 'self'; connect-src 'none'</code> in Tauri's CSP. Zero UI code can call <code>fetch()</code> or open a WebSocket; every network action (explicit model downloads, Sparkle EdDSA update checks, or optional self-hosted Home Box sync) passes through audited Rust commands.
+    </p>
+
+    <h2>2. RAM-Only Ephemeral Chat With Immutable Borrow Enforcement</h2>
+    <p>
+      Even inside an encrypted vault, some questions should never touch non-volatile storage at all: neither SQLite pages, nor WAL frames, nor encrypted iCloud Drive sync deltas. In Vahren <code>v0.15.0</code>, Ephemeral Chat lives in <code>vahren-app/crates/vahren-vault/src/lib.rs</code> and enforces zero-write behavior structurally.
+    </p>
+    <p>
+      Notice the method signature of <code>prepare_ephemeral_chat_turn</code>: it takes <code>&amp;self</code> (shared immutable reference), accepts volatile prior turns from RAM, optionally decrypts pinned vault notes or PDFs strictly in memory via <code>extract_attachment_text_in_ram</code>, and returns the prompt payload without ever constructing a <code>VHRNCHAT1</code> record or touching <code>INSERT</code>/<code>UPDATE</code> paths:
+    </p>
+
+    <pre><code>/// Prepares a strictly volatile, RAM-only Ephemeral (Ghost) chat turn.
+/// Guarantees ZERO SQLite writes, ZERO `VHRNCHAT1` records, and ZERO iCloud/sync emissions,
+/// while optionally grounding the answer in volatile-RAM Vault notes or pinned PDFs.
+pub fn prepare_ephemeral_chat_turn(
+    &amp;self,
+    volatile_history: &amp;[crate::local_ai::ChatTurn],
+    user_prompt: &amp;str,
+    use_vault_memory: bool,
+    pinned_record_ids: &amp;[String],
+) -&gt; Result&lt;(String, Vec&lt;crate::local_ai::ChatTurn&gt;, Vec&lt;ChatCitation&gt;), String&gt; {
+    let keys = self.require_real_keys()?;
+    let trimmed_prompt = user_prompt.trim();
+    if trimmed_prompt.is_empty() {
+        return Err("Enter a message before sending.".into());
+    }
+
+    // Read-only volatile-RAM Vault &amp; PDF RAG context (zero disk index, zero DB write)
+    let cfg = self.store.load_real_config(keys)?;
+    let mut rag_block = String::new();
+    let mut citations: Vec&lt;ChatCitation&gt; = Vec::new();
+    if use_vault_memory || !pinned_record_ids.is_empty() {
+        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        let mut pinned_att_texts: Vec&lt;(String, String, String)&gt; = Vec::new();
+        for pid in pinned_record_ids {
+            if let Ok(atts) = self.store.list_attachments(keys, CHAMBER_INNER_HEARTH, pid) {
+                for meta in atts.into_iter().take(4) {
+                    if let Ok((m, bytes)) =
+                        self.store.read_attachment_bytes(keys, CHAMBER_INNER_HEARTH, &amp;meta.id)
+                        &amp;&amp; let Ok(text) =
+                            extract_attachment_text_in_ram(&amp;m.filename, &amp;m.mime_type, &amp;bytes)
+                    {
+                        pinned_att_texts.push((pid.clone(), m.filename, text));
+                    }
+                }
+            }
+        }
+        let (block, cites) = build_chat_rag_context(
+            &amp;listed.records,
+            pinned_record_ids,
+            &amp;pinned_att_texts,
+            trimmed_prompt,
+            use_vault_memory,
+            cfg.high_isolation_mode,
+            9_000,
+        );
+        rag_block = block;
+        citations = cites;
+    }
+    // ... builds bounded volatile turn slice (max 23 prior turns + new user turn)
+    Ok((system_prompt, turns, citations))
+}</code></pre>
+
+    <p>
+      The streaming response from <code>127.0.0.1:18434</code> (bundled Apple Silicon Metal <code>llama-server</code>) renders directly into the volatile UI array and never invokes <code>commit_assistant_reply</code>. Clicking <strong>Burn Now</strong>, locking the vault, or losing window focus under High-Isolation mode zeroes the session state immediately.
+    </p>
+    <p>
+      Our regression test <code>ephemeral_chat_turn_performs_zero_sqlite_writes_and_supports_in_ram_rag</code> asserts both zero chat rows <em>and</em> scans raw <code>vault.db</code> bytes directly to ensure neither ciphertext nor plaintext artifacts were written:
+    </p>
+
+    <pre><code>let (sys, turns, cites) = vault
+    .prepare_ephemeral_chat_turn(
+        &amp;prior_history,
+        "What form is in my Tax Residency Memo?",
+        true,
+        std::slice::from_ref(&amp;note.id),
+    )
+    .unwrap();
+
+assert!(sys.contains("Form 8840"));
+assert_eq!(turns.len(), 3);
+assert_eq!(cites[0].record_id, note.id);
+
+// Critical guarantee: Ephemeral Chat created ZERO SQLite chat rows
+let (threads_after, trashed_after) = vault.list_chat_threads().unwrap();
+assert_eq!(threads_after.len(), 0);
+assert_eq!(trashed_after.len(), 0);
+let raw_db = std::fs::read(&amp;db).unwrap();
+assert!(!raw_db.windows(24).any(|w| w == b"First ephemeral question"));</code></pre>
+
+    <div class="callout">
+      <p><strong>Honest OS boundary:</strong> "RAM-only" prevents application-level disk persistence, WAL artifacts, and sync uploads. It does <em>not</em> prevent macOS virtual memory swap under extreme memory pressure or a privileged kernel/rootkit spyware process scraping process memory or the display compositor.</p>
+    </div>
+
+    <h2>3. Supply-Chain Hardening: Immutable Commit SHAs + Parallel Range Verification</h2>
+    <p>
+      Downloading a 5 GB GGUF model from <code>/resolve/main/model.gguf</code> means trusting that neither the repository owner nor a compromised token swapped the weights yesterday. Even worse, single-stream downloads of 5 to 9 GB weights over Hugging Face CloudFront often stall or crawl.
+    </p>
+    <p>
+      In <code>vahren-app/crates/vahren-vault/src/local_models.rs</code>, every curated model pins <strong>both</strong> its immutable 40-character Hugging Face git commit SHA in the URL and its full 64-character SHA-256 LFS digest in compiled Rust constants:
+    </p>
+
+    <pre><code>pub const PARALLEL_CHUNK_BYTES: u64 = 32 * 1024 * 1024;
+pub const PARALLEL_DOWNLOAD_WORKERS: usize = 8;
+pub const MANAGED_LLAMA_PORT: u16 = 18434;
+
+pub const CURATED_MODELS: &amp;[CuratedModelSpec] = &amp;[
+    CuratedModelSpec {
+        id: "qwen3-8b-q4",
+        display_name: "Qwen 3 8B Everyday (5.0 GB)",
+        kind: ModelKind::ChatLlm,
+        filename: "Qwen3-8B-Q4_K_M.gguf",
+        download_url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/\
+            7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
+        expected_sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+        min_ram_gb: 16,
+        approx_bytes: 5_027_783_488,
+        min_valid_bytes: 1_000_000_000,
+        recommended: true,
+    },
+    // ... 6 additional commit-pinned chat + Whisper models
+];</code></pre>
+
+    <p>
+      During download, Vahren splits the file into atomic 32 MiB Range chunks across 8 workers (resumable across drops via a per-model <code>parts/</code> manifest; measured ~3.5x faster than single-stream on CloudFront), reassembles sequentially, verifies the binary magic header (<code>GGUF</code> or <code>ggml</code>), streams a full <code>sha2::Sha256</code> pass against <code>expected_sha256</code>, and refuses to spawn <code>llama-server</code> on any mismatch. A dedicated unit test (<code>curated_models_pin_immutable_commit_shas_and_valid_sha256</code>) enforces at CI time that zero curated URLs ever regress to <code>/resolve/main/</code>.
+    </p>
+
+    <h2>4. Fixing the Classic macOS Touch ID Trap: Data Protection Keychain KEKs</h2>
+    <p>
+      Our earliest prototype made a mistake that is surprisingly common across macOS desktop apps: storing a secret in the legacy login Keychain with <code>kSecAttrAccessibleWhenUnlockedThisDeviceOnly</code> and putting an <code>LAContext</code> prompt in front of it. An external code review rightly called that out: without <code>SecAccessControl</code> and the Data Protection Keychain, any process running as your macOS user can read that login-Keychain item silently without triggering Touch ID.
+    </p>
+    <p>
+      We replaced that entire layer with an in-process Objective-C bridge crate (<code>vahren-app/crates/vahren-macos-keychain/src/vahren_dp_keychain.m</code>) linked directly into the signed Rust binary:
+    </p>
+    <ul>
+      <li>Never stores the user's memorized passphrase in Keychain. Generates a random 32-byte Key Encryption Key (KEK) that wraps the vault root keys in SQLite slot metadata.</li>
+      <li>Requires <code>kSecUseDataProtectionKeychain: @YES</code> and <code>kSecAccessControlBiometryCurrentSet</code> so macOS <code>secd</code> and the Secure Enclave enforce Touch ID on read and isolate the item to Vahren's signed Apple Team keychain access group.</li>
+      <li>Refuses to silently downgrade to the legacy login Keychain when entitlements are missing (<code>errSecMissingEntitlement</code> returns an explicit error instead).</li>
+      <li>Scrubs the transient <code>NSMutableData</code> buffer with <code>memset_s</code> immediately after <code>SecItemAdd</code>, and exposes structured status codes (<code>kDpkcCancelled</code>, <code>kDpkcUserFallback</code>, <code>kDpkcBiometryLockout</code>, <code>kDpkcAuthFailed</code>) back to Rust.</li>
+    </ul>
+
+    <pre><code>SecAccessControlRef ac = SecAccessControlCreateWithFlags(
+    kCFAllocatorDefault,
+    kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    kSecAccessControlBiometryCurrentSet,
+    &amp;acErr
+);
+
+NSMutableData *secretData = [NSMutableData dataWithBytes:kek_32 length:32];
+NSDictionary *addQuery = @{
+    (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+    (__bridge id)kSecAttrService : kServiceV2,
+    (__bridge id)kSecAttrAccount : acct,
+    (__bridge id)kSecUseDataProtectionKeychain : @YES,
+    (__bridge id)kSecAttrAccessControl : (__bridge id)ac,
+    (__bridge id)kSecValueData : secretData,
+};
+OSStatus status = SecItemAdd((__bridge CFDictionaryRef)addQuery, NULL);
+memset_s(secretData.mutableBytes, secretData.length, 0, secretData.length);
+CFRelease(ac);</code></pre>
+
+    <h2>5. Active Encryption Today vs. Post-Quantum Modules in <code>vahren-core</code></h2>
+    <p>
+      Security credibility dies when marketing collapses "reference crate compiles" into "active on every disk record." We keep the exact boundary explicit in both the codebase and <a href="../../security/">/security/</a>:
+    </p>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Layer</th>
+            <th>Crate / File</th>
+            <th>Primitives &amp; Current Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Active Vault Storage</strong></td>
+            <td><code>vahren-vault/src/store.rs</code></td>
+            <td><strong>Active today:</strong> 256-bit <code>XChaCha20-Poly1305</code> per-record AEAD (512 B padded payloads), <code>Argon2id</code> KDF, per-record key crypto-shredding, <code>0o600</code> rolling <code>VACUUM INTO</code> local auto-backups, and client-side E2EE iCloud Drive / <code>vahren-node</code> sync.</td>
+          </tr>
+          <tr>
+            <td><strong>Post-Quantum Protocol Crate</strong></td>
+            <td><code>vahren-core</code> (<code>#![forbid(unsafe_code)]</code>)</td>
+            <td><strong>Compiled &amp; tested reference modules:</strong> RustCrypto <code>fips203</code> (ML-KEM-1024) + <code>x25519-dalek</code> X-Wing-style hybrid KEM, <code>fips205</code> (SLH-DSA-SHAKE-256f) hash-based signing, GF(256) 3-of-5 Shamir recovery, and zero legacy RSA crates in the dependency tree.</td>
+          </tr>
+          <tr>
+            <td><strong>iOS Parity</strong></td>
+            <td><code>vahren-ffi</code> + <code>vahren-ios</code></td>
+            <td><strong>Active in TestFlight v1.8.0:</strong> Same Rust core bridged via <code>UniFFI</code> into native SwiftUI with Face ID Secure Enclave KEKs, RAM-only Ephemeral Chat, and an on-device <code>LocalMLXEngineProtocol</code> seam.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2>6. Verify Everything Yourself</h2>
+    <p>
+      Every claim above can be checked locally in under two minutes with zero accounts:
+    </p>
+    <pre><code>git clone https://github.com/ericrall/vahren.git
+cd vahren
+
+# 1. Verify zero legacy RSA crates and run all RustCrypto PQ reference tests
+cargo test --manifest-path vahren-core/Cargo.toml
+
+# 2. Run all 77 vault, ephemeral chat, commit-SHA pinning, auth, and sync tests
+cargo test --manifest-path vahren-app/Cargo.toml --workspace
+
+# 3. Install the Apple-notarized macOS Universal build via Homebrew
+brew install --cask ericrall/vahren/vahren
+spctl --assess --type open --context context:primary-signature -vv /Applications/Vahren.app</code></pre>
+
+    <p>
+      If you spot a bug, an edge case in our SQLite tombstone/sync merge, or a flaw in the Keychain bridge, open an issue on <a href="https://github.com/ericrall/vahren/issues">GitHub</a> or reply to me on Mastodon at <a href="https://mastodon.social/@ericrall" rel="me noopener">@ericrall@mastodon.social</a>.
+    </p>
+
+    <div class="cta-row">
+      <a class="btn btn-gold" href="https://github.com/ericrall/vahren">Inspect the Rust Source on GitHub</a>
+      <a class="btn" href="../../security/">Read Security &amp; Audit Scope</a>
+      <a class="btn" href="https://testflight.apple.com/join/2mt4f4Hs">Join iOS v1.8.0 TestFlight</a>
+    </div>
+  </main>
+
+  <footer class="container">
+    <div><strong>Vahren</strong> · Sovereign Private AI &amp; Vault · Apache-2.0</div>
+    <div><a href="../">All Posts</a> · <a href="../../">Home</a> · <a href="../../feed.xml">RSS</a> · <a href="https://mastodon.social/@ericrall" rel="me noopener">@ericrall@mastodon.social</a></div>
+  </footer>
+</body>
+</html>
