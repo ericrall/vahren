@@ -21,12 +21,13 @@ Every page returns HTTP 200 OK, ships JSON-LD `SoftwareApplication` metadata, ze
 - UK Client-Side E2EE iCloud Drive Brief (Post-ADP): `https://vahren.rall.digital/use-cases/uk-icloud-encryption/`
 - Machine Discovery: `https://vahren.rall.digital/robots.txt`, `https://vahren.rall.digital/sitemap.xml`, `https://vahren.rall.digital/feed.xml`
 
-### B. Live Open-Source Directory Pull Requests (177,000+ Combined GitHub Stars)
-All four PRs follow each repository's `CONTRIBUTING.md` format, alphabetization, badges, and length limits:
+### B. Live Open-Source Directory & Newsletter Pull Requests (182,000+ Combined GitHub Stars)
+All five PRs follow each repository's `CONTRIBUTING.md` format, alphabetization, badges, and length limits:
 1. **`jaywcjlove/awesome-mac` (121.2K stars, 4 languages EN/ZH/JA/KO):** https://github.com/jaywcjlove/awesome-mac/pull/6205
 2. **`serhii-londar/open-source-mac-os-apps` (52.4K stars):** https://github.com/serhii-londar/open-source-mac-os-apps/pull/3093
-3. **`rafska/awesome-local-llm` (3.1K stars):** https://github.com/rafska/awesome-local-llm/pull/529
-4. **`msb-msb/awesome-local-ai` (344 stars):** https://github.com/msb-msb/awesome-local-ai/pull/163
+3. **`rust-lang/this-week-in-rust` (Issue #683, 2026-12-23 Rust Walkthroughs):** https://github.com/rust-lang/this-week-in-rust/pull/9202
+4. **`rafska/awesome-local-llm` (3.1K stars):** https://github.com/rafska/awesome-local-llm/pull/529
+5. **`msb-msb/awesome-local-ai` (344 stars):** https://github.com/msb-msb/awesome-local-ai/pull/163
 
 **Intentionally Deferred (Strict Rule Compliance, Tracked Automatically by `growth-radar.yml`):**
 - `rust-unofficial/awesome-rust` (61.6K stars): unlocks automatically once Vahren reaches `50+` GitHub stars.

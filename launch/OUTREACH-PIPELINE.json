@@ -44,6 +44,13 @@
       "label": "awesome-local-ai (344 stars)",
       "url": "https://github.com/msb-msb/awesome-local-ai/pull/163",
       "opened_at": "2026-12-18"
+    },
+    {
+      "repo": "rust-lang/this-week-in-rust",
+      "number": 9202,
+      "label": "This Week in Rust #683 (2026-12-23)",
+      "url": "https://github.com/rust-lang/this-week-in-rust/pull/9202",
+      "opened_at": "2026-12-18"
     }
   ],
   "deferred_directories": [
