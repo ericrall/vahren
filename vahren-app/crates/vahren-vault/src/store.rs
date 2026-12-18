@@ -148,6 +148,10 @@ pub struct RealVaultConfig {
     /// defers all PBEE second-half fetches until a user explicitly clicks 1 note, and disables bulk indexing.
     #[serde(default)]
     pub high_isolation_mode: bool,
+    /// Encrypted tombstones (`record_id -> unix_secs`) for permanently deleted Real records so
+    /// iCloud Drive & Home Box sync propagate `SoftDelete` and never resurrect shredded notes or chats.
+    #[serde(default)]
+    pub shredded_record_ids: BTreeMap<String, u64>,
 }
 
 impl Default for RealVaultConfig {
@@ -173,6 +177,7 @@ impl Default for RealVaultConfig {
             cloud_backup_key_id: None,
             cloud_backup_key_fingerprint: None,
             high_isolation_mode: false,
+            shredded_record_ids: BTreeMap::new(),
         }
     }
 }
@@ -1022,6 +1027,7 @@ impl EncryptedStore {
             cloud_backup_key_id: None,
             cloud_backup_key_fingerprint: None,
             high_isolation_mode: old_cfg.high_isolation_mode,
+            shredded_record_ids: BTreeMap::new(),
         };
 
         // Perform all SQLite mutations atomically inside a single transaction so any crash or
@@ -1490,11 +1496,19 @@ impl EncryptedStore {
         let bucket_tag = keys.chamber_bucket_tag(chamber);
         let (nonce, aead_ct) = encrypt_record_aead(&chamber_key, &record_id, &bucket_tag, &json)?;
 
+        let mut cfg_dirty = false;
+        if keys.mode == VaultMode::Real
+            && trashed_at.is_none()
+            && real_cfg.shredded_record_ids.remove(&record_id).is_some()
+        {
+            cfg_dirty = true;
+        }
+
         let (stored_blob, aux_tag): (Vec<u8>, [u8; 32]) = if let Some(ref raw) = presence_raw {
             let target = PresenceTarget::parse(raw)?;
             let node_share = target.seal(&keys.primary_root, &record_id, &aead_ct)?;
             if real_cfg.pbee_record_ids.insert(record_id.clone()) {
-                self.save_real_config(keys, &real_cfg)?;
+                cfg_dirty = true;
             }
             (node_share.data_share.clone(), node_share.auth_tag)
         } else {
@@ -1507,11 +1521,14 @@ impl EncryptedStore {
                     target.shred(&keys.primary_root, &record_id);
                 }
                 if real_cfg.pbee_record_ids.remove(&record_id) {
-                    self.save_real_config(keys, &real_cfg)?;
+                    cfg_dirty = true;
                 }
             }
             (aead_ct, random_32_bytes())
         };
+        if cfg_dirty {
+            self.save_real_config(keys, &real_cfg)?;
+        }
 
         self.conn
             .execute(
@@ -1798,9 +1815,10 @@ impl EncryptedStore {
                 {
                     target.shred(&keys.primary_root, record_id);
                 }
-                if cfg.pbee_record_ids.remove(record_id) {
-                    self.save_real_config(keys, &cfg)?;
-                }
+                cfg.pbee_record_ids.remove(record_id);
+                cfg.shredded_record_ids
+                    .insert(record_id.to_string(), unix_timestamp_secs());
+                self.save_real_config(keys, &cfg)?;
             }
         }
         Ok(affected > 0)

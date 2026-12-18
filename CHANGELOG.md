@@ -2,6 +2,15 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, and native SwiftUI iOS app) are documented here.
 
+## [v0.14.2] (macOS) - 2026-12-17
+### Fixed
+- **Settings Scroll Reset Eliminated:** Added view-keyed scroll snapshot preservation inside `render()` for `.panel-scroll`, `.list-scroll`, `.editor-col`, `.chat-messages`, and `.sidebar-nav`, and changed background iCloud Drive sync ticks in Settings to update `#icloudSyncTimeLabel` in place so scrolling never jumps back to the top.
+- **Permanent Note & Chat Deletion Sync Tombstones (`vahren-vault` + `vahren-sync`):** Persisted encrypted `shredded_record_ids` tombstones inside `RealVaultConfig` on permanent deletion, propagated causal `SoftDelete` frames for trashed and permanently shredded entries across both iCloud Drive folder sync and Home Box relay sync, cleared pending autosave timers on trash/shred, and triggered immediate sync after permanent deletion so shredded notes and chats never reappear.
+- **Login, Lock & Recovery Polish + Full Auth Test Suite:** Reset all auth/popover/subpage UI flags on lock and destroy, refreshed iCloud Backup Key availability immediately on lock, surfaced iCloud Backup Key unlock directly on the lock screen when Touch ID is off, auto-purged stale Touch ID wraps on snapshot restore or Re-Key mismatch, added clear Backup Password prompts for passwordless vaults on Travel Decoy and Re-Key, and added the `auth_methods_e2e` suite plus permanent-delete sync regression tests.
+
+### Added
+- **Inline Feature Visuals (`svgVisual`):** Added 11 adaptive Paper Light / Obsidian Dark vector architecture diagrams inside the Mac app covering Private On-Device AI, iCloud Drive E2EE Sync, 2-of-2 Zero-Apple Split Keys, Everyday / Paired Phone / Offline Phone Protection Levels, Same Wi-Fi & Camera-Only Transfers, Home Box LAN GPU, Travel Decoy, 3-of-5 Recovery Envelopes, and Re-Key Crypto-Shredding.
+
 ## [v0.14.1] (macOS) - 2026-12-17
 ### Fixed
 - **Native macOS Window Titlebar Theme Sync:** Replaced the hardcoded black `#0a0b0d` window background in `tauri.conf.json` with Paper Light (`#faf8f5` + `theme: Light`) and added a native `set_window_theme` command (`NSApp` appearance + `NSWindow` background) that switches the native macOS titlebar seamlessly between Paper Light and Obsidian Dark.

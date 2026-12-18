@@ -74,6 +74,210 @@ function svgIcon(name, size = 16) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 }
 
+function svgVisual(name, { compact = false, caption = "" } = {}) {
+  const f = "font-family='var(--font-sans)'";
+  const fm = "font-family='var(--font-mono)'";
+  const diagrams = {
+    "local-ai": `
+      <svg viewBox="0 0 460 104" fill="none" aria-hidden="true">
+        <rect x="8" y="10" width="298" height="84" rx="12" fill="var(--bg-surface)" stroke="var(--emerald)" stroke-width="1.5"/>
+        <text x="22" y="27" ${fm} font-size="9.5" font-weight="600" fill="var(--emerald)">INSIDE YOUR MAC (100% OFFLINE)</text>
+        <rect x="22" y="38" width="112" height="44" rx="8" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.2"/>
+        <text x="78" y="57" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Encrypted Vault</text>
+        <text x="78" y="72" text-anchor="middle" ${fm} font-size="9" fill="var(--text-muted)">RAM-only search</text>
+        <path d="M138 60h34" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="3 3"/>
+        <path d="M167 55l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="176" y="38" width="116" height="44" rx="8" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="234" y="57" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Apple Silicon AI</text>
+        <text x="234" y="72" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">127.0.0.1 Metal</text>
+        <line x1="330" y1="14" x2="330" y2="90" stroke="var(--rose)" stroke-width="1.6" stroke-dasharray="4 4"/>
+        <circle cx="330" cy="52" r="11" fill="var(--bg-base)" stroke="var(--rose)" stroke-width="1.5"/>
+        <path d="M326 48l8 8M334 48l-8 8" stroke="var(--rose)" stroke-width="1.6" stroke-linecap="round"/>
+        <rect x="354" y="28" width="98" height="48" rx="10" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.2" opacity="0.72"/>
+        <text x="403" y="50" text-anchor="middle" ${f} font-size="10.5" font-weight="600" fill="var(--text-muted)">Cloud Servers</text>
+        <text x="403" y="65" text-anchor="middle" ${fm} font-size="9" fill="var(--rose)">0 bytes sent</text>
+      </svg>`,
+    "icloud-e2ee": `
+      <svg viewBox="0 0 460 104" fill="none" aria-hidden="true">
+        <rect x="10" y="20" width="116" height="64" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="68" y="45" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">Your Mac</text>
+        <text x="68" y="61" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Locks locally</text>
+        <text x="68" y="74" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">XChaCha20-Poly1305</text>
+        <path d="M128 52h34" stroke="var(--gold)" stroke-width="1.6"/>
+        <path d="M157 47l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="166" y="16" width="128" height="72" rx="12" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="230" y="38" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">iCloud Drive</text>
+        <text x="230" y="54" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">9f3a c1e0 7b84 ...</text>
+        <text x="230" y="71" text-anchor="middle" ${f} font-size="9.5" fill="var(--text-secondary)">Scrambled 4 KiB frames</text>
+        <path d="M296 52h34" stroke="var(--gold)" stroke-width="1.6"/>
+        <path d="M325 47l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="334" y="20" width="116" height="64" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="392" y="45" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">Your iPhone</text>
+        <text x="392" y="61" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Unlocks locally</text>
+        <text x="392" y="74" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">Zero cloud plaintext</text>
+      </svg>`,
+    "split-2of2": `
+      <svg viewBox="0 0 460 104" fill="none" aria-hidden="true">
+        <rect x="10" y="18" width="132" height="68" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="76" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Cloud File Half</text>
+        <text x="76" y="58" text-anchor="middle" ${fm} font-size="9" fill="var(--text-muted)">iCloud Drive (.vahren-key)</text>
+        <text x="76" y="73" text-anchor="middle" ${fm} font-size="8.5" fill="var(--rose)">Useless alone (0 bits)</text>
+        <circle cx="164" cy="52" r="12" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="164" y="56" text-anchor="middle" ${fm} font-size="13" font-weight="700" fill="var(--gold)">+</text>
+        <rect x="186" y="18" width="132" height="68" rx="10" fill="var(--bg-surface)" stroke="var(--gold)" stroke-width="1.5"/>
+        <text x="252" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Personal Half</text>
+        <text x="252" y="58" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">VHRN-K2-XXXX-...</text>
+        <text x="252" y="73" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">Apple never sees this</text>
+        <path d="M322 52h24" stroke="var(--emerald)" stroke-width="1.6"/>
+        <path d="M341 47l6 5-6 5" stroke="var(--emerald)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="352" y="22" width="98" height="60" rx="10" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.5"/>
+        <text x="401" y="49" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Vault Key</text>
+        <text x="401" y="65" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Unlocks Mac</text>
+      </svg>`,
+    "prot-everyday": `
+      <svg viewBox="0 0 460 100" fill="none" aria-hidden="true">
+        <rect x="14" y="16" width="128" height="68" rx="10" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="78" y="44" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">Touch ID / Key</text>
+        <text x="78" y="62" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">1-second unlock</text>
+        <path d="M146 50h30" stroke="var(--gold)" stroke-width="1.6"/>
+        <path d="M171 45l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="180" y="14" width="266" height="72" rx="12" fill="var(--bg-surface)" stroke="var(--emerald)" stroke-width="1.5"/>
+        <text x="313" y="38" text-anchor="middle" ${f} font-size="12" font-weight="600" fill="var(--text-primary)">Single Padded Local Vault</text>
+        <text x="313" y="56" text-anchor="middle" ${fm} font-size="9.5" fill="var(--emerald)">XChaCha20-Poly1305 · Argon2id · FIPS 203/205</text>
+        <text x="313" y="72" text-anchor="middle" ${f} font-size="10" fill="var(--text-muted)">Hidden from Spotlight · Zero cloud accounts</text>
+      </svg>`,
+    "prot-paired": `
+      <svg viewBox="0 0 460 104" fill="none" aria-hidden="true">
+        <rect x="10" y="18" width="128" height="68" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="74" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Half A on Mac</text>
+        <text x="74" y="58" text-anchor="middle" ${fm} font-size="9" fill="var(--text-muted)">Random pad share</text>
+        <text x="74" y="73" text-anchor="middle" ${fm} font-size="8.5" fill="var(--rose)">0 bits readable alone</text>
+        <path d="M142 52h34" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="3 3"/>
+        <circle cx="192" cy="52" r="14" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+        <text x="192" y="56" text-anchor="middle" ${fm} font-size="10.5" font-weight="700" fill="var(--gold)">XOR</text>
+        <path d="M208 52h34" stroke="var(--gold)" stroke-width="1.6" stroke-dasharray="3 3"/>
+        <rect x="244" y="14" width="110" height="76" rx="12" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+        <text x="299" y="38" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Half B: iPhone</text>
+        <text x="299" y="55" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">1 physical tap</text>
+        <text x="299" y="72" text-anchor="middle" ${f} font-size="9.5" fill="var(--text-secondary)">Blocks bulk scrape</text>
+        <path d="M358 52h18" stroke="var(--emerald)" stroke-width="1.6"/>
+        <path d="M371 47l6 5-6 5" stroke="var(--emerald)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="380" y="24" width="70" height="56" rx="10" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.4"/>
+        <text x="415" y="49" text-anchor="middle" ${f} font-size="10.5" font-weight="600" fill="var(--text-primary)">1 Note</text>
+        <text x="415" y="64" text-anchor="middle" ${fm} font-size="8.5" fill="var(--emerald)">In RAM only</text>
+      </svg>`,
+    "prot-offline": `
+      <svg viewBox="0 0 460 104" fill="none" aria-hidden="true">
+        <rect x="10" y="18" width="126" height="68" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="73" y="40" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Daily Mac</text>
+        <rect x="57" y="48" width="32" height="28" rx="4" fill="var(--bg-elevated)" stroke="var(--gold)" stroke-width="1.4"/>
+        <rect x="63" y="54" width="7" height="7" fill="var(--gold)"/>
+        <rect x="76" y="54" width="7" height="7" fill="var(--gold)"/>
+        <rect x="63" y="65" width="7" height="6" fill="var(--gold)"/>
+        <rect x="75" y="64" width="8" height="7" fill="var(--text-primary)" opacity="0.5"/>
+        <path d="M142 40l156 -12M142 64l156 12" stroke="var(--gold)" stroke-width="1.4" stroke-dasharray="4 4"/>
+        <rect x="176" y="34" width="106" height="36" rx="8" fill="var(--bg-surface)" stroke="var(--emerald)" stroke-width="1.3"/>
+        <text x="229" y="50" text-anchor="middle" ${fm} font-size="9.5" font-weight="600" fill="var(--emerald)">CAMERA QR ONLY</text>
+        <text x="229" y="63" text-anchor="middle" ${fm} font-size="8.5" fill="var(--rose)">No Wi-Fi · BT · USB</text>
+        <rect x="304" y="14" width="146" height="76" rx="12" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.5"/>
+        <text x="377" y="40" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">Offline iPhone</text>
+        <text x="377" y="57" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Airplane Mode</text>
+        <text x="377" y="73" text-anchor="middle" ${f} font-size="9.5" fill="var(--text-secondary)">Full kernel separation</text>
+      </svg>`,
+    "move-wifi": `
+      <svg viewBox="0 0 460 96" fill="none" aria-hidden="true">
+        <rect x="14" y="18" width="124" height="60" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <text x="76" y="44" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">This Mac</text>
+        <text x="76" y="61" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">120s single-use QR</text>
+        <path d="M142 48h172" stroke="var(--gold)" stroke-width="1.6"/>
+        <path d="M308 43l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="172" y="28" width="112" height="40" rx="8" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.2"/>
+        <text x="228" y="45" text-anchor="middle" ${fm} font-size="9.5" font-weight="600" fill="var(--text-primary)">Local Wi-Fi Only</text>
+        <text x="228" y="60" text-anchor="middle" ${fm} font-size="8.5" fill="var(--emerald)">E2EE · Zero internet</text>
+        <rect x="322" y="18" width="124" height="60" rx="10" fill="var(--bg-surface)" stroke="var(--emerald)" stroke-width="1.4"/>
+        <text x="384" y="44" text-anchor="middle" ${f} font-size="11.5" font-weight="600" fill="var(--text-primary)">New Device</text>
+        <text x="384" y="61" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Scan once &amp; done</text>
+      </svg>`,
+    "home-box": `
+      <svg viewBox="0 0 460 100" fill="none" aria-hidden="true">
+        <rect x="10" y="14" width="118" height="32" rx="8" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.3"/>
+        <text x="69" y="34" text-anchor="middle" ${f} font-size="10.5" font-weight="600" fill="var(--text-primary)">Your Mac</text>
+        <rect x="10" y="54" width="118" height="32" rx="8" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.3"/>
+        <text x="69" y="74" text-anchor="middle" ${f} font-size="10.5" font-weight="600" fill="var(--text-primary)">Your iPhone</text>
+        <path d="M132 30l48 16M132 70l48 -16" stroke="var(--gold)" stroke-width="1.5"/>
+        <rect x="184" y="20" width="130" height="60" rx="10" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="249" y="44" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Home Box</text>
+        <text x="249" y="59" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">vahren-node (LAN)</text>
+        <text x="249" y="72" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">Blind sync + backup</text>
+        <path d="M318 50h22" stroke="var(--emerald)" stroke-width="1.6"/>
+        <path d="M335 45l6 5-6 5" stroke="var(--emerald)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="344" y="20" width="106" height="60" rx="10" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.4"/>
+        <text x="397" y="45" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Local GPU</text>
+        <text x="397" y="61" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Zero-log stream</text>
+      </svg>`,
+    "travel-decoy": `
+      <svg viewBox="0 0 260 100" fill="none" aria-hidden="true">
+        <rect x="6" y="14" width="88" height="30" rx="7" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.4"/>
+        <text x="50" y="33" text-anchor="middle" ${f} font-size="9.5" font-weight="600" fill="var(--text-primary)">Main Password</text>
+        <rect x="6" y="56" width="88" height="30" rx="7" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.3"/>
+        <text x="50" y="75" text-anchor="middle" ${f} font-size="9.5" font-weight="600" fill="var(--text-secondary)">Decoy Password</text>
+        <path d="M96 29h26M96 71h26" stroke="var(--gold)" stroke-width="1.4"/>
+        <rect x="124" y="10" width="130" height="80" rx="10" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.4"/>
+        <rect x="134" y="18" width="110" height="26" rx="6" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.2"/>
+        <text x="189" y="35" text-anchor="middle" ${f} font-size="9.5" font-weight="600" fill="var(--text-primary)">Real Vault + AI</text>
+        <rect x="134" y="54" width="110" height="26" rx="6" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.2"/>
+        <text x="189" y="71" text-anchor="middle" ${f} font-size="9.5" font-weight="600" fill="var(--text-secondary)">Decoy Notebook</text>
+      </svg>`,
+    "envelopes-3of5": `
+      <svg viewBox="0 0 260 100" fill="none" aria-hidden="true">
+        <g transform="translate(8,14)">
+          <rect x="0" y="0" width="38" height="30" rx="5" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+          <path d="M2 3l17 12L36 3" stroke="var(--gold)" stroke-width="1.3"/>
+          <text x="19" y="25" text-anchor="middle" ${fm} font-size="8.5" font-weight="700" fill="var(--gold)">#1</text>
+          <rect x="48" y="0" width="38" height="30" rx="5" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+          <path d="M50 3l17 12L84 3" stroke="var(--gold)" stroke-width="1.3"/>
+          <text x="67" y="25" text-anchor="middle" ${fm} font-size="8.5" font-weight="700" fill="var(--gold)">#2</text>
+          <rect x="96" y="0" width="38" height="30" rx="5" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+          <path d="M98 3l17 12L132 3" stroke="var(--gold)" stroke-width="1.3"/>
+          <text x="115" y="25" text-anchor="middle" ${fm} font-size="8.5" font-weight="700" fill="var(--gold)">#3</text>
+          <rect x="144" y="0" width="38" height="30" rx="5" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.2" opacity="0.7"/>
+          <path d="M146 3l17 12L180 3" stroke="var(--text-muted)" stroke-width="1.2"/>
+          <text x="163" y="25" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">#4</text>
+          <rect x="192" y="0" width="38" height="30" rx="5" fill="var(--bg-surface)" stroke="var(--border-strong)" stroke-width="1.2" opacity="0.7"/>
+          <path d="M194 3l17 12L228 3" stroke="var(--text-muted)" stroke-width="1.2"/>
+          <text x="211" y="25" text-anchor="middle" ${fm} font-size="8.5" fill="var(--text-muted)">#5</text>
+        </g>
+        <path d="M75 48v10h110v-10M130 58v10" stroke="var(--gold)" stroke-width="1.4"/>
+        <rect x="46" y="68" width="168" height="24" rx="7" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.3"/>
+        <text x="130" y="84" text-anchor="middle" ${f} font-size="9.5" font-weight="600" fill="var(--text-primary)">Any 3 of 5 Unlock Shared Folder</text>
+      </svg>`,
+    "rekey-shred": `
+      <svg viewBox="0 0 460 94" fill="none" aria-hidden="true">
+        <rect x="12" y="18" width="124" height="58" rx="10" fill="var(--bg-surface)" stroke="var(--rose)" stroke-width="1.4" stroke-dasharray="4 3"/>
+        <text x="74" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--rose)">Old Root Key</text>
+        <text x="74" y="59" text-anchor="middle" ${fm} font-size="9" fill="var(--text-muted)">Destroyed on Re-Key</text>
+        <path d="M142 47h30" stroke="var(--gold)" stroke-width="1.6"/>
+        <path d="M167 42l6 5-6 5" stroke="var(--gold)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="176" y="16" width="128" height="62" rx="10" fill="var(--gold-soft)" stroke="var(--gold)" stroke-width="1.5"/>
+        <text x="240" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">Fresh 256-Bit Key</text>
+        <text x="240" y="59" text-anchor="middle" ${fm} font-size="9" fill="var(--gold)">Re-seals active notes</text>
+        <path d="M308 47h24" stroke="var(--emerald)" stroke-width="1.6"/>
+        <path d="M327 42l6 5-6 5" stroke="var(--emerald)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="336" y="18" width="112" height="58" rx="10" fill="var(--emerald-soft)" stroke="var(--emerald)" stroke-width="1.4"/>
+        <text x="392" y="42" text-anchor="middle" ${f} font-size="11" font-weight="600" fill="var(--text-primary)">VACUUM Compact</text>
+        <text x="392" y="59" text-anchor="middle" ${fm} font-size="9" fill="var(--emerald)">Old blocks unreadable</text>
+      </svg>`,
+  };
+  const svg = diagrams[name];
+  if (!svg) return "";
+  return `
+    <div class="feature-visual${compact ? " compact" : ""}">
+      ${svg}
+      ${caption ? `<div class="feature-visual-caption">${esc(caption)}</div>` : ""}
+    </div>
+  `;
+}
+
 const state = {
   status: null,
   touchId: { supported: false, enrolled: false, user_presence: false, entitled: false, enabled: false, detail: "" },
@@ -728,7 +932,12 @@ async function runBackgroundIcloudSync({ writeSnapshot = false, silent = true, r
       );
       render();
     } else if (state.activeTab === "settings") {
-      render();
+      // Update last-synced text in place without re-rendering DOM or disturbing scroll position.
+      const ts = state.status && state.status.icloud_last_sync_utc
+        ? `Last synced ${state.status.icloud_last_sync_utc.slice(0, 19).replace("T", " ")} UTC`
+        : "Encrypted Mac & iPhone sync active";
+      const lbl = document.getElementById("icloudSyncTimeLabel");
+      if (lbl) lbl.textContent = ts;
     }
     return report;
   } catch (err) {
@@ -982,34 +1191,81 @@ async function refreshDiskProof() {
   }
 }
 
+let lastRenderScrollKey = null;
+
+function computeRenderScrollKey() {
+  if (!state.status) return "boot";
+  if (!state.status.unlocked) {
+    return `auth|${state.status.initialized ? "locked" : "init"}|${state.onboardingUsePassword ? "pw" : "bio"}`;
+  }
+  if (state.status.mode === "real" && state.onboardingStep) {
+    return `wizard|${state.onboardingStep}`;
+  }
+  const chatId = state.activeChatThread ? state.activeChatThread.id : "";
+  return `ws|${state.status.mode}|${state.activeTab}|${state.settingsPage || "main"}|${state.listSubView}|${state.selectedId || ""}|${chatId}`;
+}
+
+function captureScrollSnapshots(root) {
+  const selectors = [".panel-scroll", ".list-scroll", ".editor-col", ".chat-messages", ".sidebar-nav"];
+  const snaps = [];
+  for (const sel of selectors) {
+    const el = root.querySelector(sel);
+    if (el) {
+      snaps.push({ sel, top: el.scrollTop, left: el.scrollLeft });
+    }
+  }
+  return snaps;
+}
+
+function restoreScrollSnapshots(root, snaps) {
+  for (const s of snaps) {
+    const el = root.querySelector(s.sel);
+    if (el) {
+      el.scrollTop = s.top;
+      el.scrollLeft = s.left;
+    }
+  }
+}
+
 function render() {
   syncBodyAura();
   const root = document.getElementById("app");
   if (!state.status) {
+    lastRenderScrollKey = "boot";
     root.innerHTML = `<div class="boot-state">Opening Vahren…</div>`;
     return;
   }
+
+  const nextKey = computeRenderScrollKey();
+  const preserveScroll = nextKey === lastRenderScrollKey;
+  const scrollSnaps = preserveScroll ? captureScrollSnapshots(root) : [];
+  lastRenderScrollKey = nextKey;
+
   if (!state.status.unlocked) {
     root.innerHTML = renderAuthScreen();
     bindAuthEvents();
     renderModal();
+    if (preserveScroll) restoreScrollSnapshots(root, scrollSnaps);
     return;
   }
   if (state.status.mode === "real" && state.onboardingStep) {
     root.innerHTML = renderOnboardingWizardStep();
     bindOnboardingWizardEvents();
     renderModal();
+    if (preserveScroll) restoreScrollSnapshots(root, scrollSnaps);
     return;
   }
   if (state.status.mode === "decoy") {
     root.innerHTML = renderDecoyWorkspace();
     bindWorkspaceEvents();
     renderModal();
+    if (preserveScroll) restoreScrollSnapshots(root, scrollSnaps);
     return;
   }
   root.innerHTML = renderRealWorkspace();
   bindWorkspaceEvents();
   renderModal();
+  if (preserveScroll) restoreScrollSnapshots(root, scrollSnaps);
 }
 
 function renderThemeSwitchHtml() {
@@ -1224,11 +1480,32 @@ function renderAuthScreen() {
             : errHtml
         }
 
+        ${
+          !hasTouchId && (hasIcloudKc || hasIcloudSplit)
+            ? `<div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);text-align:left;">
+                 ${
+                   hasIcloudKc
+                     ? `<button type="button" class="btn btn-gold btn-full" id="btnUnlockIcloudKeychainPrimary" ${state.busy ? "disabled" : ""}>
+                          ${svgIcon("icloud", 16)}
+                          <span>Unlock with iCloud Backup Key</span>
+                        </button>`
+                     : `<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Or unlock with your 2-of-2 Split Backup Key:</div>
+                        <form id="splitUnlockFormPrimary" style="display:flex;gap:6px;">
+                          <input id="splitCodeInputPrimary" class="input" type="text" autocomplete="off" placeholder="VHRN-K2-…" style="flex:1;font-family:var(--font-mono);font-size:12px;" required />
+                          <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Unlock</button>
+                        </form>`
+                 }
+               </div>`
+            : ""
+        }
+
         <div class="auth-minimal-links">
           ${
             hasTouchId && !showPwForm
               ? `<button type="button" class="text-link-btn" id="btnShowPwUnlock">Enter password</button><span aria-hidden="true">·</span>`
-              : ""
+              : hasTouchId && showPwForm
+                ? `<button type="button" class="text-link-btn" id="btnHidePwUnlock">Hide password</button><span aria-hidden="true">·</span>`
+                : ""
           }
           <button type="button" class="text-link-btn" id="btnMnemonicRecover">Backup Key</button>
           <span aria-hidden="true">·</span>
@@ -2420,6 +2697,7 @@ function renderChatWorkspace() {
 
     messagesHtml = `
       <div class="chat-empty-minimal">
+        ${svgVisual("local-ai", { compact: true })}
         <h2>Ask anything privately.</h2>
         <p>Runs on your hardware. Never leaves your Mac.</p>
         <div class="prompt-chip-row">
@@ -3274,6 +3552,7 @@ function renderSettingsPanel() {
 
           <div class="card">
             <h3>Cloud Backup Key &amp; Sync Folder</h3>
+            ${svgVisual("split-2of2", { caption: "2-of-2 Split keeps one half in iCloud Drive and one half with you; neither half works alone." })}
             ${
               s.icloud_folder_path
                 ? `<div class="mono-box">
@@ -3342,6 +3621,7 @@ function renderSettingsPanel() {
 
           <div class="card">
             <h3>Curated Offline Models</h3>
+            ${svgVisual("local-ai", { caption: "Downloaded once with SHA-256 verification, then every prompt stays inside your Mac." })}
             ${
               lm && lm.models
                 ? `<div style="display:flex;flex-direction:column;gap:10px;">
@@ -3484,6 +3764,7 @@ function renderSettingsPanel() {
               <button type="button" class="mode-btn" data-prot-level="paired" aria-pressed="${level === "paired"}">Paired Phone</button>
               <button type="button" class="mode-btn" data-prot-level="offline" aria-pressed="${level === "offline"}">Offline Phone</button>
             </div>
+            ${svgVisual(level === "paired" ? "prot-paired" : level === "offline" ? "prot-offline" : "prot-everyday")}
             ${
               level === "paired"
                 ? `<p style="margin:0 0 10px;">Opens <strong>1 note at a time</strong> and asks your paired iPhone for <strong>1 physical tap</strong> per protected note.</p>
@@ -3535,6 +3816,7 @@ function renderSettingsPanel() {
               </div>
               <button type="button" class="btn btn-sm" id="btnScanOpticalSettings">Scan QR</button>
             </div>
+            ${svgVisual(state.moveVaultMode === "camera" ? "prot-offline" : "move-wifi")}
             ${
               state.moveVaultMode === "camera"
                 ? state.airgapStream
@@ -3574,6 +3856,7 @@ function renderSettingsPanel() {
 
           <div class="card">
             <h3>Home Box Sync &amp; LAN GPU</h3>
+            ${svgVisual("home-box")}
             <p>Connect your self-hosted <code>vahren-node</code> over LAN or Tailscale to sync devices or run larger local models.</p>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
               <input id="syncRelayUrlInput" class="input" type="text" style="flex:1;min-width:220px;"
@@ -3590,29 +3873,44 @@ function renderSettingsPanel() {
 
           <div class="card">
             <h3>Travel Decoy &amp; 3-of-5 Recovery Envelopes</h3>
+            <div class="feature-visual-pair">
+              ${svgVisual("travel-decoy", { caption: "One file, two separate passwords" })}
+              ${svgVisual("envelopes-3of5", { caption: "Any 3 sealed envelopes unlock Shared Folder" })}
+            </div>
             <p>Configure a separate decoy notebook password, or create 3-of-5 printable Shamir recovery envelopes for a Shared Folder.</p>
-            <form id="decoyConfigForm" style="margin-bottom:14px;">
-              <div class="field">
-                <label for="cfgRealPw">Main password</label>
-                <input id="cfgRealPw" class="input" type="password" required />
-              </div>
-              <div class="field">
-                <label for="cfgOldDecoyPw">Existing decoy password (optional)</label>
-                <input id="cfgOldDecoyPw" class="input" type="password" />
-              </div>
-              <div class="field">
-                <label for="cfgDecoyPw">New Travel Decoy password</label>
-                <input id="cfgDecoyPw" class="input" type="password" required />
-              </div>
-              <div style="display:flex;flex-wrap:wrap;gap:8px;">
-                <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Travel Decoy</button>
-                <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Open 3-of-5 Shared Folder…</button>
-              </div>
-            </form>
+            ${
+              s.has_passphrase
+                ? `<form id="decoyConfigForm" style="margin-bottom:14px;">
+                     <div class="field">
+                       <label for="cfgRealPw">Main password</label>
+                       <input id="cfgRealPw" class="input" type="password" required />
+                     </div>
+                     <div class="field">
+                       <label for="cfgOldDecoyPw">Existing decoy password (optional)</label>
+                       <input id="cfgOldDecoyPw" class="input" type="password" />
+                     </div>
+                     <div class="field">
+                       <label for="cfgDecoyPw">New Travel Decoy password</label>
+                       <input id="cfgDecoyPw" class="input" type="password" required />
+                     </div>
+                     <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                       <button type="submit" class="btn btn-gold btn-sm" ${state.busy ? "disabled" : ""}>Save Travel Decoy</button>
+                       <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Open 3-of-5 Shared Folder…</button>
+                     </div>
+                   </form>`
+                : `<div class="mono-box" style="margin-bottom:10px;">
+                     Travel Decoy requires a main Backup Password so both passwords unlock their separate spaces cleanly.
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <button type="button" class="btn btn-gold btn-sm" id="btnJumpAddPasswordDecoy">Add Backup Password First</button>
+                     <button type="button" class="btn btn-sm" id="btnOpenSharedRecovery">Open 3-of-5 Shared Folder…</button>
+                   </div>`
+            }
           </div>
 
           <div class="card">
             <h3>Proof Mode, Crypto-Shredding &amp; Vault Files</h3>
+            ${svgVisual("rekey-shred")}
             <div class="mono-box">
               Vault: ${esc(s.db_path)}<br/>
               Cipher: ${esc(s.kdf_summary)}
@@ -3623,10 +3921,17 @@ function renderSettingsPanel() {
               <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown (⌘⇧L)</button>
             </div>
-            <form id="rekeyVaultForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;">
-              <input id="rekeyCurPw" class="input" type="password" placeholder="Current password to Re-Key & Compact" style="flex:1;min-width:220px;" required />
-              <button type="submit" class="btn btn-danger btn-sm" ${state.busy ? "disabled" : ""}>Re-Key &amp; Compact</button>
-            </form>
+            ${
+              s.has_passphrase
+                ? `<form id="rekeyVaultForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;">
+                     <input id="rekeyCurPw" class="input" type="password" placeholder="Current password to Re-Key & Compact" style="flex:1;min-width:220px;" required />
+                     <button type="submit" class="btn btn-danger btn-sm" ${state.busy ? "disabled" : ""}>Re-Key &amp; Compact</button>
+                   </form>`
+                : `<div style="margin-bottom:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                     <span style="font-size:12.5px;color:var(--text-muted);">Add a Backup Password first to run Re-Key &amp; Compact.</span>
+                     <button type="button" class="btn btn-sm" id="btnJumpAddPasswordRekey">Add Backup Password</button>
+                   </div>`
+            }
             ${pulseHtml}
           </div>
 
@@ -3751,10 +4056,11 @@ function renderSettingsPanel() {
 
         <div class="card">
           <h3>Backup &amp; Sync</h3>
+          ${svgVisual("icloud-e2ee")}
           <div class="settings-inline-row">
             <div>
               <strong>iCloud Drive E2EE Sync ${s.icloud_folder_path ? `<span class="nav-tag emerald" style="margin-left:6px;">Active</span>` : ""}</strong>
-              <small>${s.icloud_folder_path ? (s.icloud_last_sync_utc ? `Last synced ${s.icloud_last_sync_utc.slice(0, 19).replace("T", " ")} UTC` : "Encrypted Mac & iPhone sync active") : "Sync encrypted chats & notes across your Mac and iPhone"}</small>
+              <small id="icloudSyncTimeLabel">${s.icloud_folder_path ? (s.icloud_last_sync_utc ? `Last synced ${s.icloud_last_sync_utc.slice(0, 19).replace("T", " ")} UTC` : "Encrypted Mac & iPhone sync active") : "Sync encrypted chats & notes across your Mac and iPhone"}</small>
             </div>
             ${
               s.icloud_folder_path
@@ -3783,6 +4089,7 @@ function renderSettingsPanel() {
 
         <div class="card">
           <h3>Private AI</h3>
+          ${svgVisual("local-ai")}
           <div class="settings-inline-row">
             <div>
               <strong>Active Engine</strong>
@@ -4085,6 +4392,7 @@ function renderModal() {
             <h2 id="modalTitle">Save Your Personal Half (2-of-2 Split Key)</h2>
             <span class="nav-tag gold">Zero Apple Keychain</span>
           </div>
+          ${svgVisual("split-2of2")}
           <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;line-height:1.55;">
             Your <strong>Cloud Half</strong> and offline Trust Card (<code>Vahren-Backup-Key.html</code>) are now saved in <code>iCloud Drive / Vahren/</code>, and Apple iCloud Keychain holds zero keys. Save this <strong>Personal Half</strong> in 1Password, Apple Passwords, or on a printed wallet card. You will need both halves together to restore on a new Mac.
           </p>
@@ -4172,16 +4480,8 @@ function renderModal() {
       renderModal();
       try {
         await invoke("destroy_vault");
+        scrubAllSensitiveUiState();
         state.busy = false;
-        state.onboardingStep = null;
-        state.onboardingUsePassword = false;
-        state.onboardingPassphrase = null;
-        state.onboardingKit = null;
-        state.records = [];
-        state.trashedRecords = [];
-        state.detachedPbee = [];
-        state.selectedId = null;
-        state.modal = null;
         await refreshStatusAndView();
         showToast("Vault crypto-shredded and deleted. Ready for a fresh start.", "success");
       } catch (err) {
@@ -4230,8 +4530,9 @@ function renderModal() {
             <h2 id="modalTitle">Open Family Folder (3 Envelopes)</h2>
             <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
           </div>
+          ${svgVisual("envelopes-3of5", { compact: true })}
           <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
-            <strong>How to use this:</strong> Any <strong>3 of your 5 printed envelopes</strong> unlock only your <strong>Shared Recovery Folder</strong> without your password. Choose each <code>.vahren-shard</code> file or type the printed <code>VHRN-…</code> Paper Code below. Haven't created envelopes yet? Unlock Vahren and open <em>Settings &rarr; Advanced Protection &rarr; 3-of-5 Shared Recovery Folder</em>.
+            <strong>How to use this:</strong> Any <strong>3 of your 5 printed envelopes</strong> unlock only your <strong>Shared Recovery Folder</strong> without your password. Choose each <code>.vahren-shard</code> file or type the printed <code>VHRN-…</code> Paper Code below. Haven't created envelopes yet? Unlock Vahren and open <em>Settings &rarr; Advanced &amp; High-Security &rarr; Open 3-of-5 Shared Folder</em>.
           </p>
           ${slotsHtml}
           ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
@@ -4388,10 +4689,16 @@ function renderModal() {
     document.getElementById("btnConfirmShred")?.addEventListener("click", async () => {
       const id = state.modal.id;
       closeModal();
+      if (autoSaveTimer) {
+        clearTimeout(autoSaveTimer);
+        autoSaveTimer = null;
+      }
+      state.dirty = false;
       try {
         await invoke("permanently_shred_entry", { chamber: state.activeTab, recordId: id });
         state.selectedId = null;
         await loadActiveChamber();
+        scheduleIcloudSync();
         showToast("Note permanently deleted.", "info");
         render();
       } catch (err) {
@@ -4589,6 +4896,7 @@ function renderModal() {
           </p>
 
           <div style="display:flex;flex-direction:column;gap:10px;">
+            ${svgVisual("local-ai")}
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">1. No Company Holds Your Key</strong>
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
@@ -4605,6 +4913,7 @@ function renderModal() {
 
             <div class="card" style="margin:0;padding:14px 16px;">
               <strong style="display:block;margin-bottom:4px;">3. Zero-Dongle Two-Half Splitting &amp; Travel Decoy</strong>
+              ${svgVisual("prot-paired")}
               <p style="margin:0;font-size:13px;color:var(--text-secondary);">
                 Your Mac alone already uses quantum-resistant 256-bit encryption. For an extra mathematical wall, split chosen entries across your Mac and your own Home Box (over private LAN/Tailscale), local companion, or optional USB drive. When disconnected, the Mac alone holds 0 bits of those entries. Traveling? Set a <strong>Travel Decoy</strong> password that opens a realistic everyday notebook with no sign your real vault exists.
               </p>
@@ -4802,16 +5111,19 @@ function bindAuthEvents() {
 
   document.getElementById("btnTouchIdUnlock")?.addEventListener("click", async () => {
     state.authError = "";
+    state.openPopover = null;
     state.busy = true;
     render();
     try {
       await invoke("touchid_unlock");
       state.busy = false;
+      state.showPasswordUnlock = false;
       lastActivityMs = Date.now();
       await refreshStatusAndView();
     } catch (err) {
       state.busy = false;
       state.authError = String(err);
+      state.touchId = await invoke("touchid_status").catch(() => state.touchId);
       render();
     }
   });
@@ -4843,9 +5155,16 @@ function bindAuthEvents() {
   });
 
   document.getElementById("btnShowPwUnlock")?.addEventListener("click", () => {
+    state.authError = "";
     state.showPasswordUnlock = true;
     render();
     document.getElementById("unlockPw")?.focus();
+  });
+
+  document.getElementById("btnHidePwUnlock")?.addEventListener("click", () => {
+    state.authError = "";
+    state.showPasswordUnlock = false;
+    render();
   });
 
   document.getElementById("btnOpenTouchIdSettings")?.addEventListener("click", async () => {
@@ -4886,22 +5205,25 @@ function bindAuthEvents() {
         realPassphrase: realPw,
         decoyPassphrase: null,
       });
-      let enabledNow = false;
+      let touchIdFailedMsg = "";
       if (wantTouchId) {
         try {
           state.touchId = await invoke("touchid_enable", { passphrase: realPw });
-          enabledNow = Boolean(state.touchId && state.touchId.enabled);
-        } catch {
-          // User may have cancelled Touch ID prompt; they can still enable it on Step 2 or in Settings.
+        } catch (tidErr) {
+          touchIdFailedMsg = String(tidErr);
         }
       }
       state.busy = false;
+      state.openPopover = null;
       state.onboardingPassphrase = null;
       state.onboardingKit = null;
       state.onboardingStep = null;
       state.activeTab = "chat";
       lastActivityMs = Date.now();
       await refreshStatusAndView();
+      if (touchIdFailedMsg) {
+        showToast("Vault created. Touch ID was not enabled yet; turn it on anytime in Settings.", "info");
+      }
     } catch (err) {
       state.busy = false;
       state.authError = String(err);
@@ -4913,11 +5235,13 @@ function bindAuthEvents() {
     e.preventDefault();
     const pw = document.getElementById("unlockPw").value;
     state.authError = "";
+    state.openPopover = null;
     state.busy = true;
     render();
     try {
       await invoke("unlock_sanctuary", { passphrase: pw });
       state.busy = false;
+      state.showPasswordUnlock = false;
       lastActivityMs = Date.now();
       await refreshStatusAndView();
     } catch (err) {
@@ -4971,13 +5295,15 @@ function bindAuthEvents() {
       render();
     }
   });
-  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", async () => {
+  const unlockIcloudKcHandler = async () => {
     state.authError = "";
+    state.openPopover = null;
     state.busy = true;
     render();
     try {
       await invoke("unlock_with_icloud_backup_key", { personalHalfCode: null });
       state.busy = false;
+      state.showPasswordUnlock = false;
       lastActivityMs = Date.now();
       await refreshStatusAndView();
       showToast("Unlocked with your iCloud Backup Key.", "success");
@@ -4986,26 +5312,35 @@ function bindAuthEvents() {
       state.authError = String(err);
       render();
     }
-  });
-  document.getElementById("splitUnlockFormLocked")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const code = (document.getElementById("splitCodeInputLocked")?.value || "").trim();
-    if (!code) return;
-    state.authError = "";
-    state.busy = true;
-    render();
-    try {
-      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
-      state.busy = false;
-      lastActivityMs = Date.now();
-      await refreshStatusAndView();
-      showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
-    } catch (err) {
-      state.busy = false;
-      state.authError = String(err);
+  };
+  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", unlockIcloudKcHandler);
+  document.getElementById("btnUnlockIcloudKeychainPrimary")?.addEventListener("click", unlockIcloudKcHandler);
+
+  const bindSplitUnlockForm = (formId, inputId) => {
+    document.getElementById(formId)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = (document.getElementById(inputId)?.value || "").trim();
+      if (!code) return;
+      state.authError = "";
+      state.openPopover = null;
+      state.busy = true;
       render();
-    }
-  });
+      try {
+        await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
+        state.busy = false;
+        state.showPasswordUnlock = false;
+        lastActivityMs = Date.now();
+        await refreshStatusAndView();
+        showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
+      } catch (err) {
+        state.busy = false;
+        state.authError = String(err);
+        render();
+      }
+    });
+  };
+  bindSplitUnlockForm("splitUnlockFormLocked", "splitCodeInputLocked");
+  bindSplitUnlockForm("splitUnlockFormPrimary", "splitCodeInputPrimary");
   document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
     state.authError = "";
     state.busy = true;
@@ -5126,6 +5461,15 @@ function bindWorkspaceEvents() {
       render();
     });
   });
+
+  const jumpToAddPassword = () => {
+    state.settingsPage = "main";
+    state.showPasswordFormInSettings = true;
+    render();
+    document.getElementById("initBackupPw")?.focus();
+  };
+  document.getElementById("btnJumpAddPasswordDecoy")?.addEventListener("click", jumpToAddPassword);
+  document.getElementById("btnJumpAddPasswordRekey")?.addEventListener("click", jumpToAddPassword);
 
   document.getElementById("btnTogglePwSettingsForm")?.addEventListener("click", () => {
     state.showPasswordFormInSettings = !state.showPasswordFormInSettings;
@@ -6229,13 +6573,15 @@ function bindWorkspaceEvents() {
       render();
     }
   });
-  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", async () => {
+  const unlockIcloudKcHandler = async () => {
     state.authError = "";
+    state.openPopover = null;
     state.busy = true;
     render();
     try {
       await invoke("unlock_with_icloud_backup_key", { personalHalfCode: null });
       state.busy = false;
+      state.showPasswordUnlock = false;
       lastActivityMs = Date.now();
       await refreshStatusAndView();
       showToast("Unlocked with your iCloud Backup Key.", "success");
@@ -6244,26 +6590,35 @@ function bindWorkspaceEvents() {
       state.authError = String(err);
       render();
     }
-  });
-  document.getElementById("splitUnlockFormLocked")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const code = (document.getElementById("splitCodeInputLocked")?.value || "").trim();
-    if (!code) return;
-    state.authError = "";
-    state.busy = true;
-    render();
-    try {
-      await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
-      state.busy = false;
-      lastActivityMs = Date.now();
-      await refreshStatusAndView();
-      showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
-    } catch (err) {
-      state.busy = false;
-      state.authError = String(err);
+  };
+  document.getElementById("btnUnlockIcloudKeychainLocked")?.addEventListener("click", unlockIcloudKcHandler);
+  document.getElementById("btnUnlockIcloudKeychainPrimary")?.addEventListener("click", unlockIcloudKcHandler);
+
+  const bindSplitUnlockForm = (formId, inputId) => {
+    document.getElementById(formId)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const code = (document.getElementById(inputId)?.value || "").trim();
+      if (!code) return;
+      state.authError = "";
+      state.openPopover = null;
+      state.busy = true;
       render();
-    }
-  });
+      try {
+        await invoke("unlock_with_icloud_backup_key", { personalHalfCode: code });
+        state.busy = false;
+        state.showPasswordUnlock = false;
+        lastActivityMs = Date.now();
+        await refreshStatusAndView();
+        showToast("Unlocked with your 2-of-2 Split Backup Key.", "success");
+      } catch (err) {
+        state.busy = false;
+        state.authError = String(err);
+        render();
+      }
+    });
+  };
+  bindSplitUnlockForm("splitUnlockFormLocked", "splitCodeInputLocked");
+  bindSplitUnlockForm("splitUnlockFormPrimary", "splitCodeInputPrimary");
   document.getElementById("btnRestoreFromIcloudAuth")?.addEventListener("click", async () => {
     state.authError = "";
     state.busy = true;
@@ -6673,7 +7028,12 @@ async function trashActiveEntry() {
   if (!state.selectedId) return;
   const id = state.selectedId;
   const chamber = state.activeTab;
+  if (autoSaveTimer) {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = null;
+  }
   await flushSaveSilent();
+  state.dirty = false;
   try {
     await invoke("trash_entry", { chamber, recordId: id });
     state.selectedId = null;
@@ -6689,6 +7049,7 @@ async function trashActiveEntry() {
           state.selectedId = null;
           await loadActiveChamber();
           await openRecordOnDemand(id, false);
+          scheduleIcloudSync();
           render();
           showToast("Note restored.", "success");
         } catch (e) {
@@ -6806,9 +7167,18 @@ function scrubAllSensitiveUiState() {
   revokeAudioBlob();
 
   state.onboardingStep = null;
+  state.onboardingUsePassword = false;
   state.onboardingPassphrase = null;
   state.onboardingKit = null;
   state.inlineRecoveryKit = null;
+  state.showPasswordUnlock = false;
+  state.showTouchIdEnableForm = false;
+  state.showPasswordFormInSettings = false;
+  state.openPopover = null;
+  state.settingsPage = "main";
+  state.activeTab = "chat";
+  state.listSubView = "active";
+  state.busy = false;
   state.records = [];
   state.trashedRecords = [];
   state.detachedPbee = [];
@@ -6891,6 +7261,7 @@ async function lockNow(reason = "Vault locked.", constitutionalLockdown = false)
     scrubAllSensitiveUiState();
     state.status = await invoke("lock_sanctuary", { constitutionalLockdown });
     state.touchId = await invoke("touchid_status").catch(() => state.touchId);
+    await refreshIcloudProbe();
     render();
     showToast(reason, "info");
   } catch (err) {

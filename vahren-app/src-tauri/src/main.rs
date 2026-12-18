@@ -336,7 +336,7 @@ fn current_touchid_status(vault: &Arc<Mutex<SanctuaryVault>>) -> TouchIdStatus {
     let kc = vahren_macos_keychain::status(&account);
     let enabled = kc.enabled && has_wrap;
     let detail = if kc.enabled && !has_wrap {
-        "Touch ID wrap file missing — unlock with passphrase and re-enable Touch ID.".into()
+        "Touch ID wrap file missing. Unlock with your password and re-enable Touch ID.".into()
     } else {
         kc.detail
     };
@@ -464,7 +464,7 @@ async fn touchid_enable(
             let _ = vahren_macos_keychain::purge(&account);
             let _ = fs::remove_file(&orig_wrap_path);
             return Err(
-                "Vault state changed while waiting for Touch ID — Touch ID enrollment aborted."
+                "Vault state changed while waiting for Touch ID; enrollment was cancelled."
                     .into(),
             );
         }
@@ -524,7 +524,18 @@ async fn touchid_unlock(
         // before releasing the random 32-byte KEK (Zeroizing scrubs on drop/early-return).
         let kek = vahren_macos_keychain::read_kek(&account, "Unlock your Vahren sanctuary")?;
         let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.unlock_with_touchid_kek(&kek)
+        match guard.unlock_with_touchid_kek(&kek) {
+            Ok(st) => Ok(st),
+            Err(err) => {
+                // If the vault was re-keyed or replaced so the local wrap no longer matches,
+                // purge the stale Touch ID entry automatically to prevent a broken unlock loop.
+                if err.contains("does not match this vault") || err.contains("wrap file missing") {
+                    let _ = vahren_macos_keychain::purge(&account);
+                    let _ = guard.delete_touchid_wrap();
+                }
+                Err(err)
+            }
+        }
     })
     .await
     .map_err(|e| format!("Touch ID unlock failed: {e}"))??;
@@ -545,9 +556,10 @@ fn touchid_disable(state: State<'_, AppState>) -> Result<TouchIdStatus, String> 
             && st.mode == Some(VaultMode::Real)
             && !st.has_passphrase
             && !st.has_recovery_kit
+            && st.cloud_backup_key_mode.is_none()
         {
             return Err(
-                "Add a Backup Password or print your 24-word Backup Key before turning off Touch ID so you cannot lock yourself out."
+                "Add a Backup Password, 24-word Backup Key, or iCloud Backup Key before turning off Touch ID so you cannot lock yourself out."
                     .into(),
             );
         }
@@ -751,9 +763,10 @@ fn lock_sanctuary(
             && st.mode == Some(VaultMode::Real)
             && !st.has_passphrase
             && !st.has_recovery_kit
+            && st.cloud_backup_key_mode.is_none()
         {
             return Err(
-                "Add a Backup Password or print your 24-word Backup Key before running Lockdown (⌘⇧L) so you cannot lock yourself out."
+                "Add a Backup Password, 24-word Backup Key, or iCloud Backup Key before running Lockdown (⌘⇧L) so you cannot lock yourself out."
                     .into(),
             );
         }
@@ -3260,6 +3273,9 @@ async fn install_restored_snapshot_into_app(
 
     let status = reopened.status()?;
     state.touchid_epoch.fetch_add(1, Ordering::SeqCst);
+    let account = reopened.db_path_hash();
+    let _ = vahren_macos_keychain::purge(&account);
+    let _ = reopened.delete_touchid_wrap();
     let mut guard = state
         .vault
         .lock()

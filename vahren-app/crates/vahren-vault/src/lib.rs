@@ -414,7 +414,7 @@ impl SanctuaryVault {
     pub fn unlock_with_touchid_kek(&mut self, kek: &[u8; 32]) -> Result<VaultStatus, String> {
         let wrap_path = self.touchid_wrap_path();
         let blob = std::fs::read(&wrap_path).map_err(|_| {
-            "Touch ID wrap file missing — unlock with your passphrase and re-enable Touch ID."
+            "Touch ID wrap file missing. Unlock with your password and re-enable Touch ID."
                 .to_string()
         })?;
         let vault_id = self.db_path_hash();

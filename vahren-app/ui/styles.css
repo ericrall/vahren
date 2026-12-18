@@ -1692,4 +1692,48 @@ body[data-theme="paper"] .chat-msg-row.assistant .chat-bubble {
 }
 .auth-minimal-links .text-link-btn:hover { text-decoration: underline; }
 
+/* Editorial Inline Feature Visuals (Paper Light & Obsidian Dark adaptive) */
+.feature-visual {
+  margin: 0 0 14px;
+  padding: 12px 14px 10px;
+  border-radius: 13px;
+  border: 1px solid var(--border);
+  background: var(--bg-base);
+  overflow: hidden;
+}
+.feature-visual.compact {
+  margin: 0 auto 18px;
+  max-width: 440px;
+  padding: 10px 14px 8px;
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
+.feature-visual svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 112px;
+}
+.feature-visual.compact svg {
+  max-height: 82px;
+}
+.feature-visual-caption {
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.4;
+}
+.feature-visual-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.feature-visual-pair .feature-visual {
+  margin: 0;
+}
+
+
 

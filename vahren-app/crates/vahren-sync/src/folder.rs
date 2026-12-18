@@ -577,6 +577,7 @@ struct FolderChamberSyncArgs<'a> {
     sync_key: &'a [u8; 32],
     base_stream_id: &'a [u8; 32],
     pbee_record_ids: &'a HashSet<String>,
+    shredded_record_ids: &'a BTreeMap<String, u64>,
     device_cursors: &'a mut BTreeMap<String, FolderPeerCursor>,
 }
 
@@ -618,6 +619,7 @@ fn sync_one_chamber_folder(
         sync_key,
         base_stream_id,
         pbee_record_ids,
+        shredded_record_ids,
         device_cursors,
     } = args;
 
@@ -856,8 +858,8 @@ fn sync_one_chamber_folder(
         if re.deleted {
             continue;
         }
-        // Only propagate SoftDelete if our local trashed copy matches the remote version (or we
-        // had no newly pulled edits from another Mac on this record)
+        // Propagate SoftDelete if our local trashed copy matches the remote frontier/ancestor,
+        // was trashed at or after the remote update, or no concurrent remote edits arrived.
         let rec_history = deltas_by_rec
             .get(rec_id)
             .map(|v| v.as_slice())
@@ -865,18 +867,51 @@ fn sync_one_chamber_folder(
         let matches_frontier =
             re.title == rec.title && re.body == rec.body && re.tags == rec.tags;
         let matches_ancestor = matches_any_ancestor_upsert(rec_history, rec).is_some();
-        if matches_frontier || (matches_ancestor && pulled_frames == 0) {
+        let trashed_at = rec.trashed_at.unwrap_or(rec.updated_at);
+        if matches_frontier || trashed_at >= re.updated_at || (matches_ancestor && pulled_frames == 0)
+        {
             let delta = SyncDelta {
                 device_id: device_id.to_string(),
                 record_id: rec_id.clone(),
                 lamport_ts: re.lamport_ts + 1,
-                base_rev_hash: if matches_frontier {
+                base_rev_hash: if matches_frontier || pulled_frames == 0 {
                     Some(re.rev_hash.clone())
                 } else {
                     None
                 },
                 op: DeltaOp::SoftDelete {
-                    deleted_at: rec.trashed_at.unwrap_or(rec.updated_at),
+                    deleted_at: trashed_at.max(re.updated_at),
+                },
+            };
+            merged.apply_delta(&delta);
+            deltas_to_push.push(delta);
+        }
+    }
+
+    // 2b. Propagate permanently shredded local tombstones as causal SoftDelete frames so
+    //     deleting a note or chat permanently (even immediately after trashing) never resurrects!
+    for (rec_id, &shredded_at) in shredded_record_ids {
+        if local_active.contains_key(rec_id) || local_trashed.contains_key(rec_id) {
+            continue;
+        }
+        let Some(re) = remote_state_only.entries.get(rec_id) else {
+            continue;
+        };
+        if re.deleted {
+            continue;
+        }
+        if shredded_at >= re.updated_at || pulled_frames == 0 {
+            let delta = SyncDelta {
+                device_id: device_id.to_string(),
+                record_id: rec_id.clone(),
+                lamport_ts: re.lamport_ts + 1,
+                base_rev_hash: if pulled_frames == 0 || shredded_at >= re.updated_at {
+                    Some(re.rev_hash.clone())
+                } else {
+                    None
+                },
+                op: DeltaOp::SoftDelete {
+                    deleted_at: shredded_at.max(re.updated_at),
                 },
             };
             merged.apply_delta(&delta);
@@ -891,7 +926,6 @@ fn sync_one_chamber_folder(
         if pbee_record_ids.contains(entry_id) {
             continue;
         }
-        synced_record_ids.insert(entry_id.clone());
 
         if entry.deleted {
             if local_active.contains_key(entry_id) {
@@ -899,6 +933,14 @@ fn sync_one_chamber_folder(
             }
             continue;
         }
+
+        if let Some(&shredded_at) = shredded_record_ids.get(entry_id)
+            && entry.updated_at <= shredded_at
+        {
+            continue;
+        }
+
+        synced_record_ids.insert(entry_id.clone());
 
         if local_trashed.contains_key(entry_id) {
             vault.restore_entry(chamber, entry_id)?;
@@ -1073,6 +1115,7 @@ pub fn sync_vault_with_folder(
     let device_id = ensure_local_machine_device_id(vault, &primary_root)?;
     let mut cfg = vault.load_real_config()?;
     let pbee_ids = cfg.pbee_record_ids.clone();
+    let shredded_ids = cfg.shredded_record_ids.clone();
     let mut device_cursors = cfg
         .icloud_device_cursors
         .get(&device_id)
@@ -1088,6 +1131,7 @@ pub fn sync_vault_with_folder(
             sync_key: &ih_key,
             base_stream_id: &ih_stream,
             pbee_record_ids: &pbee_ids,
+            shredded_record_ids: &shredded_ids,
             device_cursors: &mut device_cursors,
         },
     )?;
@@ -1101,6 +1145,7 @@ pub fn sync_vault_with_folder(
             sync_key: &fe_key,
             base_stream_id: &fe_stream,
             pbee_record_ids: &pbee_ids,
+            shredded_record_ids: &shredded_ids,
             device_cursors: &mut device_cursors,
         },
     )?;
@@ -1812,5 +1857,218 @@ mod tests {
         assert!(contents.contains(&"iPhone on-device reply."));
         assert!(contents.contains(&"Mac concurrent offline prompt"));
         assert!(contents.contains(&"Mac concurrent offline reply."));
+    }
+
+    #[test]
+    fn permanent_shred_immediately_after_trash_never_resurrects_on_icloud_sync() {
+        let shared = tempfile::tempdir().unwrap();
+        let sync_dir = shared.path().join("Vahren");
+        let sync_spec = sync_dir.to_string_lossy().to_string();
+
+        let mac_a_dir = tempfile::tempdir().unwrap();
+        let mut mac_a = SanctuaryVault::open_with_kdf(
+            mac_a_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac_a.create_sanctuary("shred-sync-pass-2026", None).unwrap();
+
+        let doomed = mac_a
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Delete Me Forever".into(),
+                "Must never return after shred".into(),
+                false,
+            )
+            .unwrap();
+        let keeper = mac_a
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                None,
+                "Keep Me".into(),
+                "Survives intact".into(),
+                false,
+            )
+            .unwrap();
+
+        // Sync both notes to iCloud Drive and bootstrap Mac B
+        let rep1 = sync_vault_with_folder(&mut mac_a, &sync_spec, true).unwrap();
+        assert_eq!(rep1.pushed_inner_frames, 2);
+
+        let mac_b_dir = tempfile::tempdir().unwrap();
+        let mac_b_db = mac_b_dir.path().join("vault.db");
+        restore_snapshot_to_local(&sync_dir.join(SNAPSHOT_FILENAME), &mac_b_db).unwrap();
+        let mut mac_b =
+            SanctuaryVault::open_with_kdf(&mac_b_db, KdfParams::fast_for_tests()).unwrap();
+        mac_b.unlock("shred-sync-pass-2026").unwrap();
+        sync_vault_with_folder(&mut mac_b, &sync_spec, false).unwrap();
+        assert_eq!(mac_b.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records.len(), 2);
+
+        // Mac A trashes AND immediately permanently shreds BEFORE any sync runs!
+        mac_a.trash_entry(CHAMBER_INNER_HEARTH, &doomed.id).unwrap();
+        assert!(
+            mac_a
+                .permanently_shred_entry(CHAMBER_INNER_HEARTH, &doomed.id)
+                .unwrap()
+        );
+
+        // Next background sync on Mac A MUST push SoftDelete and NEVER resurrect `doomed`!
+        let rep_shred = sync_vault_with_folder(&mut mac_a, &sync_spec, true).unwrap();
+        assert_eq!(rep_shred.pushed_inner_frames, 1);
+        let listed_a = mac_a.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(listed_a.records.len(), 1);
+        assert_eq!(listed_a.records[0].id, keeper.id);
+        assert_eq!(listed_a.trashed_records.len(), 0);
+
+        // Lock -> unlock -> sync again on Mac A: still permanently gone!
+        mac_a.lock().unwrap();
+        mac_a.unlock("shred-sync-pass-2026").unwrap();
+        sync_vault_with_folder(&mut mac_a, &sync_spec, false).unwrap();
+        let listed_a2 = mac_a.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(listed_a2.records.len(), 1);
+        assert_eq!(listed_a2.trashed_records.len(), 0);
+
+        // Mac B syncs: receives SoftDelete (moves `doomed` out of active notes) and does NOT re-push it!
+        sync_vault_with_folder(&mut mac_b, &sync_spec, false).unwrap();
+        let listed_b = mac_b.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert_eq!(listed_b.records.len(), 1);
+        assert_eq!(listed_b.records[0].id, keeper.id);
+
+        // Mac A syncs once more after Mac B: still permanently gone!
+        sync_vault_with_folder(&mut mac_a, &sync_spec, false).unwrap();
+        assert_eq!(mac_a.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records.len(), 1);
+    }
+
+    #[test]
+    fn permanent_chat_delete_and_edited_then_trashed_note_never_resurrect() {
+        let shared = tempfile::tempdir().unwrap();
+        let sync_dir = shared.path().join("Vahren");
+        let sync_spec = sync_dir.to_string_lossy().to_string();
+
+        let mac_a_dir = tempfile::tempdir().unwrap();
+        let mut mac_a = SanctuaryVault::open_with_kdf(
+            mac_a_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac_a.create_sanctuary("chat-shred-pass-2026", None).unwrap();
+
+        let note = mac_a
+            .save_entry(CHAMBER_INNER_HEARTH, None, "Draft".into(), "V1".into(), false)
+            .unwrap();
+        let thread = mac_a
+            .create_chat_thread(Some("Temp Chat".into()), None, false)
+            .unwrap();
+        sync_vault_with_folder(&mut mac_a, &sync_spec, true).unwrap();
+
+        let mac_b_dir = tempfile::tempdir().unwrap();
+        let mac_b_db = mac_b_dir.path().join("vault.db");
+        restore_snapshot_to_local(&sync_dir.join(SNAPSHOT_FILENAME), &mac_b_db).unwrap();
+        let mut mac_b =
+            SanctuaryVault::open_with_kdf(&mac_b_db, KdfParams::fast_for_tests()).unwrap();
+        mac_b.unlock("chat-shred-pass-2026").unwrap();
+        sync_vault_with_folder(&mut mac_b, &sync_spec, false).unwrap();
+
+        // Mac B adds a concurrent note so Mac A gets pulled_frames > 0 on its next sync
+        mac_b
+            .save_entry(CHAMBER_INNER_HEARTH, None, "From Mac B".into(), "Hello".into(), false)
+            .unwrap();
+        sync_vault_with_folder(&mut mac_b, &sync_spec, false).unwrap();
+
+        // Mac A edits `note`, immediately trashes it, and permanently deletes `thread`
+        mac_a
+            .save_entry(
+                CHAMBER_INNER_HEARTH,
+                Some(&note.id),
+                "Draft Edited".into(),
+                "V2 before trash".into(),
+                false,
+            )
+            .unwrap();
+        mac_a.trash_entry(CHAMBER_INNER_HEARTH, &note.id).unwrap();
+        mac_a.delete_chat_thread(&thread.id, true).unwrap();
+
+        // Mac A syncs with pulled_frames > 0: `note` MUST stay trashed and `thread` MUST stay shredded!
+        let rep = sync_vault_with_folder(&mut mac_a, &sync_spec, false).unwrap();
+        assert!(rep.pulled_inner_frames >= 1);
+        let listed = mac_a.list_chamber(CHAMBER_INNER_HEARTH).unwrap();
+        assert!(listed.records.iter().all(|r| r.id != note.id && r.id != thread.id));
+        assert!(listed.records.iter().any(|r| r.title == "From Mac B"));
+        assert!(listed.trashed_records.iter().any(|r| r.id == note.id));
+        assert!(listed.trashed_records.iter().all(|r| r.id != thread.id));
+    }
+
+    #[test]
+    fn icloud_backup_key_mode_a_and_mode_b_unlock_and_fresh_mac_restore_matrix() {
+        let shared = tempfile::tempdir().unwrap();
+        let sync_dir = shared.path().join("Vahren");
+        let sync_spec = sync_dir.to_string_lossy().to_string();
+
+        let mac1_dir = tempfile::tempdir().unwrap();
+        let mut mac1 = SanctuaryVault::open_with_kdf(
+            mac1_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        let tid_kek = vahren_vault::crypto::random_touchid_kek();
+        mac1.create_sanctuary_with_touchid_kek(&tid_kek).unwrap();
+        mac1.save_entry(
+            CHAMBER_INNER_HEARTH,
+            None,
+            "Cloud Key Note".into(),
+            "Restored across devices".into(),
+            false,
+        )
+        .unwrap();
+
+        // Mode A: iCloud Keychain E2EE Backup Key
+        let (env_a, kc_kek) = crate::backup_key::seal_keychain_backup_key(&mac1).unwrap();
+        let rep = sync_vault_with_folder(&mut mac1, &sync_spec, true).unwrap();
+        crate::backup_key::write_backup_key_and_trust_card(&sync_dir, &env_a, &rep.synced_at_utc)
+            .unwrap();
+
+        // Locked local Mac unlocks directly with Mode A Backup Key
+        mac1.lock().unwrap();
+        let loaded_a = crate::backup_key::read_backup_key_envelope(&sync_dir)
+            .unwrap()
+            .unwrap();
+        let roots_a = crate::backup_key::open_keychain_backup_key(&loaded_a, &kc_kek).unwrap();
+        let mut p = [0u8; 32];
+        let mut s = [0u8; 32];
+        p.copy_from_slice(&roots_a[..32]);
+        s.copy_from_slice(&roots_a[32..]);
+        assert!(mac1.unlock_with_verified_roots(p, s).unwrap().unlocked);
+
+        // Fresh Mac #2 with NO snapshot bootstraps cleanly from Mode A roots + .vframe files
+        let mac2_dir = tempfile::tempdir().unwrap();
+        let mut mac2 = SanctuaryVault::open_with_kdf(
+            mac2_dir.path().join("vault.db"),
+            KdfParams::fast_for_tests(),
+        )
+        .unwrap();
+        mac2.initialize_from_verified_roots(p, s).unwrap();
+        sync_vault_with_folder(&mut mac2, &sync_spec, false).unwrap();
+        assert_eq!(
+            mac2.list_chamber(CHAMBER_INNER_HEARTH).unwrap().records[0].title,
+            "Cloud Key Note"
+        );
+
+        // Mode B: Zero-Apple 2-of-2 Split Backup Key
+        let (env_b, split_code) = crate::backup_key::seal_split_backup_key(&mac1).unwrap();
+        crate::backup_key::write_backup_key_and_trust_card(&sync_dir, &env_b, &rep.synced_at_utc)
+            .unwrap();
+        let loaded_b = crate::backup_key::read_backup_key_envelope(&sync_dir)
+            .unwrap()
+            .unwrap();
+        assert!(crate::backup_key::open_split_backup_key(&loaded_b, "VHRN-K2-WRONG-CODE").is_err());
+        let roots_b = crate::backup_key::open_split_backup_key(&loaded_b, &split_code).unwrap();
+        let mut p2 = [0u8; 32];
+        let mut s2 = [0u8; 32];
+        p2.copy_from_slice(&roots_b[..32]);
+        s2.copy_from_slice(&roots_b[32..]);
+
+        mac1.lock().unwrap();
+        assert!(mac1.unlock_with_verified_roots(p2, s2).unwrap().unlocked);
     }
 }

@@ -532,13 +532,22 @@ fn sync_one_chamber(
         remote_state_only.apply_delta(d);
     }
 
-    // 3. Gather local active records in this chamber and construct local candidate deltas
+    // 3. Collect local active, trashed, and permanently shredded records in this chamber
     let listed = vault.list_chamber(chamber)?;
     let local_map: BTreeMap<String, JournalRecord> = listed
         .records
         .into_iter()
         .map(|r| (r.id.clone(), r))
         .collect();
+    let local_trashed: BTreeMap<String, JournalRecord> = listed
+        .trashed_records
+        .into_iter()
+        .map(|r| (r.id.clone(), r))
+        .collect();
+    let shredded_record_ids = vault
+        .load_real_config()
+        .map(|c| c.shredded_record_ids)
+        .unwrap_or_default();
 
     let mut deltas_to_push: Vec<SyncDelta> = Vec::new();
     for (rec_id, rec) in &local_map {
@@ -580,10 +589,66 @@ fn sync_one_chamber(
         deltas_to_push.push(delta);
     }
 
+    for (rec_id, rec) in &local_trashed {
+        let Some(re) = remote_state_only.entries.get(rec_id) else {
+            continue;
+        };
+        if re.deleted {
+            continue;
+        }
+        let trashed_at = rec.trashed_at.unwrap_or(rec.updated_at);
+        if trashed_at >= re.updated_at || pulled_new_count == 0 {
+            let delta = SyncDelta {
+                device_id: device_id.to_string(),
+                record_id: rec_id.clone(),
+                lamport_ts: re.lamport_ts + 1,
+                base_rev_hash: Some(re.rev_hash.clone()),
+                op: DeltaOp::SoftDelete {
+                    deleted_at: trashed_at.max(re.updated_at),
+                },
+            };
+            merged.apply_delta(&delta);
+            deltas_to_push.push(delta);
+        }
+    }
+
+    for (rec_id, &shredded_at) in &shredded_record_ids {
+        if local_map.contains_key(rec_id) || local_trashed.contains_key(rec_id) {
+            continue;
+        }
+        let Some(re) = remote_state_only.entries.get(rec_id) else {
+            continue;
+        };
+        if re.deleted {
+            continue;
+        }
+        if shredded_at >= re.updated_at || pulled_new_count == 0 {
+            let delta = SyncDelta {
+                device_id: device_id.to_string(),
+                record_id: rec_id.clone(),
+                lamport_ts: re.lamport_ts + 1,
+                base_rev_hash: Some(re.rev_hash.clone()),
+                op: DeltaOp::SoftDelete {
+                    deleted_at: shredded_at.max(re.updated_at),
+                },
+            };
+            merged.apply_delta(&delta);
+            deltas_to_push.push(delta);
+        }
+    }
+
     // 4. Persist any remote entries or newly created conflict copies back into local vault
     let mut conflicts_created = 0usize;
     for (entry_id, entry) in &merged.entries {
         if entry.deleted {
+            if local_map.contains_key(entry_id) {
+                vault.trash_entry(chamber, entry_id)?;
+            }
+            continue;
+        }
+        if let Some(&shredded_at) = shredded_record_ids.get(entry_id)
+            && entry.updated_at <= shredded_at
+        {
             continue;
         }
         let needs_local_write = match local_map.get(entry_id) {
