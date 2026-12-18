@@ -264,7 +264,7 @@ def get_preset_thread(preset: str) -> list[dict]:
             {
                 "text": (
                     "Own your AI and your archive, do not rent them. Vahren v0.15.0 (Apache-2.0, Apple-notarized Mac app + iOS TestFlight) "
-                    "unites private offline AI chat, RAM-only Ephemeral Chat, and an encrypted vault wholly on your own devices. "
+                    "combines private offline AI chat, RAM-only Ephemeral Chat, and an encrypted vault wholly on your own devices. "
                     "https://vahren.rall.digital #LocalAI #Privacy #Rust"
                 ),
                 "images": [
@@ -311,7 +311,7 @@ def run_self_test() -> None:
     assert len(posts) == 4
     for i, p in enumerate(posts, 1):
         assert len(p["text"]) <= 300, f"Post {i} too long for Bluesky: {len(p['text'])}"
-        assert "—" not in p["text"], f"Em dash found in post {i}"
+        assert "\u2014" not in p["text"], f"Em dash found in post {i}"
     facets = extract_bluesky_facets("Check https://vahren.rall.digital/security/ for #Rust #LocalAI!")
     assert len(facets) == 3
     assert facets[0]["features"][0]["uri"] == "https://vahren.rall.digital/security/"

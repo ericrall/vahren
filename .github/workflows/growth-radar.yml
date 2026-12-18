@@ -1,0 +1,32 @@
+name: Daily Growth & Distribution Radar
+
+on:
+  schedule:
+    - cron: "0 14 * * *"
+  workflow_dispatch:
+    inputs:
+      send_email:
+        description: "Email digest via Cloudflare Email Service (requires CLOUDFLARE_EMAIL_TOKEN secret)"
+        required: false
+        default: "true"
+
+permissions:
+  contents: read
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Vahren growth and distribution radar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOUDFLARE_EMAIL_TOKEN: ${{ secrets.CLOUDFLARE_EMAIL_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ "${{ github.event.inputs.send_email }}" = "false" ]; then
+            python3 scripts/growth-radar.py
+          else
+            python3 scripts/growth-radar.py --email
+          fi
