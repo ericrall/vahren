@@ -54,9 +54,9 @@ ECOSYSTEM_ACCOUNTS = [
 PROFILE_CONFIG = {
     "display_name": "Eric Rall (Vahren)",
     "note": (
-        "They promise not to read your AI chats. We can't. Vahren (Apache-2.0): "
-        "offline AI chat with zero-DB ephemeral mode and XChaCha20-Poly1305 encrypted vault "
-        "for Mac, iPhone, and Linux. Zero accounts, zero vendor servers, zero telemetry."
+        "They promise not to read your AI chats. Vahren (Apache-2.0): "
+        "your offline AI on Mac, iPhone, and Linux with ephemeral sessions and an "
+        "XChaCha20-Poly1305 encrypted vault with keys held strictly by you."
     ),
     "fields": [
         ("Website", "https://vahren.rall.digital/"),
