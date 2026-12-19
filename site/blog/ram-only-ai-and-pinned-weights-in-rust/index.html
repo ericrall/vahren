@@ -104,7 +104,7 @@
     <div class="byline">Published 2026-12-18 by <a href="https://mastodon.social/@ericrall" rel="me noopener">Eric Rall (@ericrall@mastodon.social)</a> · Source: <a href="https://github.com/ericrall/vahren">ericrall/vahren</a></div>
 
     <p>
-      Running an open-weight LLM on your own machine eliminates cloud logging and third-party subpoena exposure, which solves the network half of private AI. While building <a href="../../">Vahren</a> (an Apache-2.0 local-first AI chat client and encrypted personal vault for macOS, iOS, and Linux), we ran straight into three local-endpoint problems that most offline LLM runners still skip:
+      <strong>Cloud AI keeps your chats. Most local AI apps save them in plaintext. Vahren does neither.</strong> Once your Mac is logged in, FileVault is already unlocked, leaving unencrypted JSON or SQLite logs from popular local LLM UIs readable by Spotlight, Time Machine, and local coding agents. While building <a href="../../">Vahren</a> (an Apache-2.0 local-first AI chat client and encrypted personal vault for macOS, iOS, and Linux), we solved three local-endpoint gaps that offline runners usually skip:
     </p>
     <ol>
       <li><strong>Plaintext disk persistence:</strong> Chat histories land in unencrypted JSON or SQLite inside your home directory, readable by Spotlight, Time Machine, cloud backup agents, or anyone walking up to an unlocked laptop.</li>

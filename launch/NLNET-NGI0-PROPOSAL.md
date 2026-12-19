@@ -2,8 +2,9 @@
 
 > **Target Program:** NLnet Foundation: NGI0 Commons Fund (`https://nlnet.nl/propose`)
 > **Requested Grant:** `€50,000` (milestone-based, paid in arrears) + NLnet in-kind support services (**Radically Open Security audit**, **Reproducible Builds review**, **Packaging & Accessibility review**)
-> **Repository:** `https://github.com/ericrall/vahren` · **Site & Security Page:** `https://vahren.rall.digital` (`https://vahren.rall.digital/security/`)
-> **License:** `Apache-2.0` (source code across Rust, Tauri UI, and SwiftUI iOS) · `CC-BY-SA 4.0` (specifications & research)
+> **Repository:** `https://github.com/ericrall/vahren` · **Site, Engineering Blog & Security Page:** `https://vahren.rall.digital` (`https://vahren.rall.digital/security/`, `https://vahren.rall.digital/blog/`)
+> **Live Distribution:** Apple-notarized macOS `v0.15.0` DMG + Homebrew tap (`ericrall/homebrew-vahren`), Apple-approved public iOS TestFlight `v1.8.0` Build `10` (`https://testflight.apple.com/join/2mt4f4Hs`), and Linux Desktop CI + `vahren-cli`/`vahren-node` binaries.
+> **License:** `Apache-2.0` (source code across Rust, Tauri UI, Objective-C Keychain bridge, and SwiftUI iOS) · `CC-BY-SA 4.0` (specifications & research)
 
 ---
 
@@ -28,7 +29,7 @@ Vahren is an open-source, pure-Rust cryptographic library and local-first Mac, i
 
 ## 3. What Already Exists Today (Empirical Baseline: macOS `v0.15.0` / iOS `v1.8.0`)
 
-Working code, automated tests, property tests, a signed/notarized macOS `.dmg`, a Homebrew tap, deterministic Linux/macOS CLI & Home Box CI releases, and a native Swift 6.2 iOS app already exist in `https://github.com/ericrall/vahren`:
+Working code, 89 automated Rust tests (unit + `proptest` + E2EE sync + auth suites), 34 Swift tests, an Apple-notarized macOS `v0.15.0` `.dmg`, a live Homebrew tap, Apple-approved public iOS TestFlight `v1.8.0` (Build `10`), Linux desktop Tauri v2 CI verification, and deterministic Linux/macOS CLI & Home Box releases already exist in `https://github.com/ericrall/vahren`:
 
 - **`vahren-core/` (`#![forbid(unsafe_code)]`, unit + `proptest` suites, strict Clippy `-D warnings`):**
   - `hybrid_kem.rs`: `X-Wing`-style triple-hybrid KEM (`X25519 + FIPS 203 ML-KEM-1024 + PSK`) with a pluggable `PostQuantumKem` agility trait.
@@ -67,4 +68,7 @@ Working code, automated tests, property tests, a signed/notarized macOS `.dmg`, 
 
 - **Signal:** Gold standard for real-time E2EE messaging. Vahren does not build multi-party messaging and focuses strictly on sovereign local AI, personal encrypted archives, and selective estate handoff.
 - **Standard Notes / Notesnook:** Mature cross-platform encrypted notes with zero AI. Vahren serves users who want encrypted notes, PDFs, voice memos, and local AI chat inside one zero-account container.
-- **LM Studio / Ollama / Obsidian:** Great developer model workbenches and Markdown plugin ecosystems that store plaintext JSON/SQLite/Markdown on disk. Vahren offers biometric-locked encrypted storage, RAM-only Ephemeral Chat, volatile PDF RAG, and 1-click Markdown import/export.
+- **LM Studio / Ollama / Obsidian:** Great developer model workbenches and Markdown plugin ecosystems that store plaintext JSON/SQLite/Markdown on disk (exposed once FileVault is unlocked on a logged-in Mac). Vahren offers biometric-locked encrypted storage, zero-DB-write Ephemeral Chat, volatile PDF RAG, and 1-click Markdown import/export.
+
+## 6. Long-Term Sustainability (Near-Zero Server Cost, Signal-Aligned)
+Because all inference and storage run strictly on the user's own hardware with zero mandatory vendor servers, Vahren requires near-$0/month baseline cloud infrastructure. Long-term maintenance and recurring independent audits are designed to be funded through public-interest grants (NLnet NGI0, OTF, Sovereign Tech Agency), voluntary GitHub Sponsors / supporter contributions, and optional zero-lock-in commercial practice support while keeping 100% of core privacy and cryptographic features free and Apache-2.0 forever.

@@ -3,19 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vahren: Sovereign Private AI &amp; Vault. Your Digital Home, With Real Walls.</title>
-  <meta name="description" content="Sovereign Private AI Chat, RAM-only Ephemeral Chat, notes, PDFs, and voice memos on Mac, iPhone, and Linux. Zero cloud logs, zero telemetry, zero vendor keys." />
+  <title>Vahren: They promise not to read your AI chats. We can't.</title>
+  <meta name="description" content="Offline AI on your Mac and iPhone with no account and no company servers. Close a chat so nothing is saved, or lock history behind Face ID, Touch ID, or your passphrase. Open-source Apache-2.0." />
   <link rel="canonical" href="https://vahren.rall.digital/" />
   <link rel="me" href="https://mastodon.social/@ericrall" />
   <meta name="fediverse:creator" content="@ericrall@mastodon.social" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://vahren.rall.digital/" />
-  <meta property="og:title" content="Vahren: Sovereign Private AI &amp; Vault. Your Digital Home, With Real Walls." />
-  <meta property="og:description" content="Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, encrypted vault, and zero-cloud auto-backup on Mac and iPhone. Open-source Rust, Apple-notarized, zero telemetry." />
+  <meta property="og:title" content="They promise not to read your AI chats. We can't. | Vahren" />
+  <meta property="og:description" content="Offline AI on your Mac, iPhone, and Linux with no account and no company servers. Unwritten ephemeral mode + XChaCha20-Poly1305 vault locked to Touch ID, Face ID, or passphrase. Apache-2.0." />
   <meta property="og:image" content="https://vahren.rall.digital/og-card.png" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Vahren: Sovereign Private AI &amp; Vault. Your Digital Home, With Real Walls." />
-  <meta name="twitter:description" content="Sovereign Private AI &amp; Vault for Mac and iPhone: local Metal &amp; Apple AI, Ephemeral RAM Chat, XChaCha20-Poly1305 encrypted vault, and zero-cloud backups." />
+  <meta name="twitter:title" content="They promise not to read your AI chats. We can't. | Vahren" />
+  <meta name="twitter:description" content="Offline AI on Mac and iPhone with zero servers, unwritten ephemeral mode, and Touch ID / Face ID XChaCha20-Poly1305 vault. Open-source Apache-2.0." />
   <meta name="twitter:image" content="https://vahren.rall.digital/og-card.png" />
   <link rel="alternate" type="application/rss+xml" title="Vahren Releases &amp; Security Notes" href="https://vahren.rall.digital/feed.xml" />
   <script type="application/ld+json">
@@ -606,7 +606,7 @@
       <nav class="nav-links" aria-label="Primary">
         <a class="nav-link hide-md" href="#use-cases">Inside</a>
         <a class="nav-link hide-md" href="#protection">Protection</a>
-        <a class="nav-link hide-md" href="#walls">Why the Walls Hold</a>
+        <a class="nav-link hide-md" href="./blog/">Blog</a>
         <a class="nav-link hide-md" href="./security/">Security</a>
         <a class="nav-link hide-md" href="./guide/">Privacy Guide</a>
         <div class="mode-switch" role="group" aria-label="Reading depth">
@@ -634,14 +634,14 @@
         <span class="proof-only">Mac v0.15.0 · iOS v1.8.0 · Ephemeral RAM Chat · Immutable HF Commit SHAs · Local Auto-Backup · XChaCha20-Poly1305 + FIPS 203 / 205 Core</span>
       </div>
       <h1>
-        <span class="everyday-only">Sovereign Private AI.<br/>Your digital home, with real walls.</span>
-        <span class="proof-block">Sovereign Private AI &amp; Vault.<br/>Local Metal AI, RAM Chat &amp; Rust AEAD.</span>
+        <span class="everyday-only">They promise not to read your AI chats. We can't.<br/><span style="color:var(--gold);">Vahren</span></span>
+        <span class="proof-block">Cloud AI keeps your chats. Most local AI apps save them in plaintext.<br/><span style="color:var(--gold);">Vahren does neither.</span></span>
       </h1>
       <p class="everyday-only">
-        Ask AI anything privately, switch to RAM-only Ephemeral Chat whenever you want zero trace on disk, and keep your notes, PDFs, and voice memos inside one sovereign digital home for Mac and iPhone that opens in a second to Touch ID or Face ID. Runs on your own silicon (zero cloud logs, zero training, zero vendor keys), syncs end-to-end encrypted or backs up automatically to your own local drive.
+        Offline AI on your Mac and iPhone with no account and no company servers. Close a chat so nothing is saved to your vault, or lock your history behind Face ID, Touch ID, or your passphrase, with no key held by us. Open-source and free to inspect.
       </p>
       <p class="proof-block">
-        Post-<em>U.S. v. Heppner</em> (Feb 2026), cloud AI prompts carry zero automatic courtroom privilege and remain discoverable on vendor servers. <strong>Vahren</strong> pairs a first-class encrypted multi-turn Private AI Chat workspace (<code>VHRNCHAT1</code> stored in 512B-padded <code>XChaCha20-Poly1305</code> SQLite rows, plus true RAM-only <strong>Ephemeral Chat</strong> with zero SQLite writes, bundled signed Metal <code>llama-server</code> with immutable Hugging Face commit-SHA + compiled-in SHA-256 <code>Qwen3</code> weights, Apple Foundation Models on macOS 26+ &amp; iOS 26+, Home Box LAN GPU offload, volatile in-RAM Vault &amp; PDF RAG, and offline ChatGPT/Claude importers) with zero-cloud rolling Local Folder Auto-Backup, deterministic Mac &lt;-&gt; iPhone E2EE sync, and a <code>#![forbid(unsafe_code)]</code> NIST Category 5 Rust core (<code>FIPS 203 ML-KEM-1024</code>, <code>FIPS 205 SLH-DSA</code>, zero legacy RSA).
+        Once your Mac is logged in, FileVault is already open and most local AI apps leave plaintext chat logs readable by Spotlight, Time Machine, and local coding agents. <strong>Vahren</strong> (Apache-2.0, pre-audit) runs SHA-pinned open-weight models via bundled Apple-notarized Metal <code>llama-server</code> (or connects to Ollama, LM Studio, or custom <code>.gguf</code>), skips database writes in ephemeral mode (does not defeat OS swap or a live rootkit), and encrypts saved history in SQLite as 512 B padded <code>XChaCha20-Poly1305</code> records with idle lock, unlocked by an <code>Argon2id</code> passphrase or a macOS Data Protection Keychain (<code>.biometryCurrentSet</code>) KEK.
       </p>
       <div class="hero-cta">
         <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.15.0/Vahren-v0.15.0-macos-arm64.dmg">
@@ -658,7 +658,7 @@
         </a>
       </div>
       <p style="margin:10px auto 0;max-width:780px;font-size:12.5px;color:var(--text-muted);text-align:center;">
-        Apple-notarized .dmg with built-in Metal AI engine (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · Native iOS app (<code>v1.8.0</code> Build 10) · <a class="inline-link" href="./security/">Security &amp; Network Disclosure</a> · <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/security/INTERNAL-SECURITY-REVIEW.md" target="_blank" rel="noopener">Internal Review</a>
+        Apple-notarized .dmg with built-in Metal AI engine (<code>RALL DIGITAL LLC</code>) · <code>brew install --cask ericrall/vahren/vahren</code> · <a class="inline-link" href="https://testflight.apple.com/join/2mt4f4Hs" target="_blank" rel="noopener">iPhone TestFlight (<code>v1.8.0</code> Live)</a> · <a class="inline-link" href="./security/">Security &amp; Pre-Audit Scope</a> · <a class="inline-link" href="./blog/">Engineering Blog</a>
       </p>
       <div class="trust-strip">
         <span>Sovereign · Zero Telemetry</span>
@@ -1159,6 +1159,18 @@
             </div>
           </div>
         </details>
+
+        <div class="card" style="margin-top:28px;border-color:rgba(217,171,84,0.28);">
+          <span class="tag gold">Independent &amp; Open Source · Zero Venture Surveillance</span>
+          <h3>100% Free Core. Supported Like Signal, With Near-Zero Server Cost.</h3>
+          <p>
+            Because Vahren runs on your own Mac, iPhone, and Linux hardware with zero mandatory cloud servers, keeping it free and Apache-2.0 forever requires no ad network, no data monetization, and no paywalled security locks. Development and independent third-party cryptographic audits are funded through public-interest open-source grants (including our <a class="inline-link" href="https://github.com/ericrall/vahren/blob/main/launch/NLNET-NGI0-PROPOSAL.md" target="_blank" rel="noopener">NLnet NGI0 Commons proposal</a>) and voluntary community sponsors.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;">
+            <a class="btn btn-gold" href="https://github.com/sponsors/ericrall" target="_blank" rel="noopener">Sponsor Vahren on GitHub</a>
+            <a class="btn" href="./security/">Inspect Pre-Audit Security Scope</a>
+          </div>
+        </div>
       </div>
     </section>
   </main>
