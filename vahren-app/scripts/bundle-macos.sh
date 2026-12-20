@@ -40,7 +40,7 @@ if [ "$(uname -m)" = "arm64" ] && [ ! -f "$LLAMA_CACHE/llama-${LLAMA_TAG}/llama-
   tar -xzf "$LLAMA_CACHE/$LLAMA_TARBALL" -C "$LLAMA_CACHE"
 fi
 
-echo "Building Vahren v0.15.0 release binaries (desktop + standalone CLI + Home Box node)..."
+echo "Building Vahren v0.16.0 release binaries (desktop + standalone CLI + Home Box node)..."
 (cd "$APP_ROOT" && cargo build --release -p vahren-desktop -p vahren-cli -p vahren-node)
 
 echo "Assembling $BUNDLE_DIR..."
@@ -125,9 +125,9 @@ cat > "$BUNDLE_DIR/Contents/Info.plist" <<'PLIST'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.15.0</string>
+  <string>0.16.0</string>
   <key>CFBundleVersion</key>
-  <string>21</string>
+  <string>22</string>
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>NSHighResolutionCapable</key>

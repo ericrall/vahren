@@ -6,7 +6,14 @@
     <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
     <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
     <language>en-us</language>
-    <lastBuildDate>Fri, 18 Dec 2026 23:20:00 +0000</lastBuildDate>
+    <lastBuildDate>Sun, 20 Dec 2026 17:30:00 +0000</lastBuildDate>
+    <item>
+      <title>Vahren v0.16.0 (macOS) &amp; v1.9.0 (iOS): 1-Scan Mac + iPhone Max Security Onboarding &amp; 2-of-2 Split AI Chats</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.16.0</link>
+      <guid isPermaLink="true">https://github.com/ericrall/vahren/releases/tag/v0.16.0</guid>
+      <pubDate>Sun, 20 Dec 2026 17:30:00 +0000</pubDate>
+      <description>Shipped 1-scan Mac + iPhone Max Security first-vault onboarding, 32-byte keyed-BLAKE3 LAN authentication (X-Vahren-Pair-Auth) verified bit-for-bit across Rust and Swift, deterministic Bonjour DHCP auto-reconnect, and 2-of-2 PBEE splitting extended to saved Private AI Chats with offline local-queue upgrades.</description>
+    </item>
     <item>
       <title>RAM-Only Ephemeral AI Chat, SHA-Pinned Model Weights, and Hardware-Gated Vault Keys in Rust</title>
       <link>https://vahren.rall.digital/blog/ram-only-ai-and-pinned-weights-in-rust/</link>
