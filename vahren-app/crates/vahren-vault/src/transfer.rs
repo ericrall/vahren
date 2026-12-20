@@ -39,6 +39,8 @@ pub struct TransferredVaultBundle {
     pub secondary_root_b64: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub relay_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pairing_auth_key_hex: Option<String>,
     pub entries: Vec<TransferredEntry>,
 }
 
@@ -53,9 +55,17 @@ impl TransferredVaultBundle {
             primary_root_b64: base64_encode_std(primary_root),
             secondary_root_b64: secondary_root.map(|s| base64_encode_std(s)),
             relay_url,
+            pairing_auth_key_hex: None,
             entries,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ClaimedCompanionInfo {
+    pub companion_id: String,
+    pub companion_name: String,
+    pub presence_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,12 +82,20 @@ pub struct DeviceTransferOffer {
 pub struct DeviceTransferStatus {
     pub active: bool,
     pub claimed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed_companion: Option<ClaimedCompanionInfo>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TransferClaimRequest {
     session_id: String,
     proof_hex: String,
+    #[serde(default)]
+    companion_id: Option<String>,
+    #[serde(default)]
+    companion_name: Option<String>,
+    #[serde(default)]
+    presence_url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -86,11 +104,13 @@ struct TransferClaimResponse {
     ciphertext_b64: String,
 }
 
-/// Running handle for a single-use, time-bounded local Wi-Fi transfer server.
+/// Running handle for a single-use, time-bounded local Wi-Fi transfer or onboarding link server.
 /// Automatically stops and scrubs ephemeral key material on drop or claim.
 pub struct LocalTransferServerHandle {
     stop_flag: Arc<AtomicBool>,
     claimed_flag: Arc<AtomicBool>,
+    claimed_companion: Arc<Mutex<Option<ClaimedCompanionInfo>>>,
+    pairing_auth_key_hex: Option<Zeroizing<String>>,
     pub offer: DeviceTransferOffer,
 }
 
@@ -107,10 +127,19 @@ impl LocalTransferServerHandle {
         !self.stop_flag.load(Ordering::SeqCst) && !self.claimed_flag.load(Ordering::SeqCst)
     }
 
+    pub fn claimed_companion(&self) -> Option<ClaimedCompanionInfo> {
+        self.claimed_companion.lock().ok().and_then(|g| g.clone())
+    }
+
+    pub fn pairing_auth_key_hex(&self) -> Option<String> {
+        self.pairing_auth_key_hex.as_ref().map(|z| z.to_string())
+    }
+
     pub fn status(&self) -> DeviceTransferStatus {
         DeviceTransferStatus {
             active: self.is_active(),
             claimed: self.is_claimed(),
+            claimed_companion: self.claimed_companion(),
         }
     }
 }
@@ -126,6 +155,32 @@ pub fn start_local_transfer_server(
     bundle: TransferredVaultBundle,
     ttl_secs: u64,
     override_host: Option<&str>,
+) -> Result<LocalTransferServerHandle, String> {
+    start_session_server(bundle, ttl_secs, override_host, "transfer", None)
+}
+
+/// Starts a unified 1-scan Max Security onboarding session (`vahren://pair-max?...`):
+/// generates a fresh 256-bit `pairing_auth_key` embedded inside the encrypted bundle so
+/// iPhone receives vault roots + LAN auth secret and returns its Bonjour presence endpoint
+/// in a single scan.
+pub fn start_onboarding_phone_link_server(
+    mut bundle: TransferredVaultBundle,
+    ttl_secs: u64,
+    override_host: Option<&str>,
+) -> Result<LocalTransferServerHandle, String> {
+    let mut auth_key = Zeroizing::new([0u8; 32]);
+    OsRng.fill_bytes(&mut *auth_key);
+    let auth_hex = Zeroizing::new(hex::encode(*auth_key));
+    bundle.pairing_auth_key_hex = Some(auth_hex.to_string());
+    start_session_server(bundle, ttl_secs, override_host, "pair-max", Some(auth_hex))
+}
+
+fn start_session_server(
+    bundle: TransferredVaultBundle,
+    ttl_secs: u64,
+    override_host: Option<&str>,
+    uri_verb: &str,
+    pairing_auth_key_hex: Option<Zeroizing<String>>,
 ) -> Result<LocalTransferServerHandle, String> {
     let entry_count = bundle.entries.len();
     let encoded_bundle = Zeroizing::new(
@@ -155,7 +210,7 @@ pub fn start_local_transfer_server(
     let endpoint_url = format!("http://{host}:{port}");
     let key_b64url = base64_encode_url_nopad(&*transfer_key);
     let uri = format!(
-        "vahren://transfer?url={}&sid={}&k={}",
+        "vahren://{uri_verb}?url={}&sid={}&k={}",
         percent_encode_query(&endpoint_url),
         session_id,
         key_b64url
@@ -164,10 +219,12 @@ pub fn start_local_transfer_server(
 
     let stop_flag = Arc::new(AtomicBool::new(false));
     let claimed_flag = Arc::new(AtomicBool::new(false));
+    let claimed_companion: Arc<Mutex<Option<ClaimedCompanionInfo>>> = Arc::new(Mutex::new(None));
     let payload_slot = Arc::new(Mutex::new(Some(encoded_bundle)));
 
     let bg_stop = stop_flag.clone();
     let bg_claimed = claimed_flag.clone();
+    let bg_companion = claimed_companion.clone();
     let bg_sid = session_id.clone();
     let bg_deadline = Instant::now() + Duration::from_secs(ttl_secs);
 
@@ -183,6 +240,7 @@ pub fn start_local_transfer_server(
                         &bg_sid,
                         &transfer_key,
                         &payload_slot,
+                        &bg_companion,
                         &bg_claimed,
                         &bg_stop,
                     );
@@ -202,6 +260,8 @@ pub fn start_local_transfer_server(
     Ok(LocalTransferServerHandle {
         stop_flag,
         claimed_flag,
+        claimed_companion,
+        pairing_auth_key_hex,
         offer: DeviceTransferOffer {
             uri,
             qr_svg,
@@ -218,6 +278,7 @@ fn handle_claim_connection(
     session_id: &str,
     transfer_key: &[u8; 32],
     payload_slot: &Arc<Mutex<Option<Zeroizing<Vec<u8>>>>>,
+    claimed_companion: &Arc<Mutex<Option<ClaimedCompanionInfo>>>,
     claimed_flag: &Arc<AtomicBool>,
     stop_flag: &Arc<AtomicBool>,
 ) {
@@ -276,7 +337,7 @@ fn handle_claim_connection(
         }
     }
 
-    if method != "POST" || path != "/v1/transfer/claim" {
+    if method != "POST" || (path != "/v1/transfer/claim" && path != "/v1/onboard/claim") {
         write_http(&mut stream, 404, "text/plain", b"Not found");
         return;
     }
@@ -324,6 +385,24 @@ fn handle_claim_connection(
         write_http(&mut stream, 500, "text/plain", b"Encryption error");
         return;
     };
+
+    if let Some(url) = req.presence_url.filter(|u| !u.trim().is_empty()) {
+        let cid = req
+            .companion_id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "iphone-key".to_string());
+        let cname = req
+            .companion_name
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| format!("Vahren-{cid}"));
+        if let Ok(mut guard) = claimed_companion.lock() {
+            *guard = Some(ClaimedCompanionInfo {
+                companion_id: cid,
+                companion_name: cname,
+                presence_url: url,
+            });
+        }
+    }
 
     let resp = TransferClaimResponse {
         nonce_b64: base64_encode_std(&nonce),

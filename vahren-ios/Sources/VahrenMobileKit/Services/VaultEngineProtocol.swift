@@ -67,4 +67,9 @@ public protocol VaultEngineProtocol: Sendable {
     func getPresenceSlot(slotHex: String) async throws -> Data?
     func deletePresenceSlot(slotHex: String) async throws -> Bool
     func presenceSlotCount() async -> Int
+    func getPairingAuthKey() async -> Data?
+    func setPairingAuthKey(_ key: Data?) async throws
+    func currentCompanionId() async -> String?
+    func setCompanionId(_ id: String) async throws
+    func getOrCreateCompanionId() async throws -> String
 }

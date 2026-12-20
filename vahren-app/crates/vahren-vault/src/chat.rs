@@ -106,6 +106,8 @@ pub struct ChatThreadSummary {
     pub pinned_count: usize,
     pub tags: Vec<String>,
     pub trashed_at: Option<u64>,
+    #[serde(default)]
+    pub pbee_sealed: bool,
 }
 
 /// Complete decrypted thread returned when the user opens a single conversation.
@@ -117,6 +119,8 @@ pub struct ChatThreadView {
     pub updated_at: u64,
     pub tags: Vec<String>,
     pub trashed_at: Option<u64>,
+    #[serde(default)]
+    pub pbee_sealed: bool,
     pub payload: ChatThreadPayload,
 }
 
@@ -256,6 +260,7 @@ pub fn summarize_chat_record(rec: &JournalRecord, redact_preview: bool) -> ChatT
         pinned_count: payload.pinned_record_ids.len(),
         tags: visible_tags,
         trashed_at: rec.trashed_at,
+        pbee_sealed: rec.pbee_sealed,
     }
 }
 
@@ -275,6 +280,7 @@ pub fn view_chat_record(rec: &JournalRecord) -> ChatThreadView {
         updated_at: rec.updated_at,
         tags: visible_tags,
         trashed_at: rec.trashed_at,
+        pbee_sealed: rec.pbee_sealed,
         payload,
     }
 }

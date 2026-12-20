@@ -21,11 +21,13 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(target_os = "macos")]
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 
 use vahren_core::pbee::{
     EphemeralHandle, NodeShare, PresenceProof, TokenShare, pbee_materialize, pbee_split,
@@ -42,6 +44,7 @@ const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(800);
 const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REMOTE_SHARE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap
+pub const PAIR_AUTH_MAX_SKEW_SECS: u64 = 60;
 pub const BONJOUR_PBEE_SERVICE_TYPE: &str = "_vahren-pbee._tcp";
 
 /// A nearby iPhone Mac Key or self-hosted `vahren-node` discovered over Bonjour (`_vahren-pbee._tcp`).
@@ -59,20 +62,30 @@ pub struct DiscoveredCompanion {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresenceTarget<'a> {
     /// Zero-dongle Home Box (`vahren-node`) or local iPhone Companion endpoint (`http://host:port`).
-    RemoteEndpoint(&'a str),
+    RemoteEndpoint {
+        url: &'a str,
+        auth_key: Option<[u8; 32]>,
+    },
     /// Optional mounted external drive or air-gapped folder.
     LocalDir(&'a Path),
 }
 
 impl<'a> PresenceTarget<'a> {
     pub fn parse(raw: &'a str) -> Result<Self, String> {
+        Self::parse_with_auth(raw, None)
+    }
+
+    pub fn parse_with_auth(raw: &'a str, auth_key: Option<[u8; 32]>) -> Result<Self, String> {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return Err("Presence destination cannot be empty".into());
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             let _ = parse_remote_http_base(trimmed)?;
-            Ok(Self::RemoteEndpoint(trimmed.trim_end_matches('/')))
+            Ok(Self::RemoteEndpoint {
+                url: trimmed.trim_end_matches('/'),
+                auth_key,
+            })
         } else {
             Ok(Self::LocalDir(Path::new(trimmed)))
         }
@@ -80,14 +93,16 @@ impl<'a> PresenceTarget<'a> {
 
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::RemoteEndpoint(_) => "remote",
+            Self::RemoteEndpoint { .. } => "remote",
             Self::LocalDir(_) => "usb",
         }
     }
 
     pub fn is_connected(&self) -> bool {
         match self {
-            Self::RemoteEndpoint(url) => probe_remote_presence(url),
+            Self::RemoteEndpoint { url, auth_key } => {
+                probe_remote_presence_with_auth(url, auth_key.as_ref())
+            }
             Self::LocalDir(dir) => dir.exists() && dir.is_dir(),
         }
     }
@@ -100,11 +115,11 @@ impl<'a> PresenceTarget<'a> {
     ) -> Result<NodeShare, String> {
         match self {
             Self::LocalDir(dir) => pbee_seal_to_token_dir(record_id, aead_ciphertext, dir),
-            Self::RemoteEndpoint(url) => {
+            Self::RemoteEndpoint { url, auth_key } => {
                 let slot_hex = derive_remote_pbee_slot_hex(primary_root, record_id)?;
                 let (node_share, token_share) = pbee_split(aead_ciphertext);
                 let raw = encode_token_share(&token_share);
-                put_remote_token_blob(url, &slot_hex, &raw)?;
+                put_remote_token_blob(url, &slot_hex, &raw, auth_key.as_ref())?;
                 Ok(node_share)
             }
         }
@@ -118,9 +133,9 @@ impl<'a> PresenceTarget<'a> {
     ) -> Result<EphemeralHandle, String> {
         match self {
             Self::LocalDir(dir) => pbee_materialize_from_token_dir(record_id, node_share, dir),
-            Self::RemoteEndpoint(url) => {
+            Self::RemoteEndpoint { url, auth_key } => {
                 let slot_hex = derive_remote_pbee_slot_hex(primary_root, record_id)?;
-                let raw = get_remote_token_blob(url, &slot_hex)?;
+                let raw = get_remote_token_blob(url, &slot_hex, auth_key.as_ref())?;
                 let token_share = decode_token_share(&raw)?;
                 let presence = PresenceProof {
                     uwb_distance_meters: 0.0,
@@ -136,9 +151,9 @@ impl<'a> PresenceTarget<'a> {
     pub fn shred(&self, primary_root: &[u8; 32], record_id: &str) {
         match self {
             Self::LocalDir(dir) => shred_token_share_file(dir, record_id),
-            Self::RemoteEndpoint(url) => {
+            Self::RemoteEndpoint { url, auth_key } => {
                 if let Ok(slot_hex) = derive_remote_pbee_slot_hex(primary_root, record_id) {
-                    let _ = delete_remote_token_blob(url, &slot_hex);
+                    let _ = delete_remote_token_blob(url, &slot_hex, auth_key.as_ref());
                 }
             }
         }
@@ -155,17 +170,71 @@ impl<'a> PresenceTarget<'a> {
                 let present = path.as_ref().map(|p| p.exists()).unwrap_or(false);
                 (present, path.map(|p| p.display().to_string()))
             }
-            Self::RemoteEndpoint(url) => {
+            Self::RemoteEndpoint { url, auth_key } => {
                 let Ok(slot_hex) = derive_remote_pbee_slot_hex(primary_root, record_id) else {
                     return (false, None);
                 };
                 // Probe /v1/health only so inspecting disk proof never triggers a second
                 // per-note physical approval prompt on iPhone Mac Key.
-                let present = probe_remote_presence(url);
+                let present = probe_remote_presence_with_auth(url, auth_key.as_ref());
                 (present, Some(format!("{url}/v1/pbee/{slot_hex}")))
             }
         }
     }
+}
+
+/// Computes the keyed-BLAKE3 authentication tag for LAN companion requests (`X-Vahren-Pair-Auth`).
+/// Shared identically between Rust (`vahren-vault`) and Swift (`LocalPresenceServer.swift`).
+pub fn compute_pair_auth_mac(
+    auth_key: &[u8; 32],
+    method: &str,
+    path: &str,
+    ts_secs: u64,
+    body: &[u8],
+) -> String {
+    let body_sha = hex::encode(Sha256::digest(body));
+    let canonical = format!(
+        "{}\n{}\n{}\n{}",
+        method.to_ascii_uppercase(),
+        path,
+        ts_secs,
+        body_sha
+    );
+    let mut h = blake3::Hasher::new_keyed(auth_key);
+    h.update(b"VAHREN-PAIR-AUTH-v1|");
+    h.update(canonical.as_bytes());
+    hex::encode(h.finalize().as_bytes())
+}
+
+/// Verifies `X-Vahren-Pair-Auth` in constant time with a +/- `PAIR_AUTH_MAX_SKEW_SECS` replay window.
+pub fn verify_pair_auth_mac(
+    auth_key: &[u8; 32],
+    method: &str,
+    path: &str,
+    ts_secs: u64,
+    now_secs: u64,
+    body: &[u8],
+    provided_hex: &str,
+) -> bool {
+    if now_secs.abs_diff(ts_secs) > PAIR_AUTH_MAX_SKEW_SECS {
+        return false;
+    }
+    let expected = compute_pair_auth_mac(auth_key, method, path, ts_secs, body);
+    let provided = provided_hex.trim().to_ascii_lowercase();
+    if expected.len() != provided.len() {
+        return false;
+    }
+    bool::from(expected.as_bytes().ct_eq(provided.as_bytes()))
+}
+
+pub fn parse_pairing_auth_key_hex(raw: &str) -> Option<[u8; 32]> {
+    let bytes = hex::decode(raw.trim()).ok()?;
+    if bytes.len() != 32 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Some(out)
 }
 
 /// Derives an opaque 64-hex-char (256-bit) slot identifier for remote PBEE share storage.
@@ -187,6 +256,10 @@ pub fn normalize_remote_presence_url(raw: &str) -> Result<String, String> {
 }
 
 pub fn probe_remote_presence(base_url: &str) -> bool {
+    probe_remote_presence_with_auth(base_url, None)
+}
+
+pub fn probe_remote_presence_with_auth(base_url: &str, auth_key: Option<&[u8; 32]>) -> bool {
     matches!(
         http_exchange(
             base_url,
@@ -194,11 +267,44 @@ pub fn probe_remote_presence(base_url: &str) -> bool {
             "/v1/health",
             None,
             &[],
+            auth_key,
             PROBE_CONNECT_TIMEOUT,
             PROBE_IO_TIMEOUT,
         ),
         Ok((200, _))
     )
+}
+
+/// Resolves a paired companion endpoint with zero-drift Bonjour auto-reconnect when Wi-Fi DHCP
+/// assigns the paired iPhone a new local IP address.
+pub fn resolve_companion_endpoint(
+    companion_name: Option<&str>,
+    cached_url: &str,
+    auth_key: Option<&[u8; 32]>,
+) -> Result<String, String> {
+    if probe_remote_presence_with_auth(cached_url, auth_key) {
+        return Ok(cached_url.trim().trim_end_matches('/').to_string());
+    }
+    let companions = discover_bonjour_companions();
+    if let Some(target_name) = companion_name
+        && let Some(found) = companions.iter().find(|c| {
+            c.name.eq_ignore_ascii_case(target_name)
+                && probe_remote_presence_with_auth(&c.endpoint_url, auth_key)
+        })
+    {
+        return Ok(found.endpoint_url.clone());
+    }
+    // If paired with an auth key, probe discovered companions (only our paired iPhone passes auth).
+    if auth_key.is_some() {
+        for c in &companions {
+            if probe_remote_presence_with_auth(&c.endpoint_url, auth_key) {
+                return Ok(c.endpoint_url.clone());
+            }
+        }
+    }
+    Err(format!(
+        "Could not reach paired iPhone at {cached_url} or over local Wi-Fi Bonjour. Open Vahren on your iPhone on the same Wi-Fi and tap Reconnect."
+    ))
 }
 
 fn encode_token_share(token: &TokenShare) -> Zeroizing<Vec<u8>> {
@@ -219,18 +325,26 @@ fn decode_token_share(raw: &[u8]) -> Result<TokenShare, String> {
     Ok(TokenShare { pad_share, mac_key })
 }
 
-fn put_remote_token_blob(base_url: &str, slot_hex: &str, blob: &[u8]) -> Result<(), String> {
+fn put_remote_token_blob(
+    base_url: &str,
+    slot_hex: &str,
+    blob: &[u8],
+    auth_key: Option<&[u8; 32]>,
+) -> Result<(), String> {
     let (status, _) = http_exchange(
         base_url,
         "PUT",
         &format!("/v1/pbee/{slot_hex}"),
         Some("application/octet-stream"),
         blob,
+        auth_key,
         SHARE_CONNECT_TIMEOUT,
         SHARE_IO_TIMEOUT,
     )?;
     if status == 200 || status == 201 {
         Ok(())
+    } else if status == 401 {
+        Err("Paired companion rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings.".into())
     } else {
         Err(format!(
             "Remote Home Box / companion rejected PBEE share (HTTP {status})"
@@ -238,24 +352,31 @@ fn put_remote_token_blob(base_url: &str, slot_hex: &str, blob: &[u8]) -> Result<
     }
 }
 
-fn get_remote_token_blob(base_url: &str, slot_hex: &str) -> Result<Zeroizing<Vec<u8>>, String> {
+fn get_remote_token_blob(
+    base_url: &str,
+    slot_hex: &str,
+    auth_key: Option<&[u8; 32]>,
+) -> Result<Zeroizing<Vec<u8>>, String> {
     let (status, body) = http_exchange(
         base_url,
         "GET",
         &format!("/v1/pbee/{slot_hex}"),
         None,
         &[],
+        auth_key,
         SHARE_CONNECT_TIMEOUT,
         SHARE_IO_TIMEOUT,
     )
     .map_err(|e| format!("PresenceAbsent: Remote presence endpoint unreachable ({e})"))?;
     if status == 200 {
         Ok(body)
+    } else if status == 401 {
+        Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401).".into())
     } else if status == 403 {
         Err("PresenceDenied: Request was denied or timed out on your iPhone Mac Key.".into())
     } else if status == 429 {
         Err(
-            "PresenceBusy: Another note approval is already waiting on your iPhone. Approve or deny it first."
+            "PresenceBusy: Another approval is already waiting on your iPhone. Approve or deny it first."
                 .into(),
         )
     } else if status == 404 {
@@ -267,13 +388,18 @@ fn get_remote_token_blob(base_url: &str, slot_hex: &str) -> Result<Zeroizing<Vec
     }
 }
 
-fn delete_remote_token_blob(base_url: &str, slot_hex: &str) -> Result<(), String> {
+fn delete_remote_token_blob(
+    base_url: &str,
+    slot_hex: &str,
+    auth_key: Option<&[u8; 32]>,
+) -> Result<(), String> {
     let (status, _) = http_exchange(
         base_url,
         "DELETE",
         &format!("/v1/pbee/{slot_hex}"),
         None,
         &[],
+        auth_key,
         SHARE_CONNECT_TIMEOUT,
         SHARE_IO_TIMEOUT,
     )?;
@@ -332,12 +458,14 @@ fn parse_remote_http_base(base_url: &str) -> Result<(String, u16, String), Strin
     Ok((host, port, base_path))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn http_exchange(
     base_url: &str,
     method: &str,
     path: &str,
     content_type: Option<&str>,
     body: &[u8],
+    auth_key: Option<&[u8; 32]>,
     connect_timeout: Duration,
     io_timeout: Duration,
 ) -> Result<(u16, Zeroizing<Vec<u8>>), String> {
@@ -363,6 +491,14 @@ fn http_exchange(
     );
     if let Some(ct) = content_type {
         req.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    if let Some(key) = auth_key {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mac = compute_pair_auth_mac(key, method, &full_path, ts, body);
+        req.push_str(&format!("X-Vahren-Pair-Ts: {ts}\r\nX-Vahren-Pair-Auth: {mac}\r\n"));
     }
     req.push_str("\r\n");
 
@@ -527,6 +663,7 @@ fn probe_companion_service_kind(base_url: &str) -> (bool, String) {
         "/v1/health",
         None,
         &[],
+        None,
         PROBE_CONNECT_TIMEOUT,
         PROBE_IO_TIMEOUT,
     ) {
@@ -628,5 +765,30 @@ Lookup Vahren Mac Key._vahren-pbee._tcp.local.
 ";
         let target = parse_dnssd_lookup_target(sample);
         assert_eq!(target, Some(("Erics-iPhone.local".to_string(), 18771)));
+    }
+
+    #[test]
+    fn cross_language_pair_auth_mac_vector_is_deterministic() {
+        let auth_key = [0x42u8; 32];
+        let mac = compute_pair_auth_mac(
+            &auth_key,
+            "PUT",
+            "/v1/pbee/abcdef0123456789",
+            1_797_366_481,
+            b"hello-vahren-pbee",
+        );
+        assert_eq!(
+            mac,
+            "a4919c43c0c636e7c7b29be765eaec84ec5d6864e9998487ff42e40c4d482b2b"
+        );
+        assert!(verify_pair_auth_mac(
+            &auth_key,
+            "PUT",
+            "/v1/pbee/abcdef0123456789",
+            1_797_366_481,
+            1_797_366_500,
+            b"hello-vahren-pbee",
+            &mac,
+        ));
     }
 }

@@ -158,6 +158,36 @@ pub struct RealVaultConfig {
     pub local_backup_dir: Option<String>,
     #[serde(default)]
     pub local_backup_last_utc: Option<String>,
+    /// When true (set automatically by Max Security Phone+Mac onboarding), new notes and saved
+    /// private AI chat threads default to 2-of-2 presence splitting with the paired companion.
+    #[serde(default)]
+    pub default_pbee_split: bool,
+    /// Stable identifier for the paired iPhone companion (persists across Wi-Fi DHCP IP changes).
+    #[serde(default)]
+    pub paired_companion_id: Option<String>,
+    /// Advertised Bonjour service name (`Vahren-<shortId>`) used for automatic DHCP reconnection.
+    #[serde(default)]
+    pub paired_companion_name: Option<String>,
+    /// 32-byte hex-encoded keyed-BLAKE3 shared secret authenticating `/v1/health` and `/v1/pbee/*`.
+    #[serde(default)]
+    pub pairing_auth_key_hex: Option<String>,
+    /// Record IDs saved locally while the paired iPhone was temporarily away, queued for 1-click
+    /// upgrade to 2-of-2 split when the iPhone reconnects.
+    #[serde(default)]
+    pub pending_pbee_upgrade_ids: std::collections::BTreeSet<String>,
+}
+
+impl RealVaultConfig {
+    pub fn pairing_auth_key(&self) -> Option<[u8; 32]> {
+        self.pairing_auth_key_hex
+            .as_deref()
+            .and_then(crate::pbee_remote::parse_pairing_auth_key_hex)
+    }
+
+    pub fn presence_target(&self) -> Option<PresenceTarget<'_>> {
+        let raw = self.pbee_token_dir.as_deref()?;
+        PresenceTarget::parse_with_auth(raw, self.pairing_auth_key()).ok()
+    }
 }
 
 impl Default for RealVaultConfig {
@@ -186,6 +216,11 @@ impl Default for RealVaultConfig {
             shredded_record_ids: BTreeMap::new(),
             local_backup_dir: None,
             local_backup_last_utc: None,
+            default_pbee_split: false,
+            paired_companion_id: None,
+            paired_companion_name: None,
+            pairing_auth_key_hex: None,
+            pending_pbee_upgrade_ids: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -1038,6 +1073,11 @@ impl EncryptedStore {
             cloud_backup_key_fingerprint: None,
             high_isolation_mode: old_cfg.high_isolation_mode,
             shredded_record_ids: BTreeMap::new(),
+            default_pbee_split: old_cfg.default_pbee_split,
+            paired_companion_id: old_cfg.paired_companion_id.clone(),
+            paired_companion_name: old_cfg.paired_companion_name.clone(),
+            pairing_auth_key_hex: old_cfg.pairing_auth_key_hex.clone(),
+            pending_pbee_upgrade_ids: old_cfg.pending_pbee_upgrade_ids.clone(),
         };
 
         // Perform all SQLite mutations atomically inside a single transaction so any crash or
@@ -1124,11 +1164,8 @@ impl EncryptedStore {
                     .execute_batch("COMMIT;")
                     .map_err(|e| format!("Failed committing atomic re-key transaction: {e}"))?;
                 // Clean up obsolete remote presence slots derived under the previous primary_root.
-                if let Some(target) = old_cfg
-                    .pbee_token_dir
-                    .as_deref()
-                    .and_then(|raw| PresenceTarget::parse(raw).ok())
-                    && matches!(target, PresenceTarget::RemoteEndpoint(_))
+                if let Some(target) = old_cfg.presence_target()
+                    && matches!(target, PresenceTarget::RemoteEndpoint { .. })
                 {
                     for old_id in &old_cfg.pbee_record_ids {
                         target.shred(&old_keys.primary_root, old_id);
@@ -1515,19 +1552,18 @@ impl EncryptedStore {
         }
 
         let (stored_blob, aux_tag): (Vec<u8>, [u8; 32]) = if let Some(ref raw) = presence_raw {
-            let target = PresenceTarget::parse(raw)?;
+            let target = PresenceTarget::parse_with_auth(raw, real_cfg.pairing_auth_key())?;
             let node_share = target.seal(&keys.primary_root, &record_id, &aead_ct)?;
             if real_cfg.pbee_record_ids.insert(record_id.clone()) {
+                cfg_dirty = true;
+            }
+            if real_cfg.pending_pbee_upgrade_ids.remove(&record_id) {
                 cfg_dirty = true;
             }
             (node_share.data_share.clone(), node_share.auth_tag)
         } else {
             if keys.mode == VaultMode::Real {
-                if let Some(target) = real_cfg
-                    .pbee_token_dir
-                    .as_deref()
-                    .and_then(|raw| PresenceTarget::parse(raw).ok())
-                {
+                if let Some(target) = real_cfg.presence_target() {
                     target.shred(&keys.primary_root, &record_id);
                 }
                 if real_cfg.pbee_record_ids.remove(&record_id) {
@@ -1580,10 +1616,7 @@ impl EncryptedStore {
         };
 
         let real_cfg = self.load_real_config(keys)?;
-        let presence_target = real_cfg
-            .pbee_token_dir
-            .as_deref()
-            .and_then(|raw| PresenceTarget::parse(raw).ok());
+        let presence_target = real_cfg.presence_target();
         let is_pbee = real_cfg.pbee_record_ids.contains(&row.id);
         let chamber_key = keys.chamber_key(chamber);
         let rec = decrypt_row(&row, &chamber_key, &keys.primary_root, is_pbee, presence_target)?;
@@ -1598,10 +1631,7 @@ impl EncryptedStore {
         let bucket_tag = keys.chamber_bucket_tag(chamber);
         let chamber_key = keys.chamber_key(chamber);
         let real_cfg = self.load_real_config(keys)?;
-        let presence_target = real_cfg
-            .pbee_token_dir
-            .as_deref()
-            .and_then(|raw| PresenceTarget::parse(raw).ok());
+        let presence_target = real_cfg.presence_target();
         let token_dir_connected = presence_target
             .as_ref()
             .map(|t| t.is_connected())
@@ -1678,10 +1708,7 @@ impl EncryptedStore {
 
         let bucket_tag = keys.chamber_bucket_tag(chamber);
         let chamber_key = keys.chamber_key(chamber);
-        let presence_target = real_cfg
-            .pbee_token_dir
-            .as_deref()
-            .and_then(|raw| PresenceTarget::parse(raw).ok());
+        let presence_target = real_cfg.presence_target();
         let token_dir_connected = presence_target
             .as_ref()
             .map(|t| t.is_connected())
@@ -1818,14 +1845,11 @@ impl EncryptedStore {
             );
             if keys.mode == VaultMode::Real {
                 let mut cfg = self.load_real_config(keys)?;
-                if let Some(target) = cfg
-                    .pbee_token_dir
-                    .as_deref()
-                    .and_then(|raw| PresenceTarget::parse(raw).ok())
-                {
+                if let Some(target) = cfg.presence_target() {
                     target.shred(&keys.primary_root, record_id);
                 }
                 cfg.pbee_record_ids.remove(record_id);
+                cfg.pending_pbee_upgrade_ids.remove(record_id);
                 cfg.shredded_record_ids
                     .insert(record_id.to_string(), unix_timestamp_secs());
                 self.save_real_config(keys, &cfg)?;
@@ -2343,9 +2367,7 @@ impl EncryptedStore {
         let pbee_sealed = real_cfg.pbee_record_ids.contains(&row.id);
         let (token_file_present, token_location) = if pbee_sealed {
             real_cfg
-                .pbee_token_dir
-                .as_deref()
-                .and_then(|raw| PresenceTarget::parse(raw).ok())
+                .presence_target()
                 .map(|target| target.inspect_location(&keys.primary_root, &row.id))
                 .unwrap_or((false, None))
         } else {

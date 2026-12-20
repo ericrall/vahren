@@ -897,4 +897,232 @@ struct SanctuaryStoreTests {
         #expect(imported.title == "Edited Strictly Offline")
         #expect(storeB.journalEntries.count == 1)
     }
+
+    @Test("Keyed-BLAKE3 LAN auth rejects missing, tampered, and stale requests with 401 and accepts valid signed requests")
+    func keyedBlake3LanAuthEnforces401AndAcceptsSignedMac() async throws {
+        let authKey = Data(repeating: 0x42, count: 32)
+        let body = Data("hello-vahren-pbee".utf8)
+        let mac = LocalPresenceServer.computePairAuthMAC(
+            authKey: authKey,
+            method: "PUT",
+            path: "/v1/pbee/abcdef0123456789",
+            timestampSeconds: 1_797_366_481,
+            body: body
+        )
+        #expect(mac == "a4919c43c0c636e7c7b29be765eaec84ec5d6864e9998487ff42e40c4d482b2b")
+        #expect(LocalPresenceServer.verifyPairAuthMAC(
+            authKey: authKey,
+            method: "PUT",
+            path: "/v1/pbee/abcdef0123456789",
+            timestampHeader: "1797366481",
+            macHeader: mac,
+            body: body,
+            nowSeconds: 1_797_366_500
+        ))
+        // Stale (>60s skew) rejected
+        #expect(!LocalPresenceServer.verifyPairAuthMAC(
+            authKey: authKey,
+            method: "PUT",
+            path: "/v1/pbee/abcdef0123456789",
+            timestampHeader: "1797366481",
+            macHeader: mac,
+            body: body,
+            nowSeconds: 1_797_366_600
+        ))
+        // Tampered body rejected
+        #expect(!LocalPresenceServer.verifyPairAuthMAC(
+            authKey: authKey,
+            method: "PUT",
+            path: "/v1/pbee/abcdef0123456789",
+            timestampHeader: "1797366481",
+            macHeader: mac,
+            body: Data("tampered".utf8),
+            nowSeconds: 1_797_366_500
+        ))
+
+        // Live loopback LocalPresenceServer with pairingAuthKey configured
+        let engine = InMemoryVaultEngine()
+        try await engine.createSanctuary(passphrase: "lan-auth-test-2026")
+        let server = LocalPresenceServer(engine: engine)
+        let port = try await server.start(
+            port: 0,
+            advertiseBonjour: false,
+            serviceName: "Vahren-test42",
+            pairingAuthKey: authKey
+        )
+        defer { server.stop() }
+
+        let healthURL = URL(string: "http://127.0.0.1:\(port)/v1/health")!
+        // 1. Missing headers -> 401 Unauthorized
+        let (_, unauthResp) = try await URLSession.shared.data(from: healthURL)
+        #expect((unauthResp as? HTTPURLResponse)?.statusCode == 401)
+
+        // 2. Wrong MAC -> 401 Unauthorized
+        var badReq = URLRequest(url: healthURL)
+        let nowTs = Int64(Date().timeIntervalSince1970)
+        badReq.setValue("\(nowTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        badReq.setValue(String(repeating: "0", count: 64), forHTTPHeaderField: "X-Vahren-Pair-Auth")
+        let (_, badResp) = try await URLSession.shared.data(for: badReq)
+        #expect((badResp as? HTTPURLResponse)?.statusCode == 401)
+
+        // 3. Stale timestamp -> 401 Unauthorized
+        let staleTs = nowTs - 120
+        let staleMac = LocalPresenceServer.computePairAuthMAC(
+            authKey: authKey,
+            method: "GET",
+            path: "/v1/health",
+            timestampSeconds: staleTs,
+            body: Data()
+        )
+        var staleReq = URLRequest(url: healthURL)
+        staleReq.setValue("\(staleTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        staleReq.setValue(staleMac, forHTTPHeaderField: "X-Vahren-Pair-Auth")
+        let (_, staleResp) = try await URLSession.shared.data(for: staleReq)
+        #expect((staleResp as? HTTPURLResponse)?.statusCode == 401)
+
+        // 4. Valid signed GET /v1/health -> 200 OK
+        let validMac = LocalPresenceServer.computePairAuthMAC(
+            authKey: authKey,
+            method: "GET",
+            path: "/v1/health",
+            timestampSeconds: nowTs,
+            body: Data()
+        )
+        var okReq = URLRequest(url: healthURL)
+        okReq.setValue("\(nowTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        okReq.setValue(validMac, forHTTPHeaderField: "X-Vahren-Pair-Auth")
+        let (_, okResp) = try await URLSession.shared.data(for: okReq)
+        #expect((okResp as? HTTPURLResponse)?.statusCode == 200)
+
+        // 5. Valid signed PUT & GET /v1/pbee/{slot} -> 201 Created then 200 OK
+        let slotHex = String(repeating: "ab", count: 16)
+        let tokenBlob = vahrenTokenShareMagic + Data(repeating: 0x55, count: 64)
+        let slotPath = "/v1/pbee/\(slotHex)"
+        let slotURL = URL(string: "http://127.0.0.1:\(port)\(slotPath)")!
+        var putReq = URLRequest(url: slotURL)
+        putReq.httpMethod = "PUT"
+        putReq.httpBody = tokenBlob
+        putReq.setValue("\(nowTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        putReq.setValue(
+            LocalPresenceServer.computePairAuthMAC(
+                authKey: authKey,
+                method: "PUT",
+                path: slotPath,
+                timestampSeconds: nowTs,
+                body: tokenBlob
+            ),
+            forHTTPHeaderField: "X-Vahren-Pair-Auth"
+        )
+        let (_, putResp) = try await URLSession.shared.data(for: putReq)
+        #expect((putResp as? HTTPURLResponse)?.statusCode == 201)
+
+        var getReq = URLRequest(url: slotURL)
+        getReq.setValue("\(nowTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        getReq.setValue(
+            LocalPresenceServer.computePairAuthMAC(
+                authKey: authKey,
+                method: "GET",
+                path: slotPath,
+                timestampSeconds: nowTs,
+                body: Data()
+            ),
+            forHTTPHeaderField: "X-Vahren-Pair-Auth"
+        )
+        let (fetched, getResp) = try await URLSession.shared.data(for: getReq)
+        #expect((getResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect(fetched == tokenBlob)
+    }
+
+    @Test("Unified 1-scan vahren://pair-max onboarding claims vault, persists auth key across lock/unlock, and enforces LAN auth")
+    func unifiedPairMaxOnboardingPersistsAuthKeyAndStartsBridge() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "vahren-pairmax-test-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let macRoot = Data(repeating: 0x3C, count: 32)
+        let macSecondary = Data(repeating: 0x7A, count: 32)
+        let authKey = Data(repeating: 0x99, count: 32)
+        let authKeyHex = authKey.map { String(format: "%02x", $0) }.joined()
+        let bundle = TransferredVaultBundle(
+            primaryRoot: macRoot,
+            secondaryRoot: macSecondary,
+            relayURL: nil,
+            entries: [
+                JournalEntry(
+                    id: "mac-note-1",
+                    chamber: .myJournal,
+                    title: "Created on Mac",
+                    body: "Linked to iPhone in 1 scan for Max Security."
+                )
+            ],
+            pairingAuthKeyHex: authKeyHex
+        )
+
+        let server = LocalTransferServer()
+        let offer = try await server.start(
+            bundle: bundle,
+            ttlSeconds: 60,
+            port: 0,
+            overrideHost: "127.0.0.1",
+            pairMax: true
+        )
+        defer { server.stop() }
+        #expect(LocalTransferClient.isPairMaxURI(offer.uri))
+
+        let vaultFile = tempDir.appending(path: "paired-iphone.vhrn")
+        let engine = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        let store = SanctuaryStore(engine: engine)
+        defer {
+            store.stopMacPresenceBridge()
+            store.protectionLevel = .everyday
+        }
+
+        let linked = await store.claimMaxSecurityMacLink(
+            uri: offer.uri,
+            enableBiometrics: false,
+            bridgePort: 0,
+            overrideHost: "127.0.0.1"
+        )
+        #expect(linked == true)
+        #expect(store.isUnlocked == true)
+        #expect(store.isMaxSecurityLinked == true)
+        #expect(store.isMacBridgeRunning == true)
+        #expect(store.protectionLevel == .pairedPhone)
+        #expect(store.requirePerNoteApproval == true)
+        #expect(store.journalEntries.count == 1)
+        let serviceName = try #require(store.companionServiceName)
+        #expect(serviceName.hasPrefix("Vahren-"))
+
+        // Verify the live bridge rejects unauthenticated LAN requests with 401 and accepts valid MAC with 200
+        let bridgeBase = try #require(store.macBridgeURL)
+        let healthURL = URL(string: "\(bridgeBase)/v1/health")!
+        let (_, unauthResp) = try await URLSession.shared.data(from: healthURL)
+        #expect((unauthResp as? HTTPURLResponse)?.statusCode == 401)
+
+        let nowTs = Int64(Date().timeIntervalSince1970)
+        var signedReq = URLRequest(url: healthURL)
+        signedReq.setValue("\(nowTs)", forHTTPHeaderField: "X-Vahren-Pair-Ts")
+        signedReq.setValue(
+            LocalPresenceServer.computePairAuthMAC(
+                authKey: authKey,
+                method: "GET",
+                path: "/v1/health",
+                timestampSeconds: nowTs,
+                body: Data()
+            ),
+            forHTTPHeaderField: "X-Vahren-Pair-Auth"
+        )
+        let (_, signedResp) = try await URLSession.shared.data(for: signedReq)
+        #expect((signedResp as? HTTPURLResponse)?.statusCode == 200)
+
+        // Lock and reopen from disk to prove pairingAuthKey + companionId persisted inside the encrypted vault
+        await store.lock()
+        let reopenedEngine = CryptoKitVaultEngine(fileURL: vaultFile, kdfIterations: 2_000)
+        try await reopenedEngine.unlockWithRootKey(macRoot)
+        let persistedKey = await reopenedEngine.getPairingAuthKey()
+        let persistedCid = await reopenedEngine.currentCompanionId()
+        #expect(persistedKey == authKey)
+        #expect("Vahren-\(persistedCid ?? "")" == serviceName)
+    }
 }

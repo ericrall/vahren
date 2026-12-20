@@ -73,6 +73,9 @@ public final class SanctuaryStore {
     public private(set) var isMacBridgeRunning = false
     public private(set) var macBridgeURL: String?
     public private(set) var presenceSlotCount = 0
+    public private(set) var isMaxSecurityLinked = false
+    public private(set) var companionServiceName: String?
+    public var showLinkMacOnboardingSheet = false
     /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
     /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
     public var requirePerNoteApproval = true
@@ -232,6 +235,10 @@ public final class SanctuaryStore {
                 }
             }
             await reloadChambers()
+            isMaxSecurityLinked = await engine.getPairingAuthKey() != nil
+            if !coldSanctuaryMode && !isMaxSecurityLinked {
+                showLinkMacOnboardingSheet = true
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -267,6 +274,10 @@ public final class SanctuaryStore {
             isUnlocked = true
             activeMode = .real
             await reloadChambers()
+            isMaxSecurityLinked = await engine.getPairingAuthKey() != nil
+            if !coldSanctuaryMode && !isMaxSecurityLinked {
+                showLinkMacOnboardingSheet = true
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -301,6 +312,13 @@ public final class SanctuaryStore {
             hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
+            let hasPairKey = await engine.getPairingAuthKey() != nil
+            isMaxSecurityLinked = (activeMode == .real) && hasPairKey
+            if activeMode == .real && isMaxSecurityLinked && !coldSanctuaryMode && !isMacBridgeRunning {
+                Task { [weak self] in
+                    await self?.startMacPresenceBridge()
+                }
+            }
             if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
                 Task { [weak self] in
                     await self?.syncICloudDriveNow(silent: true)
@@ -323,6 +341,12 @@ public final class SanctuaryStore {
             hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
+            isMaxSecurityLinked = await engine.getPairingAuthKey() != nil
+            if isMaxSecurityLinked && !coldSanctuaryMode && !isMacBridgeRunning {
+                Task { [weak self] in
+                    await self?.startMacPresenceBridge()
+                }
+            }
             if icloudSyncEnabled && !coldSanctuaryMode {
                 Task { [weak self] in
                     await self?.syncICloudDriveNow(silent: true)
@@ -362,6 +386,9 @@ public final class SanctuaryStore {
         await engine.lock()
         isUnlocked = false
         activeMode = .real
+        isMaxSecurityLinked = false
+        companionServiceName = nil
+        showLinkMacOnboardingSheet = false
         chatStreamTask?.cancel()
         chatStreamTask = nil
         backgroundICloudSyncTask?.cancel()
@@ -528,9 +555,14 @@ public final class SanctuaryStore {
         }
         errorMessage = nil
         do {
+            let cid = try await engine.getOrCreateCompanionId()
+            let serviceName = "Vahren-\(cid)"
+            let authKey = await engine.getPairingAuthKey()
             let boundPort = try await presenceServer.start(
                 port: port,
                 advertiseBonjour: true,
+                serviceName: serviceName,
+                pairingAuthKey: authKey,
                 onSlotChange: { [weak self] in
                     Task { @MainActor [weak self] in
                         await self?.refreshPresenceSlotCount()
@@ -542,6 +574,8 @@ public final class SanctuaryStore {
             )
             let ip = LocalPresenceServer.localWiFiIPv4Address()
             macBridgeURL = "http://\(ip):\(boundPort)"
+            companionServiceName = serviceName
+            isMaxSecurityLinked = (authKey != nil)
             isMacBridgeRunning = true
             await refreshPresenceSlotCount()
         } catch {
@@ -858,7 +892,11 @@ public final class SanctuaryStore {
     }
 
     /// Claims a single-use local Wi-Fi transfer from an existing iPhone or Mac `Vahren.app`.
+    /// Automatically upgrades `vahren://pair-max?...` QR codes into full Max Security 2-of-2 linking.
     public func claimLocalDeviceTransfer(uri: String, enableBiometrics: Bool = true) async -> Bool {
+        if LocalTransferClient.isPairMaxURI(uri) {
+            return await claimMaxSecurityMacLink(uri: uri, enableBiometrics: enableBiometrics)
+        }
         guard !coldSanctuaryMode else {
             errorMessage = "Blocked in Cold Sanctuary Mode. Use Optical Air-Gap QR instead of local Wi-Fi."
             return false
@@ -871,12 +909,22 @@ public final class SanctuaryStore {
             let bundle = try await transferClient.claim(uriString: uri)
             let rootKey = try bundle.decodedPrimaryRoot()
             let entries = bundle.entries.map { $0.toJournalEntry() }
-            try await engine.importVault(
-                rootKey: rootKey,
-                entries: entries,
-                relayURL: bundle.relayURL,
-                passphrase: nil
-            )
+            if let secondaryRoot = bundle.decodedSecondaryRoot() {
+                try await engine.importVaultWithRoots(
+                    primaryRoot: rootKey,
+                    secondaryRoot: secondaryRoot,
+                    entries: entries,
+                    relayURL: bundle.relayURL,
+                    passphrase: nil
+                )
+            } else {
+                try await engine.importVault(
+                    rootKey: rootKey,
+                    entries: entries,
+                    relayURL: bundle.relayURL,
+                    passphrase: nil
+                )
+            }
             await finalizeImportedVault(
                 rootKey: rootKey,
                 importedRelayURL: bundle.relayURL,
@@ -884,6 +932,107 @@ public final class SanctuaryStore {
                 enableBiometrics: enableBiometrics
             )
             statusMessage = "Linked vault cleanly (\(entries.count) notes transferred)."
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Unified 1-scan Max Security Mac link (`vahren://pair-max?...`):
+    /// starts the local presence listener first so Mac receives iPhone's live LAN endpoint,
+    /// claims the encrypted vault + 32-byte keyed-BLAKE3 pairing secret, seals the vault behind
+    /// biometrics, and activates authenticated 2-of-2 Mac Key presence in one atomic flow.
+    public func claimMaxSecurityMacLink(
+        uri: String,
+        enableBiometrics: Bool = true,
+        bridgePort: UInt16 = 18771,
+        overrideHost: String? = nil
+    ) async -> Bool {
+        guard !coldSanctuaryMode else {
+            errorMessage = "Blocked in Cold Sanctuary Mode. Use Optical Air-Gap QR instead of local Wi-Fi."
+            return false
+        }
+        errorMessage = nil
+        statusMessage = nil
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+
+        do {
+            let existingCid = await engine.currentCompanionId()
+            let cid = existingCid ?? String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
+            let serviceName = "Vahren-\(cid)"
+
+            // Start presence listener first so we can send Mac our exact bound port and Wi-Fi IP
+            let boundPort = try await presenceServer.start(
+                port: bridgePort,
+                advertiseBonjour: true,
+                serviceName: serviceName,
+                pairingAuthKey: nil,
+                onSlotChange: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        await self?.refreshPresenceSlotCount()
+                    }
+                },
+                approvalHandler: { [weak self] slotHex in
+                    await self?.requestPerNoteApproval(slotHex: slotHex) ?? .denied
+                }
+            )
+            let host = overrideHost ?? LocalPresenceServer.localWiFiIPv4Address()
+            let presenceURL = "http://\(host):\(boundPort)"
+
+            let bundle: TransferredVaultBundle
+            do {
+                bundle = try await transferClient.claim(
+                    uriString: uri,
+                    companionId: cid,
+                    companionName: serviceName,
+                    presenceURL: presenceURL
+                )
+            } catch {
+                presenceServer.stop()
+                throw error
+            }
+
+            let rootKey = try bundle.decodedPrimaryRoot()
+            let entries = bundle.entries.map { $0.toJournalEntry() }
+            if let secondaryRoot = bundle.decodedSecondaryRoot() {
+                try await engine.importVaultWithRoots(
+                    primaryRoot: rootKey,
+                    secondaryRoot: secondaryRoot,
+                    entries: entries,
+                    relayURL: bundle.relayURL,
+                    passphrase: nil
+                )
+            } else {
+                try await engine.importVault(
+                    rootKey: rootKey,
+                    entries: entries,
+                    relayURL: bundle.relayURL,
+                    passphrase: nil
+                )
+            }
+
+            let authKey = bundle.decodedPairingAuthKey()
+            try await engine.setCompanionId(cid)
+            try await engine.setPairingAuthKey(authKey)
+            presenceServer.updatePairingAuthKey(authKey)
+
+            await finalizeImportedVault(
+                rootKey: rootKey,
+                importedRelayURL: bundle.relayURL,
+                hasPassphrase: await engine.hasPassphrase(),
+                enableBiometrics: enableBiometrics
+            )
+            protectionLevel = .pairedPhone
+            requirePerNoteApproval = true
+            companionServiceName = serviceName
+            macBridgeURL = presenceURL
+            isMacBridgeRunning = true
+            isMaxSecurityLinked = (authKey != nil)
+            showLinkMacOnboardingSheet = false
+            await refreshPresenceSlotCount()
+            statusMessage = "Max Security Active · Linked to Your Mac"
             return true
         } catch {
             errorMessage = error.localizedDescription

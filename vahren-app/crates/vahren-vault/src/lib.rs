@@ -86,6 +86,14 @@ pub struct VaultStatus {
     pub has_recovery_kit: bool,
     pub has_passphrase: bool,
     pub high_isolation_mode: bool,
+    #[serde(default)]
+    pub default_pbee_split: bool,
+    #[serde(default)]
+    pub paired_companion_name: Option<String>,
+    #[serde(default)]
+    pub pairing_authenticated: bool,
+    #[serde(default)]
+    pub pending_pbee_upgrade_count: usize,
     pub icloud_folder_path: Option<String>,
     pub icloud_last_sync_utc: Option<String>,
     pub cloud_backup_key_mode: Option<CloudBackupKeyMode>,
@@ -130,6 +138,9 @@ pub struct SanctuaryVault {
     keys: Option<UnlockedKeys>,
     kdf: KdfParams,
     ai_config: LocalAiConfig,
+    /// Volatile per-thread RAM leases for already-approved PBEE chat threads so streaming turns
+    /// inside an open thread do not nag the paired iPhone repeatedly. Scrubbed on lock/blur.
+    active_chat_leases: std::sync::Mutex<std::collections::HashMap<String, JournalRecord>>,
 }
 
 impl SanctuaryVault {
@@ -144,7 +155,15 @@ impl SanctuaryVault {
             keys: None,
             kdf,
             ai_config: LocalAiConfig::default(),
+            active_chat_leases: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
+    }
+
+    /// Scrubs all volatile in-RAM PBEE chat thread leases (called on lock, blur, or thread close).
+    pub fn clear_chat_leases(&self) {
+        if let Ok(mut leases) = self.active_chat_leases.lock() {
+            leases.clear();
+        }
     }
 
     /// Runs a read-only forensic schema & padding audit on any `vault.db` without a passphrase.
@@ -194,6 +213,10 @@ impl SanctuaryVault {
             has_recovery_kit,
             has_passphrase,
             high_isolation_mode,
+            default_pbee_split,
+            paired_companion_name,
+            pairing_authenticated,
+            pending_pbee_upgrade_count,
             icloud_folder_path,
             icloud_last_sync_utc,
             cloud_backup_key_mode,
@@ -205,10 +228,9 @@ impl SanctuaryVault {
             && keys.mode == VaultMode::Real
         {
             let cfg = self.store.load_real_config(keys)?;
+            let pairing_auth = cfg.pairing_auth_key().is_some();
             let (kind, connected) = cfg
-                .pbee_token_dir
-                .as_deref()
-                .and_then(|p| crate::pbee_remote::PresenceTarget::parse(p).ok())
+                .presence_target()
                 .map(|target| (Some(target.kind().to_string()), target.is_connected()))
                 .unwrap_or((None, false));
             (
@@ -221,6 +243,10 @@ impl SanctuaryVault {
                 cfg.has_recovery_kit || self.store.has_recovery_slot_configured(),
                 cfg.has_passphrase,
                 cfg.high_isolation_mode,
+                cfg.default_pbee_split,
+                cfg.paired_companion_name,
+                pairing_auth,
+                cfg.pending_pbee_upgrade_ids.len(),
                 cfg.icloud_folder_path,
                 cfg.icloud_last_sync_utc,
                 cfg.cloud_backup_key_mode,
@@ -231,8 +257,8 @@ impl SanctuaryVault {
             )
         } else {
             (
-                None, None, false, 0, 15, None, false, true, false, None, None, None, None, None,
-                None, None,
+                None, None, false, 0, 15, None, false, true, false, false, None, false, 0, None,
+                None, None, None, None, None, None,
             )
         };
 
@@ -250,6 +276,10 @@ impl SanctuaryVault {
             has_recovery_kit,
             has_passphrase,
             high_isolation_mode,
+            default_pbee_split,
+            paired_companion_name,
+            pairing_authenticated,
+            pending_pbee_upgrade_count,
             icloud_folder_path,
             icloud_last_sync_utc,
             cloud_backup_key_mode,
@@ -308,6 +338,7 @@ impl SanctuaryVault {
 
     /// Drops and zeroizes (`ZeroizeOnDrop`) all in-RAM root keys and truncates SQLite WAL.
     pub fn lock(&mut self) -> Result<VaultStatus, String> {
+        self.clear_chat_leases();
         self.keys = None;
         self.store.checkpoint_and_scrub();
         self.status()
@@ -316,6 +347,7 @@ impl SanctuaryVault {
     /// Permanently destroys the vault at the current path by crypto-shredding all wrapped header
     /// keys, deleting `.touchid-wrap`, erasing `.db`/`-wal`/`-shm`, and resetting to uninitialized.
     pub fn destroy_vault_permanently(&mut self) -> Result<VaultStatus, String> {
+        self.clear_chat_leases();
         self.keys = None;
         let _ = self.delete_touchid_wrap();
         self.store.destroy_and_reopen(self.kdf)?;
@@ -641,11 +673,125 @@ impl SanctuaryVault {
 
     /// Toggles Assume-Spyware High-Isolation Mode inside encrypted `RealVaultConfig`.
     pub fn set_high_isolation_mode(&mut self, enabled: bool) -> Result<VaultStatus, String> {
+        self.clear_chat_leases();
         let keys = self.require_real_keys()?;
         let mut cfg = self.store.load_real_config(keys)?;
         cfg.high_isolation_mode = enabled;
+        if enabled && cfg.pbee_token_dir.is_some() {
+            cfg.default_pbee_split = true;
+        } else if !enabled {
+            cfg.default_pbee_split = false;
+        }
         self.store.save_real_config(keys, &cfg)?;
         self.status()
+    }
+
+    /// Completes the unified 1-scan Max Security onboarding handshake with a paired iPhone:
+    /// verifies keyed-BLAKE3 `/v1/health`, persists companion identity + auth secret, and turns
+    /// on both `high_isolation_mode` and `default_pbee_split` atomically.
+    pub fn complete_onboarding_phone_link(
+        &mut self,
+        companion_id: &str,
+        companion_name: &str,
+        endpoint_url: &str,
+        pairing_auth_key_hex: &str,
+    ) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let normalized = crate::pbee_remote::normalize_remote_presence_url(endpoint_url)?;
+        let auth_key = crate::pbee_remote::parse_pairing_auth_key_hex(pairing_auth_key_hex)
+            .ok_or_else(|| "Invalid 32-byte pairing authentication key".to_string())?;
+        let mut verified = false;
+        for attempt in 0..6 {
+            if crate::pbee_remote::probe_remote_presence_with_auth(&normalized, Some(&auth_key)) {
+                verified = true;
+                break;
+            }
+            if attempt < 5 {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+        }
+        if !verified {
+            return Err(format!(
+                "Could not verify authenticated iPhone Mac Key at {normalized} (GET /v1/health failed). Keep Vahren open on your iPhone on the same Wi-Fi."
+            ));
+        }
+        let mut cfg = self.store.load_real_config(keys)?;
+        cfg.pbee_token_dir = Some(normalized);
+        cfg.paired_companion_id = Some(companion_id.trim().to_string());
+        cfg.paired_companion_name = Some(companion_name.trim().to_string());
+        cfg.pairing_auth_key_hex = Some(pairing_auth_key_hex.trim().to_ascii_lowercase());
+        cfg.high_isolation_mode = true;
+        cfg.default_pbee_split = true;
+        self.store.save_real_config(keys, &cfg)?;
+        self.clear_chat_leases();
+        self.status()
+    }
+
+    /// Reconnects to the paired iPhone when DHCP assigns a new Wi-Fi IP address by re-resolving
+    /// its Bonjour `_vahren-pbee._tcp` service name and verifying keyed-BLAKE3 `/v1/health`.
+    pub fn reconnect_paired_phone(&mut self) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        let cached_url = cfg
+            .pbee_token_dir
+            .clone()
+            .ok_or_else(|| "No paired iPhone configured yet.".to_string())?;
+        let auth_key = cfg.pairing_auth_key();
+        let resolved = crate::pbee_remote::resolve_companion_endpoint(
+            cfg.paired_companion_name.as_deref(),
+            &cached_url,
+            auth_key.as_ref(),
+        )?;
+        if resolved != cached_url {
+            cfg.pbee_token_dir = Some(resolved);
+            self.store.save_real_config(keys, &cfg)?;
+        }
+        self.status()
+    }
+
+    /// Upgrades all notes and saved chat threads queued in `pending_pbee_upgrade_ids` (created
+    /// locally while the paired iPhone was away) to 2-of-2 split storage once iPhone reconnects.
+    pub fn upgrade_pending_pbee_records(&mut self) -> Result<usize, String> {
+        let keys = self.require_real_keys()?;
+        let cfg = self.store.load_real_config(keys)?;
+        let target = cfg
+            .presence_target()
+            .ok_or_else(|| "Pair an iPhone before upgrading records to 2-device split.".to_string())?;
+        if !target.is_connected() {
+            return Err("Paired iPhone is not connected. Open Vahren on your iPhone on the same Wi-Fi and tap Reconnect.".into());
+        }
+        let queued_ids: Vec<String> = cfg.pending_pbee_upgrade_ids.iter().cloned().collect();
+        let mut upgraded = 0usize;
+        for id in queued_ids {
+            if let Some(rec) = self.store.load_single_record(keys, CHAMBER_INNER_HEARTH, &id)? {
+                let saved = self.store.upsert_record(
+                    keys,
+                    RecordDraft {
+                        chamber: CHAMBER_INNER_HEARTH,
+                        existing_id: Some(&rec.id),
+                        title: rec.title,
+                        body: rec.body,
+                        use_pbee: true,
+                        reflections: rec.reflections,
+                        tags: rec.tags,
+                        created_at_override: Some(rec.created_at),
+                        trashed_at: rec.trashed_at,
+                    },
+                )?;
+                if is_chat_record(&saved)
+                    && let Ok(mut leases) = self.active_chat_leases.lock()
+                    && leases.contains_key(&saved.id)
+                {
+                    leases.insert(saved.id.clone(), saved);
+                }
+                upgraded += 1;
+            } else {
+                let mut cur_cfg = self.store.load_real_config(keys)?;
+                cur_cfg.pending_pbee_upgrade_ids.remove(&id);
+                self.store.save_real_config(keys, &cur_cfg)?;
+            }
+        }
+        Ok(upgraded)
     }
 
     pub fn set_preferred_ai_model(&mut self, model: Option<String>) -> Result<VaultStatus, String> {
@@ -692,12 +838,18 @@ impl SanctuaryVault {
         &mut self,
         convert_to_standard_first: bool,
     ) -> Result<VaultStatus, String> {
+        self.clear_chat_leases();
         let keys = self.require_real_keys()?;
         if convert_to_standard_first {
             self.store.convert_all_pbee_to_tier1(keys)?;
         }
         let mut cfg = self.store.load_real_config(keys)?;
         cfg.pbee_token_dir = None;
+        cfg.default_pbee_split = false;
+        cfg.paired_companion_id = None;
+        cfg.paired_companion_name = None;
+        cfg.pairing_auth_key_hex = None;
+        cfg.pending_pbee_upgrade_ids.clear();
         self.store.save_real_config(keys, &cfg)?;
         self.status()
     }
@@ -787,7 +939,7 @@ impl SanctuaryVault {
             .unwrap_or_default();
         let trashed_at = existing.as_ref().and_then(|r| r.trashed_at);
 
-        self.store.upsert_record(
+        let saved = match self.store.upsert_record(
             keys,
             RecordDraft {
                 chamber,
@@ -800,7 +952,32 @@ impl SanctuaryVault {
                 created_at_override,
                 trashed_at,
             },
-        )
+        ) {
+            Ok(rec) => rec,
+            Err(err) => {
+                if use_pbee
+                    && keys.mode == VaultMode::Real
+                    && let Ok(cfg) = self.store.load_real_config(keys)
+                    && cfg.default_pbee_split
+                    && cfg.pbee_token_dir.is_some()
+                {
+                    return Err(format!(
+                        "IPHONE_OFFLINE_CHOICE: Your paired iPhone is not reachable right now ({err}). Reconnect your iPhone to split 2-of-2, or save locally on Mac and upgrade later."
+                    ));
+                }
+                return Err(err);
+            }
+        };
+        if keys.mode == VaultMode::Real
+            && chamber == CHAMBER_INNER_HEARTH
+            && !saved.pbee_sealed
+            && let Ok(cfg) = self.store.load_real_config(keys)
+            && cfg.default_pbee_split
+            && cfg.pbee_token_dir.is_some()
+        {
+            let _ = self.queue_pending_pbee_upgrade(keys, &saved.id);
+        }
+        Ok(saved)
     }
 
     pub fn trash_entry(&self, chamber: &str, record_id: &str) -> Result<JournalRecord, String> {
@@ -1061,17 +1238,41 @@ impl SanctuaryVault {
     // -------------------------------------------------------------------------
 
     /// Lists all active and trashed encrypted chat threads inside `Inner Hearth`.
-    /// Honors Assume-Spyware Mode (`high_isolation_mode`) by omitting message previews from lists.
+    /// Honors Assume-Spyware Mode (`high_isolation_mode`) by omitting message previews from lists
+    /// and never triggering bulk PBEE second-half fetches from iPhone during sidebar listing.
     pub fn list_chat_threads(&self) -> Result<(Vec<ChatThreadSummary>, Vec<ChatThreadSummary>), String> {
         let keys = self.require_real_keys()?;
         let high_iso = self.store.load_real_config(keys)?.high_isolation_mode;
-        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
-        let active: Vec<ChatThreadSummary> = listed
+        let listed = if high_iso {
+            self.store.list_records_for_ui(keys, CHAMBER_INNER_HEARTH)?
+        } else {
+            self.store.list_records(keys, CHAMBER_INNER_HEARTH)?
+        };
+        let mut active: Vec<ChatThreadSummary> = listed
             .records
             .iter()
             .filter(|r| is_chat_record(r))
             .map(|r| summarize_chat_record(r, high_iso))
             .collect();
+        for stub in &listed.detached_pbee_records {
+            if stub.id.starts_with(crate::chat::CHAT_RECORD_ID_PREFIX) {
+                active.push(ChatThreadSummary {
+                    id: stub.id.clone(),
+                    title: "Protected Chat (Locked to iPhone)".to_string(),
+                    created_at: 0,
+                    updated_at: 0,
+                    message_count: 0,
+                    preview: String::new(),
+                    last_model: None,
+                    last_tier: None,
+                    use_vault_memory: false,
+                    pinned_count: 0,
+                    tags: Vec::new(),
+                    trashed_at: None,
+                    pbee_sealed: true,
+                });
+            }
+        }
         let trashed: Vec<ChatThreadSummary> = listed
             .trashed_records
             .iter()
@@ -1081,13 +1282,63 @@ impl SanctuaryVault {
         Ok((active, trashed))
     }
 
-    /// Loads and decrypts a single encrypted `VHRNCHAT1` conversation thread.
-    pub fn open_chat_thread(&self, thread_id: &str) -> Result<ChatThreadView, String> {
-        let keys = self.require_real_keys()?;
+    fn load_chat_record_with_lease(&self, keys: &UnlockedKeys, thread_id: &str) -> Result<JournalRecord, String> {
+        if let Ok(leases) = self.active_chat_leases.lock()
+            && let Some(cached) = leases.get(thread_id)
+        {
+            return Ok(cached.clone());
+        }
         let rec = self
             .store
             .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
             .ok_or_else(|| "Chat thread not found.".to_string())?;
+        if rec.pbee_sealed
+            && let Ok(mut leases) = self.active_chat_leases.lock()
+        {
+            leases.clear(); // At most 1 PBEE chat thread leased in volatile RAM at a time
+            leases.insert(rec.id.clone(), rec.clone());
+        }
+        Ok(rec)
+    }
+
+    fn resolve_chat_pbee_mode(
+        &self,
+        keys: &UnlockedKeys,
+        existing_pbee: bool,
+        allow_local_fallback: bool,
+    ) -> Result<(bool, bool), String> {
+        let cfg = self.store.load_real_config(keys)?;
+        let want_pbee = existing_pbee || (cfg.default_pbee_split && cfg.pbee_token_dir.is_some());
+        if !want_pbee {
+            return Ok((false, false));
+        }
+        let connected = cfg
+            .presence_target()
+            .map(|t| t.is_connected())
+            .unwrap_or(false);
+        if connected {
+            Ok((true, false))
+        } else if allow_local_fallback && !existing_pbee {
+            Ok((false, true))
+        } else {
+            Err("IPHONE_OFFLINE_CHOICE: Your paired iPhone is not connected right now. Open Vahren on your iPhone on the same Wi-Fi to split 2-of-2, or choose to save locally on Mac and upgrade later.".into())
+        }
+    }
+
+    fn queue_pending_pbee_upgrade(&self, keys: &UnlockedKeys, record_id: &str) -> Result<(), String> {
+        let mut cfg = self.store.load_real_config(keys)?;
+        if cfg.pending_pbee_upgrade_ids.insert(record_id.to_string()) {
+            self.store.save_real_config(keys, &cfg)?;
+        }
+        Ok(())
+    }
+
+    /// Loads and decrypts a single encrypted `VHRNCHAT1` conversation thread.
+    /// For PBEE-split chat threads, materializes once from the paired iPhone and caches a volatile
+    /// in-RAM thread lease until the user switches threads, blurs in High-Isolation mode, or locks.
+    pub fn open_chat_thread(&self, thread_id: &str) -> Result<ChatThreadView, String> {
+        let keys = self.require_real_keys()?;
+        let rec = self.load_chat_record_with_lease(keys, thread_id)?;
         Ok(view_chat_record(&rec))
     }
 
@@ -1098,7 +1349,19 @@ impl SanctuaryVault {
         model_hint: Option<String>,
         use_vault_memory: bool,
     ) -> Result<ChatThreadView, String> {
+        self.create_chat_thread_with_fallback(title, model_hint, use_vault_memory, true)
+    }
+
+    pub fn create_chat_thread_with_fallback(
+        &self,
+        title: Option<String>,
+        model_hint: Option<String>,
+        use_vault_memory: bool,
+        allow_local_fallback: bool,
+    ) -> Result<ChatThreadView, String> {
         let keys = self.require_real_keys()?;
+        let (use_pbee, queue_upgrade) =
+            self.resolve_chat_pbee_mode(keys, false, allow_local_fallback)?;
         let thread_id = new_chat_thread_id();
         let clean_title = title
             .map(|s| s.trim().to_string())
@@ -1120,13 +1383,22 @@ impl SanctuaryVault {
                 existing_id: Some(&thread_id),
                 title: clean_title,
                 body,
-                use_pbee: false,
+                use_pbee,
                 reflections: Vec::new(),
                 tags: vec![CHAT_THREAD_TAG.into()],
                 created_at_override: None,
                 trashed_at: None,
             },
         )?;
+        if queue_upgrade {
+            self.queue_pending_pbee_upgrade(keys, &rec.id)?;
+        }
+        if rec.pbee_sealed
+            && let Ok(mut leases) = self.active_chat_leases.lock()
+        {
+            leases.clear();
+            leases.insert(rec.id.clone(), rec.clone());
+        }
         Ok(view_chat_record(&rec))
     }
 
@@ -1140,10 +1412,7 @@ impl SanctuaryVault {
         model_hint: Option<String>,
     ) -> Result<ChatThreadView, String> {
         let keys = self.require_real_keys()?;
-        let rec = self
-            .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let rec = self.load_chat_record_with_lease(keys, thread_id)?;
         let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
         if let Some(v) = use_vault_memory {
             payload.use_vault_memory = v;
@@ -1167,7 +1436,7 @@ impl SanctuaryVault {
                 existing_id: Some(&rec.id),
                 title: next_title,
                 body,
-                use_pbee: false,
+                use_pbee: rec.pbee_sealed,
                 reflections: rec.reflections,
                 tags: if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
                     rec.tags
@@ -1180,12 +1449,20 @@ impl SanctuaryVault {
                 trashed_at: rec.trashed_at,
             },
         )?;
+        if saved.pbee_sealed
+            && let Ok(mut leases) = self.active_chat_leases.lock()
+        {
+            leases.insert(saved.id.clone(), saved.clone());
+        }
         Ok(view_chat_record(&saved))
     }
 
     /// Moves a chat thread to Trash (or permanently shreds it when `permanent == true`).
     pub fn delete_chat_thread(&self, thread_id: &str, permanent: bool) -> Result<(), String> {
         let keys = self.require_real_keys()?;
+        if let Ok(mut leases) = self.active_chat_leases.lock() {
+            leases.remove(thread_id);
+        }
         if permanent {
             let _ = self
                 .store
@@ -1207,15 +1484,31 @@ impl SanctuaryVault {
         use_vault_memory: bool,
         pinned_record_ids: &[String],
     ) -> Result<(ChatThreadView, String, Vec<crate::local_ai::ChatTurn>, Vec<ChatCitation>), String> {
+        self.prepare_chat_turn_with_fallback(
+            thread_id,
+            user_prompt,
+            use_vault_memory,
+            pinned_record_ids,
+            true,
+        )
+    }
+
+    pub fn prepare_chat_turn_with_fallback(
+        &self,
+        thread_id: &str,
+        user_prompt: &str,
+        use_vault_memory: bool,
+        pinned_record_ids: &[String],
+        allow_local_fallback: bool,
+    ) -> Result<(ChatThreadView, String, Vec<crate::local_ai::ChatTurn>, Vec<ChatCitation>), String> {
         let keys = self.require_real_keys()?;
         let trimmed_prompt = user_prompt.trim();
         if trimmed_prompt.is_empty() {
             return Err("Enter a message before sending.".into());
         }
-        let rec = self
-            .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let rec = self.load_chat_record_with_lease(keys, thread_id)?;
+        let (use_pbee, queue_upgrade) =
+            self.resolve_chat_pbee_mode(keys, rec.pbee_sealed, allow_local_fallback)?;
         let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
         payload.use_vault_memory = use_vault_memory;
         payload.pinned_record_ids = pinned_record_ids.to_vec();
@@ -1245,7 +1538,7 @@ impl SanctuaryVault {
                 existing_id: Some(&rec.id),
                 title: next_title,
                 body,
-                use_pbee: false,
+                use_pbee,
                 reflections: rec.reflections,
                 tags: if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
                     rec.tags
@@ -1258,13 +1551,22 @@ impl SanctuaryVault {
                 trashed_at: None,
             },
         )?;
+        if queue_upgrade {
+            self.queue_pending_pbee_upgrade(keys, &saved.id)?;
+        }
+        if saved.pbee_sealed
+            && let Ok(mut leases) = self.active_chat_leases.lock()
+        {
+            leases.insert(saved.id.clone(), saved.clone());
+        }
 
         // Build strictly in-RAM Vault & PDF RAG context (zero disk indexes or temp files)
         let cfg = self.store.load_real_config(keys)?;
         let mut rag_block = String::new();
         let mut citations: Vec<ChatCitation> = Vec::new();
         if use_vault_memory || !pinned_record_ids.is_empty() {
-            let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+            let rag_records =
+                self.load_rag_candidate_records(keys, cfg.high_isolation_mode, pinned_record_ids)?;
             let mut pinned_att_texts: Vec<(String, String, String)> = Vec::new();
             for pid in pinned_record_ids {
                 if let Ok(atts) = self.store.list_attachments(keys, CHAMBER_INNER_HEARTH, pid) {
@@ -1280,7 +1582,7 @@ impl SanctuaryVault {
                 }
             }
             let (block, cites) = build_chat_rag_context(
-                &listed.records,
+                &rag_records,
                 pinned_record_ids,
                 &pinned_att_texts,
                 trimmed_prompt,
@@ -1317,6 +1619,24 @@ impl SanctuaryVault {
         Ok((view_chat_record(&saved), system_prompt, turns, citations))
     }
 
+    fn load_rag_candidate_records(
+        &self,
+        keys: &UnlockedKeys,
+        high_isolation_mode: bool,
+        pinned_record_ids: &[String],
+    ) -> Result<Vec<JournalRecord>, String> {
+        if !high_isolation_mode {
+            return Ok(self.store.list_records(keys, CHAMBER_INNER_HEARTH)?.records);
+        }
+        let mut out = Vec::new();
+        for pid in pinned_record_ids {
+            if let Ok(Some(rec)) = self.store.load_single_record(keys, CHAMBER_INNER_HEARTH, pid) {
+                out.push(rec);
+            }
+        }
+        Ok(out)
+    }
+
     /// Prepares a strictly volatile, RAM-only Ephemeral (Ghost) chat turn.
     /// Guarantees ZERO SQLite writes, ZERO `VHRNCHAT1` records, and ZERO iCloud/sync emissions,
     /// while optionally grounding the answer in volatile-RAM Vault notes or pinned PDFs.
@@ -1338,7 +1658,8 @@ impl SanctuaryVault {
         let mut rag_block = String::new();
         let mut citations: Vec<ChatCitation> = Vec::new();
         if use_vault_memory || !pinned_record_ids.is_empty() {
-            let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+            let rag_records =
+                self.load_rag_candidate_records(keys, cfg.high_isolation_mode, pinned_record_ids)?;
             let mut pinned_att_texts: Vec<(String, String, String)> = Vec::new();
             for pid in pinned_record_ids {
                 if let Ok(atts) = self.store.list_attachments(keys, CHAMBER_INNER_HEARTH, pid) {
@@ -1354,7 +1675,7 @@ impl SanctuaryVault {
                 }
             }
             let (block, cites) = build_chat_rag_context(
-                &listed.records,
+                &rag_records,
                 pinned_record_ids,
                 &pinned_att_texts,
                 trimmed_prompt,
@@ -1402,10 +1723,9 @@ impl SanctuaryVault {
         engine: String,
     ) -> Result<ChatTurnResult, String> {
         let keys = self.require_real_keys()?;
-        let rec = self
-            .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-            .ok_or_else(|| "Chat thread not found.".to_string())?;
+        let rec = self.load_chat_record_with_lease(keys, thread_id)?;
+        let (use_pbee, queue_upgrade) =
+            self.resolve_chat_pbee_mode(keys, rec.pbee_sealed, true)?;
         let mut payload = decode_chat_thread_body(&rec.body).unwrap_or_default();
         let assistant_msg = make_chat_message(
             ChatRole::Assistant,
@@ -1423,13 +1743,21 @@ impl SanctuaryVault {
                 existing_id: Some(&rec.id),
                 title: rec.title,
                 body,
-                use_pbee: false,
+                use_pbee,
                 reflections: rec.reflections,
                 tags: rec.tags,
                 created_at_override: Some(rec.created_at),
                 trashed_at: None,
             },
         )?;
+        if queue_upgrade {
+            self.queue_pending_pbee_upgrade(keys, &saved.id)?;
+        }
+        if saved.pbee_sealed
+            && let Ok(mut leases) = self.active_chat_leases.lock()
+        {
+            leases.insert(saved.id.clone(), saved.clone());
+        }
         Ok(ChatTurnResult {
             thread: view_chat_record(&saved),
             assistant_message: assistant_msg,
@@ -3018,5 +3346,352 @@ mod tests {
         vault.unlock("decoy-passphrase-456").unwrap();
         assert!(vault.run_local_auto_backup().is_err());
         assert!(vault.set_local_backup_dir(&backup_dir).is_err());
+    }
+
+    type MockIphoneSlots = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>>;
+    type MockIphoneServer = (
+        String,
+        MockIphoneSlots,
+        std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    );
+
+    /// Spins up a mock keyed-BLAKE3 authenticated iPhone presence server on loopback.
+    fn spawn_mock_authenticated_iphone(auth_key: [u8; 32]) -> MockIphoneServer {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let slots: Arc<Mutex<std::collections::HashMap<String, Vec<u8>>>> =
+            Arc::new(Mutex::new(std::collections::HashMap::new()));
+        let get_hits = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+
+        let bg_slots = slots.clone();
+        let bg_hits = get_hits.clone();
+        let bg_stop = stop.clone();
+        std::thread::spawn(move || {
+            while !bg_stop.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                        let mut raw = Vec::new();
+                        let mut buf = [0u8; 4096];
+                        let header_end = loop {
+                            match stream.read(&mut buf) {
+                                Ok(0) | Err(_) => break None,
+                                Ok(n) => {
+                                    raw.extend_from_slice(&buf[..n]);
+                                    if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                                        break Some(pos);
+                                    }
+                                }
+                            }
+                        };
+                        let Some(header_end) = header_end else { continue };
+                        let hdr = String::from_utf8_lossy(&raw[..header_end]).to_string();
+                        let mut lines = hdr.lines();
+                        let first = lines.next().unwrap_or("");
+                        let mut parts = first.split_whitespace();
+                        let method = parts.next().unwrap_or("").to_string();
+                        let path = parts.next().unwrap_or("").to_string();
+                        let mut content_len = 0usize;
+                        let mut pair_ts: Option<u64> = None;
+                        let mut pair_mac: Option<String> = None;
+                        for line in lines {
+                            if let Some((k, v)) = line.split_once(':') {
+                                let kl = k.trim().to_ascii_lowercase();
+                                if kl == "content-length" {
+                                    content_len = v.trim().parse().unwrap_or(0);
+                                } else if kl == "x-vahren-pair-ts" {
+                                    pair_ts = v.trim().parse().ok();
+                                } else if kl == "x-vahren-pair-auth" {
+                                    pair_mac = Some(v.trim().to_string());
+                                }
+                            }
+                        }
+                        let body_start = header_end + 4;
+                        while raw.len() < body_start + content_len {
+                            match stream.read(&mut buf) {
+                                Ok(0) | Err(_) => break,
+                                Ok(n) => raw.extend_from_slice(&buf[..n]),
+                            }
+                        }
+                        let body = &raw[body_start..raw.len().min(body_start + content_len)];
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .unwrap()
+                            .as_secs();
+                        let authed = match (pair_ts, pair_mac.as_deref()) {
+                            (Some(ts), Some(mac)) => crate::pbee_remote::verify_pair_auth_mac(
+                                &auth_key, &method, &path, ts, now, body, mac,
+                            ),
+                            _ => false,
+                        };
+                        if !authed {
+                            let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nUnauthorized");
+                            continue;
+                        }
+                        if method == "GET" && path == "/v1/health" {
+                            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}");
+                        } else if let Some(slot) = path.strip_prefix("/v1/pbee/") {
+                            if method == "PUT" {
+                                bg_slots.lock().unwrap().insert(slot.to_string(), body.to_vec());
+                                let _ = stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                            } else if method == "GET" {
+                                bg_hits.fetch_add(1, Ordering::SeqCst);
+                                if let Some(val) = bg_slots.lock().unwrap().get(slot).cloned() {
+                                    let hdr = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", val.len());
+                                    let _ = stream.write_all(hdr.as_bytes());
+                                    let _ = stream.write_all(&val);
+                                } else {
+                                    let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found");
+                                }
+                            } else if method == "DELETE" {
+                                bg_slots.lock().unwrap().remove(slot);
+                                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                            }
+                        } else {
+                            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found");
+                        }
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+        (format!("http://127.0.0.1:{}", addr.port()), slots, get_hits, stop)
+    }
+
+    #[test]
+    fn pbee_remote_auth_rejects_missing_or_tampered_mac_and_stale_timestamp() {
+        let key = [0x42u8; 32];
+        let now = 1_760_000_000u64;
+        let mac = crate::pbee_remote::compute_pair_auth_mac(
+            &key,
+            "PUT",
+            "/v1/pbee/abcdef",
+            now,
+            b"secret-share",
+        );
+        assert!(crate::pbee_remote::verify_pair_auth_mac(
+            &key,
+            "PUT",
+            "/v1/pbee/abcdef",
+            now,
+            now + 10,
+            b"secret-share",
+            &mac
+        ));
+        assert!(!crate::pbee_remote::verify_pair_auth_mac(
+            &key,
+            "PUT",
+            "/v1/pbee/abcdef",
+            now,
+            now + 10,
+            b"tampered-share",
+            &mac
+        ));
+        assert!(!crate::pbee_remote::verify_pair_auth_mac(
+            &key,
+            "PUT",
+            "/v1/pbee/abcdef",
+            now,
+            now + 120,
+            b"secret-share",
+            &mac
+        ));
+        let wrong_key = [0x99u8; 32];
+        assert!(!crate::pbee_remote::verify_pair_auth_mac(
+            &wrong_key,
+            "PUT",
+            "/v1/pbee/abcdef",
+            now,
+            now,
+            b"secret-share",
+            &mac
+        ));
+    }
+
+    #[test]
+    fn onboarding_phone_link_and_chat_pbee_split_with_offline_queue_and_ephemeral_zero_writes() {
+        use std::io::{Read, Write};
+        use std::net::TcpStream;
+        use std::sync::atomic::Ordering;
+
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("vault.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("max-security-passphrase", None).unwrap();
+
+        // 1. Start unified 1-scan onboarding server on loopback
+        let bundle = vault.build_local_transfer_bundle().unwrap();
+        let handle =
+            crate::transfer::start_onboarding_phone_link_server(bundle, 60, Some("127.0.0.1"))
+                .unwrap();
+        assert!(handle.offer.uri.starts_with("vahren://pair-max?"));
+        let auth_hex = handle.pairing_auth_key_hex().unwrap();
+        let auth_key = crate::pbee_remote::parse_pairing_auth_key_hex(&auth_hex).unwrap();
+
+        // Start authenticated mock iPhone presence server
+        let (iphone_url, slots, get_hits, stop_iphone) = spawn_mock_authenticated_iphone(auth_key);
+
+        // Unauthenticated probe MUST fail against authenticated iPhone
+        assert!(!crate::pbee_remote::probe_remote_presence(&iphone_url));
+        assert!(crate::pbee_remote::probe_remote_presence_with_auth(
+            &iphone_url,
+            Some(&auth_key)
+        ));
+
+        // Simulate iPhone claiming /v1/onboard/claim with valid transfer proof
+        let url_part = handle.offer.endpoint_url.strip_prefix("http://").unwrap();
+        let k_param = handle
+            .offer
+            .uri
+            .split("&k=")
+            .nth(1)
+            .unwrap()
+            .to_string();
+        // Derive proof using the base64url key from QR URI
+        fn decode_b64url(s: &str) -> Vec<u8> {
+            let mut out = Vec::new();
+            let mut buf: u32 = 0;
+            let mut bits: u8 = 0;
+            for b in s.bytes() {
+                let v = match b {
+                    b'A'..=b'Z' => b - b'A',
+                    b'a'..=b'z' => b - b'a' + 26,
+                    b'0'..=b'9' => b - b'0' + 52,
+                    b'-' | b'+' => 62,
+                    b'_' | b'/' => 63,
+                    _ => continue,
+                };
+                buf = (buf << 6) | (v as u32);
+                bits += 6;
+                if bits >= 8 {
+                    bits -= 8;
+                    out.push(((buf >> bits) & 0xff) as u8);
+                }
+            }
+            out
+        }
+        let key_bytes = decode_b64url(&k_param);
+        let mut transfer_key = [0u8; 32];
+        transfer_key.copy_from_slice(&key_bytes);
+        let proof_hex =
+            crate::transfer::compute_transfer_proof_hex(&transfer_key, &handle.offer.session_id);
+        let claim_body = serde_json::json!({
+            "session_id": handle.offer.session_id,
+            "proof_hex": proof_hex,
+            "companion_id": "iphone-abc123",
+            "companion_name": "Vahren-abc123",
+            "presence_url": iphone_url,
+        })
+        .to_string();
+        let mut stream = TcpStream::connect(url_part).unwrap();
+        let http_req = format!(
+            "POST /v1/onboard/claim HTTP/1.1\r\nHost: {url_part}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{claim_body}",
+            claim_body.len()
+        );
+        stream.write_all(http_req.as_bytes()).unwrap();
+        let mut resp_buf = Vec::new();
+        stream.read_to_end(&mut resp_buf).unwrap();
+        let resp_str = String::from_utf8_lossy(&resp_buf);
+        assert!(resp_str.starts_with("HTTP/1.1 200"));
+
+        let status = handle.status();
+        assert!(status.claimed);
+        let claimed = status.claimed_companion.unwrap();
+        assert_eq!(claimed.companion_name, "Vahren-abc123");
+
+        // Complete Max Security onboarding on Mac
+        let st = vault
+            .complete_onboarding_phone_link(
+                &claimed.companion_id,
+                &claimed.companion_name,
+                &claimed.presence_url,
+                &auth_hex,
+            )
+            .unwrap();
+        assert!(st.high_isolation_mode);
+        assert!(st.default_pbee_split);
+        assert!(st.pairing_authenticated);
+        assert!(st.token_dir_connected);
+
+        // 2. Saved AI Chat Thread splits 2-of-2 with iPhone AND uses per-thread RAM lease
+        let thread = vault.create_chat_thread(None, None, false).unwrap();
+        assert!(thread.pbee_sealed);
+        assert_eq!(slots.lock().unwrap().len(), 1);
+
+        let (t2, _, _, _) = vault
+            .prepare_chat_turn_with_fallback(&thread.id, "Sensitive legal draft", false, &[], false)
+            .unwrap();
+        assert!(t2.pbee_sealed);
+        let res = vault
+            .commit_assistant_reply(
+                &thread.id,
+                "Grounded private answer".into(),
+                "qwen3".into(),
+                ChatInferenceTier::OnDeviceSilicon,
+                Vec::new(),
+                false,
+                "llama-server".into(),
+            )
+            .unwrap();
+        assert!(res.thread.pbee_sealed);
+        // Per-thread RAM lease means zero extra GET approval prompts while actively chatting!
+        assert_eq!(get_hits.load(Ordering::SeqCst), 0);
+
+        // Listing chats in High-Isolation mode must NOT materialize PBEE chat from iPhone
+        let (active_chats, _) = vault.list_chat_threads().unwrap();
+        assert_eq!(active_chats.len(), 1);
+        assert!(active_chats[0].pbee_sealed);
+        assert_eq!(get_hits.load(Ordering::SeqCst), 0);
+
+        // Scrubbing lease + reopening triggers exactly 1 iPhone GET approval
+        vault.clear_chat_leases();
+        let reopened = vault.open_chat_thread(&thread.id).unwrap();
+        assert_eq!(reopened.payload.messages.len(), 2);
+        assert_eq!(get_hits.load(Ordering::SeqCst), 1);
+
+        // 3. Ephemeral Chat still writes 0 SQLite rows and 0 new iPhone slots
+        let slots_before_eph = slots.lock().unwrap().len();
+        let (_, turns, _) = vault
+            .prepare_ephemeral_chat_turn(&[], "Ghost question", false, &[])
+            .unwrap();
+        assert_eq!(turns.len(), 1);
+        assert_eq!(slots.lock().unwrap().len(), slots_before_eph);
+
+        // 4. Take iPhone offline -> strict mode refuses silent downgrade, explicit fallback queues upgrade
+        stop_iphone.store(true, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let err = vault
+            .create_chat_thread_with_fallback(None, None, false, false)
+            .unwrap_err();
+        assert!(err.starts_with("IPHONE_OFFLINE_CHOICE:"));
+
+        let fallback_thread = vault
+            .create_chat_thread_with_fallback(None, None, false, true)
+            .unwrap();
+        assert!(!fallback_thread.pbee_sealed);
+        assert_eq!(vault.status().unwrap().pending_pbee_upgrade_count, 1);
+
+        // Bring a new authenticated iPhone online, re-point, and verify 1-click upgrade clears queue
+        let (iphone_url2, slots2, _, stop_iphone2) = spawn_mock_authenticated_iphone(auth_key);
+        vault
+            .complete_onboarding_phone_link("iphone-abc123", "Vahren-abc123", &iphone_url2, &auth_hex)
+            .unwrap();
+        let upgraded = vault.upgrade_pending_pbee_records().unwrap();
+        assert_eq!(upgraded, 1);
+        assert_eq!(vault.status().unwrap().pending_pbee_upgrade_count, 0);
+        assert_eq!(slots2.lock().unwrap().len(), 1);
+        stop_iphone2.store(true, Ordering::SeqCst);
     }
 }

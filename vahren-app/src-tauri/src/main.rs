@@ -63,7 +63,7 @@ use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::transfer::{
     DeviceTransferOffer, DeviceTransferStatus, LocalTransferServerHandle,
-    start_local_transfer_server,
+    start_local_transfer_server, start_onboarding_phone_link_server,
 };
 use vahren_vault::ur_qr::{
     AirGapQrStream, AnimatedUrDecoder, OpticalPayloadKind, detect_optical_payload_kind,
@@ -1536,6 +1536,194 @@ fn stop_device_transfer(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct OnboardingPhoneLinkStatus {
+    active: bool,
+    claimed: bool,
+    completed: bool,
+    companion_name: Option<String>,
+    vault_status: Option<VaultStatus>,
+    error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct UpgradePendingPbeeResult {
+    upgraded_count: usize,
+    status: VaultStatus,
+}
+
+#[tauri::command]
+fn start_onboarding_phone_link(state: State<'_, AppState>) -> Result<DeviceTransferOffer, String> {
+    let bundle = {
+        let guard = state
+            .vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.build_local_transfer_bundle()?
+    };
+    let handle = start_onboarding_phone_link_server(bundle, 180, None)?;
+    let offer = handle.offer.clone();
+    let mut slot = state
+        .active_transfer
+        .lock()
+        .map_err(|_| "Transfer state lock poisoned".to_string())?;
+    if let Some(prev) = slot.take() {
+        prev.stop();
+    }
+    *slot = Some(handle);
+    Ok(offer)
+}
+
+#[tauri::command]
+fn stop_onboarding_phone_link(state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut slot) = state.active_transfer.lock()
+        && let Some(prev) = slot.take()
+    {
+        prev.stop();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn onboarding_phone_link_status(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<OnboardingPhoneLinkStatus, String> {
+    let claimed_payload = {
+        let mut slot = state
+            .active_transfer
+            .lock()
+            .map_err(|_| "Transfer state lock poisoned".to_string())?;
+        let Some(handle) = slot.as_ref() else {
+            return Ok(OnboardingPhoneLinkStatus {
+                active: false,
+                claimed: false,
+                completed: false,
+                companion_name: None,
+                vault_status: None,
+                error: None,
+            });
+        };
+        let status = handle.status();
+        if !status.claimed {
+            return Ok(OnboardingPhoneLinkStatus {
+                active: status.active,
+                claimed: false,
+                completed: false,
+                companion_name: None,
+                vault_status: None,
+                error: None,
+            });
+        }
+        let claimed_info = status.claimed_companion;
+        let auth_key_hex = handle.pairing_auth_key_hex().map(|s| s.to_string());
+        if let Some(prev) = slot.take() {
+            prev.stop();
+        }
+        (claimed_info, auth_key_hex)
+    };
+
+    let (Some(companion), Some(auth_key_hex)) = claimed_payload else {
+        return Ok(OnboardingPhoneLinkStatus {
+            active: false,
+            claimed: true,
+            completed: false,
+            companion_name: None,
+            vault_status: None,
+            error: Some("iPhone claimed the vault transfer without returning a presence endpoint. Open Vahren on your iPhone and tap Reconnect.".into()),
+        });
+    };
+
+    let companion_name = companion.companion_name.clone();
+    let vault = state.vault.clone();
+    let finalized = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.complete_onboarding_phone_link(
+            &companion.companion_id,
+            &companion.companion_name,
+            &companion.presence_url,
+            &auth_key_hex,
+        )
+    })
+    .await
+    .map_err(|e| format!("Onboarding phone link finalization failed: {e}"))?;
+
+    match finalized {
+        Ok(vault_status) => {
+            sync_window_title(&app, &vault_status);
+            Ok(OnboardingPhoneLinkStatus {
+                active: false,
+                claimed: true,
+                completed: true,
+                companion_name: Some(companion_name),
+                vault_status: Some(vault_status),
+                error: None,
+            })
+        }
+        Err(err) => Ok(OnboardingPhoneLinkStatus {
+            active: false,
+            claimed: true,
+            completed: false,
+            companion_name: Some(companion_name),
+            vault_status: None,
+            error: Some(err),
+        }),
+    }
+}
+
+#[tauri::command]
+async fn reconnect_paired_phone(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.reconnect_paired_phone()
+    })
+    .await
+    .map_err(|e| format!("Phone reconnect task failed: {e}"))??;
+    sync_window_title(&app, &status);
+    Ok(status)
+}
+
+#[tauri::command]
+async fn upgrade_pending_pbee_records(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<UpgradePendingPbeeResult, String> {
+    let vault = state.vault.clone();
+    let (upgraded_count, status) = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let count = guard.upgrade_pending_pbee_records()?;
+        let st = guard.status()?;
+        Ok::<(usize, VaultStatus), String>((count, st))
+    })
+    .await
+    .map_err(|e| format!("Pending 2-of-2 upgrade task failed: {e}"))??;
+    sync_window_title(&app, &status);
+    Ok(UpgradePendingPbeeResult {
+        upgraded_count,
+        status,
+    })
+}
+
+#[tauri::command]
+fn clear_chat_leases(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.clear_chat_leases();
+    Ok(())
+}
+
 #[tauri::command]
 fn device_transfer_status(state: State<'_, AppState>) -> Result<DeviceTransferStatus, String> {
     let slot = state
@@ -1547,6 +1735,7 @@ fn device_transfer_status(state: State<'_, AppState>) -> Result<DeviceTransferSt
         None => DeviceTransferStatus {
             active: false,
             claimed: false,
+            claimed_companion: None,
         },
     })
 }
@@ -1854,7 +2043,7 @@ fn sanctuary_pulse(state: State<'_, AppState>) -> Result<SanctuaryPulse, String>
 
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
-fn save_entry(
+async fn save_entry(
     state: State<'_, AppState>,
     chamber: String,
     existing_id: Option<String>,
@@ -1864,19 +2053,23 @@ fn save_entry(
     tags: Option<Vec<String>>,
     created_at_override: Option<u64>,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.save_entry_full(
-        &chamber,
-        existing_id.as_deref(),
-        title,
-        body,
-        use_pbee,
-        tags,
-        created_at_override,
-    )
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.save_entry_full(
+            &chamber,
+            existing_id.as_deref(),
+            title,
+            body,
+            use_pbee,
+            tags,
+            created_at_override,
+        )
+    })
+    .await
+    .map_err(|e| format!("Save entry task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2435,29 +2628,40 @@ fn list_chat_threads(
 }
 
 #[tauri::command]
-fn open_chat_thread(
+async fn open_chat_thread(
     state: State<'_, AppState>,
     thread_id: String,
 ) -> Result<ChatThreadView, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.open_chat_thread(&thread_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.open_chat_thread(&thread_id)
+    })
+    .await
+    .map_err(|e| format!("Open chat thread task failed: {e}"))?
 }
 
 #[tauri::command]
-fn create_chat_thread(
+async fn create_chat_thread(
     state: State<'_, AppState>,
     title: Option<String>,
     model_hint: Option<String>,
     use_vault_memory: Option<bool>,
+    allow_local_fallback: Option<bool>,
 ) -> Result<ChatThreadView, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.create_chat_thread(title, model_hint, use_vault_memory.unwrap_or(false))
+    let vault = state.vault.clone();
+    let use_mem = use_vault_memory.unwrap_or(false);
+    let fallback = allow_local_fallback.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.create_chat_thread_with_fallback(title, model_hint, use_mem, fallback)
+    })
+    .await
+    .map_err(|e| format!("Create chat thread task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2551,6 +2755,7 @@ async fn send_chat_message_streaming(
     inference_tier: Option<String>,
     home_box_url: Option<String>,
     preferred_model: Option<String>,
+    allow_local_fallback: Option<bool>,
 ) -> Result<ChatTurnResult, String> {
     require_real_unlocked(&state.vault)?;
     let vault = state.vault.clone();
@@ -2563,6 +2768,7 @@ async fn send_chat_message_streaming(
     };
     let use_mem = use_vault_memory.unwrap_or(false);
     let pins = pinned_record_ids.unwrap_or_default();
+    let fallback = allow_local_fallback.unwrap_or(false);
 
     tauri::async_runtime::spawn_blocking(move || {
         // 1. Persist user message + build volatile-RAM RAG context, then release the vault lock
@@ -2572,7 +2778,7 @@ async fn send_chat_message_streaming(
                 .lock()
                 .map_err(|_| "Vault lock poisoned".to_string())?;
             let (_, sys, turns, cites) =
-                guard.prepare_chat_turn(&thread_id, &prompt, use_mem, &pins)?;
+                guard.prepare_chat_turn_with_fallback(&thread_id, &prompt, use_mem, &pins, fallback)?;
             let cfg = guard.local_ai_config();
             let relay_url = guard
                 .load_real_config()
@@ -4064,6 +4270,12 @@ fn main() {
             start_device_transfer,
             stop_device_transfer,
             device_transfer_status,
+            start_onboarding_phone_link,
+            stop_onboarding_phone_link,
+            onboarding_phone_link_status,
+            reconnect_paired_phone,
+            upgrade_pending_pbee_records,
+            clear_chat_leases,
             generate_airgap_qr_frames,
             generate_note_airgap_qr,
             reset_optical_scanner,

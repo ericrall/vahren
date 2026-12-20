@@ -130,6 +130,23 @@ public struct LockScreenView: View {
                     .tint(SanctuaryTheme.vaultGold)
                     .disabled(store.isAuthenticating)
 
+                    Button {
+                        store.errorMessage = nil
+                        showUniversalScan = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "qrcode.viewfinder")
+                            Text("Link With Your Mac (Max Security)")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .tint(SanctuaryTheme.vaultGold)
+                    .disabled(store.isAuthenticating)
+
                     HStack(spacing: 14) {
                         Button("Use Passphrase") {
                             store.errorMessage = nil
@@ -171,6 +188,22 @@ public struct LockScreenView: View {
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .stroke(SanctuaryTheme.borderSubtle, lineWidth: 1)
                     )
+
+                    Button {
+                        store.errorMessage = nil
+                        showUniversalScan = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "qrcode.viewfinder")
+                            Text("Link With Your Mac (Max Security)")
+                                .font(.subheadline.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .tint(SanctuaryTheme.vaultGold)
 
                     Button("Restore Existing Vault") {
                         store.errorMessage = nil

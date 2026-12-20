@@ -1175,6 +1175,8 @@ public struct UniversalQRScannerSheet: View {
     @State private var backupPassphrase = ""
     @State private var revealPassphrase = false
     @State private var isWorking = false
+    @State private var showManualCodeEntry = false
+    @State private var manualPairingCode = ""
 
     public init(store: SanctuaryStore, onComplete: @escaping () -> Void) {
         self.store = store
@@ -1329,6 +1331,51 @@ public struct UniversalQRScannerSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { onComplete() }
                 }
+                if successHeadline == nil && pendingBackupPayload == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button(showManualCodeEntry ? "Camera" : "Paste Code") {
+                            localError = nil
+                            showManualCodeEntry.toggle()
+                        }
+                    }
+                }
+            }
+            .sheet(isPresented: $showManualCodeEntry) {
+                NavigationStack {
+                    Form {
+                        Section("Paste Mac Pairing Code") {
+                            TextField("vahren://pair-max?url=...", text: $manualPairingCode, axis: .vertical)
+                                .font(.system(.footnote, design: .monospaced))
+                                .lineLimit(3...6)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .textContentType(nil)
+                                #endif
+                            Button {
+                                let code = manualPairingCode
+                                showManualCodeEntry = false
+                                handleScannedCode(code)
+                            } label: {
+                                Text("Link Now")
+                                    .font(.headline)
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(SanctuaryTheme.vaultGold)
+                            .disabled(manualPairingCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isWorking)
+                        }
+                    }
+                    .navigationTitle("Paste Pairing Code")
+                    #if os(iOS)
+                    .navigationBarTitleDisplayMode(.inline)
+                    #endif
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cancel") { showManualCodeEntry = false }
+                        }
+                    }
+                }
             }
         }
     }
@@ -1337,7 +1384,30 @@ public struct UniversalQRScannerSheet: View {
         guard !isWorking, successHeadline == nil, pendingBackupPayload == nil else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        // 1. Local Wi-Fi device link QR
+        // 1. Unified Max Security Mac Link QR (vahren://pair-max?...)
+        if LocalTransferClient.isPairMaxURI(trimmed) {
+            if store.coldSanctuaryMode {
+                localError = "You are in Offline Phone mode. Choose Camera Only on your Mac so zero Wi-Fi is used."
+                return
+            }
+            isWorking = true
+            statusText = "Activating Max Security with your Mac..."
+            localError = nil
+            Task {
+                defer { isWorking = false }
+                let ok = await store.claimMaxSecurityMacLink(uri: trimmed)
+                if ok {
+                    successHeadline = "Max Security Active"
+                    successDetail = "Your Mac and iPhone now hold the keys together. Your iPhone stores its key half strictly on this phone (never in iCloud)."
+                } else {
+                    localError = store.errorMessage ?? "Could not link with your Mac. Make sure both devices are on the same Wi-Fi."
+                    statusText = "Point camera at any Vahren QR code..."
+                }
+            }
+            return
+        }
+
+        // 2. Local Wi-Fi device link QR (vahren://transfer?...)
         if trimmed.lowercased().hasPrefix("vahren://transfer?") {
             if store.coldSanctuaryMode {
                 localError = "You are in Offline Phone mode. Choose Camera Only on the other device so no Wi-Fi is used."

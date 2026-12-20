@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Network
@@ -15,14 +16,88 @@ public final class LocalPresenceServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "digital.rall.vahren.presence-server")
     private let engine: any VaultEngineProtocol
     private let maxBodyBytes = 16 * 1024 * 1024
+    private let authLock = NSLock()
+    private var storedPairingAuthKey: Data?
     private var listener: NWListener?
     private var onSlotChange: (@Sendable () -> Void)?
     private var approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)?
 
     public private(set) var listeningPort: UInt16?
+    public private(set) var advertisedServiceName: String?
 
     public init(engine: any VaultEngineProtocol) {
         self.engine = engine
+    }
+
+    /// Updates the 32-byte keyed-BLAKE3 pairing secret enforced on LAN presence requests.
+    public func updatePairingAuthKey(_ key: Data?) {
+        authLock.lock()
+        defer { authLock.unlock() }
+        if let key, key.count == 32 {
+            storedPairingAuthKey = key
+        } else {
+            storedPairingAuthKey = nil
+        }
+    }
+
+    public func currentPairingAuthKey() -> Data? {
+        authLock.lock()
+        defer { authLock.unlock() }
+        return storedPairingAuthKey
+    }
+
+    /// Computes keyed-BLAKE3 request MAC matching Rust `vahren_vault::pbee_remote::compute_pair_auth_mac`.
+    public static func computePairAuthMAC(
+        authKey: Data,
+        method: String,
+        path: String,
+        timestampSeconds: Int64,
+        body: Data
+    ) -> String {
+        let bodyDigest = SHA256.hash(data: body)
+        let bodyHashHex = bodyDigest.map { String(format: "%02x", $0) }.joined()
+        let canonical = "\(method.uppercased())\n\(path)\n\(timestampSeconds)\n\(bodyHashHex)"
+        var payload = Data("VAHREN-PAIR-AUTH-v1|".utf8)
+        payload.append(Data(canonical.utf8))
+        let mac = Blake3.keyedHash(key: authKey, data: payload)
+        return mac.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Verifies `X-Vahren-Pair-Ts` (+/- 60s skew) and `X-Vahren-Pair-Auth` in constant time.
+    public static func verifyPairAuthMAC(
+        authKey: Data,
+        method: String,
+        path: String,
+        timestampHeader: String?,
+        macHeader: String?,
+        body: Data,
+        nowSeconds: Int64 = Int64(Date().timeIntervalSince1970)
+    ) -> Bool {
+        guard authKey.count == 32,
+              let tsText = timestampHeader?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let ts = Int64(tsText),
+              let macText = macHeader?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              macText.count == 64 else {
+            return false
+        }
+        if abs(nowSeconds - ts) > 60 {
+            return false
+        }
+        let expected = computePairAuthMAC(
+            authKey: authKey,
+            method: method,
+            path: path,
+            timestampSeconds: ts,
+            body: body
+        )
+        let a = Array(expected.utf8)
+        let b = Array(macText.utf8)
+        guard a.count == b.count else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count {
+            diff |= a[i] ^ b[i]
+        }
+        return diff == 0
     }
 
     /// Starts the local-network presence listener on `port` (0 = OS ephemeral port) and advertises
@@ -30,10 +105,13 @@ public final class LocalPresenceServer: @unchecked Sendable {
     public func start(
         port: UInt16 = 18771,
         advertiseBonjour: Bool = true,
+        serviceName: String = "Vahren iPhone Key",
+        pairingAuthKey: Data? = nil,
         onSlotChange: (@Sendable () -> Void)? = nil,
         approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)? = nil
     ) async throws -> UInt16 {
         stop()
+        updatePairingAuthKey(pairingAuthKey)
         self.onSlotChange = onSlotChange
         self.approvalHandler = approvalHandler
 
@@ -43,7 +121,10 @@ public final class LocalPresenceServer: @unchecked Sendable {
         let nwPort: NWEndpoint.Port = port == 0 ? .any : (NWEndpoint.Port(rawValue: port) ?? .any)
         let newListener = try NWListener(using: params, on: nwPort)
         if advertiseBonjour {
-            newListener.service = NWListener.Service(name: "Vahren iPhone Key", type: "_vahren-pbee._tcp")
+            newListener.service = NWListener.Service(name: serviceName, type: "_vahren-pbee._tcp")
+            self.advertisedServiceName = serviceName
+        } else {
+            self.advertisedServiceName = nil
         }
 
         let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
@@ -82,6 +163,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
         listener?.cancel()
         listener = nil
         listeningPort = nil
+        advertisedServiceName = nil
     }
 
     /// Returns the device's local Wi-Fi IPv4 address (`en0`) when connected to Wi-Fi, or `127.0.0.1` fallback.
@@ -161,10 +243,12 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 let method = String(reqParts[0])
                 let rawPath = String(reqParts[1])
                 var contentLength = 0
+                var headers: [String: String] = [:]
                 for line in lines.dropFirst() {
                     if let colon = line.firstIndex(of: ":") {
                         let k = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
                         let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                        headers[k] = v
                         if k == "transfer-encoding" {
                             self.sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data("Chunked encoding unsupported".utf8))
                             return
@@ -182,7 +266,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 if accumulated.count - bodyStart >= contentLength {
                     let body = accumulated.subdata(in: bodyStart..<(bodyStart + contentLength))
                     Task {
-                        await self.dispatch(method: method, rawPath: rawPath, body: body, connection: connection)
+                        await self.dispatch(method: method, rawPath: rawPath, headers: headers, body: body, connection: connection)
                     }
                     return
                 }
@@ -196,8 +280,23 @@ public final class LocalPresenceServer: @unchecked Sendable {
         }
     }
 
-    private func dispatch(method: String, rawPath: String, body: Data, connection: NWConnection) async {
+    private func dispatch(method: String, rawPath: String, headers: [String: String], body: Data, connection: NWConnection) async {
         let path = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
+
+        if let authKey = currentPairingAuthKey() {
+            let valid = Self.verifyPairAuthMAC(
+                authKey: authKey,
+                method: method,
+                path: path,
+                timestampHeader: headers["x-vahren-pair-ts"],
+                macHeader: headers["x-vahren-pair-auth"],
+                body: body
+            )
+            if !valid {
+                sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("Unauthorized: invalid Vahren pairing MAC".utf8))
+                return
+            }
+        }
 
         if method == "GET" && path == "/v1/health" {
             let unlocked = await engine.activeMode() == .real
@@ -273,6 +372,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
         case 200: "OK"
         case 201: "Created"
         case 400: "Bad Request"
+        case 401: "Unauthorized"
         case 403: "Forbidden"
         case 404: "Not Found"
         case 429: "Too Many Requests"

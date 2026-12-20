@@ -50,24 +50,28 @@ public struct TransferredVaultBundle: Codable, Sendable, Equatable {
     public let secondaryRootB64: String?
     public let relayURL: String?
     public let entries: [TransferredEntry]
+    public let pairingAuthKeyHex: String?
 
     enum CodingKeys: String, CodingKey {
         case primaryRootB64 = "primary_root_b64"
         case secondaryRootB64 = "secondary_root_b64"
         case relayURL = "relay_url"
         case entries
+        case pairingAuthKeyHex = "pairing_auth_key_hex"
     }
 
     public init(
         primaryRoot: Data,
         secondaryRoot: Data? = nil,
         relayURL: String?,
-        entries: [JournalEntry]
+        entries: [JournalEntry],
+        pairingAuthKeyHex: String? = nil
     ) {
         self.primaryRootB64 = primaryRoot.base64EncodedString()
         self.secondaryRootB64 = secondaryRoot?.base64EncodedString()
         self.relayURL = relayURL
         self.entries = entries.map(TransferredEntry.init(from:))
+        self.pairingAuthKeyHex = pairingAuthKeyHex
     }
 
     public func decodedPrimaryRoot() throws -> Data {
@@ -75,6 +79,29 @@ public struct TransferredVaultBundle: Codable, Sendable, Equatable {
             throw VaultTransferError.corruptBundle
         }
         return data
+    }
+
+    public func decodedSecondaryRoot() -> Data? {
+        guard let b64 = secondaryRootB64, let data = Data(base64Encoded: b64), data.count == 32 else {
+            return nil
+        }
+        return data
+    }
+
+    public func decodedPairingAuthKey() -> Data? {
+        guard let hex = pairingAuthKeyHex?.trimmingCharacters(in: .whitespacesAndNewlines),
+              hex.count == 64 else {
+            return nil
+        }
+        var out = Data(capacity: 32)
+        var idx = hex.startIndex
+        while idx < hex.endIndex {
+            let next = hex.index(idx, offsetBy: 2)
+            guard let byte = UInt8(hex[idx..<next], radix: 16) else { return nil }
+            out.append(byte)
+            idx = next
+        }
+        return out.count == 32 ? out : nil
     }
 }
 
@@ -234,10 +261,30 @@ public struct LocalTransferOffer: Sendable, Equatable {
 private struct TransferClaimRequest: Codable, Sendable {
     let sessionId: String
     let proofHex: String
+    let companionId: String?
+    let companionName: String?
+    let presenceURL: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
         case proofHex = "proof_hex"
+        case companionId = "companion_id"
+        case companionName = "companion_name"
+        case presenceURL = "presence_url"
+    }
+
+    init(
+        sessionId: String,
+        proofHex: String,
+        companionId: String? = nil,
+        companionName: String? = nil,
+        presenceURL: String? = nil
+    ) {
+        self.sessionId = sessionId
+        self.proofHex = proofHex
+        self.companionId = companionId
+        self.companionName = companionName
+        self.presenceURL = presenceURL
     }
 }
 
@@ -326,6 +373,7 @@ public final class LocalTransferServer: @unchecked Sendable {
         ttlSeconds: TimeInterval = 120,
         port: UInt16 = 0,
         overrideHost: String? = nil,
+        pairMax: Bool = false,
         onClaimed: (@Sendable () -> Void)? = nil
     ) async throws -> LocalTransferOffer {
         stop()
@@ -385,7 +433,8 @@ public final class LocalTransferServer: @unchecked Sendable {
         let endpointURL = "http://\(host):\(boundPort)"
         let keyB64URL = base64URLEncode(transferKey)
         let encodedURL = endpointURL.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? endpointURL
-        let uri = "vahren://transfer?url=\(encodedURL)&sid=\(sessionId)&k=\(keyB64URL)"
+        let schemeHost = pairMax ? "pair-max" : "transfer"
+        let uri = "vahren://\(schemeHost)?url=\(encodedURL)&sid=\(sessionId)&k=\(keyB64URL)"
         return LocalTransferOffer(
             uri: uri,
             endpointURL: endpointURL,
@@ -475,7 +524,7 @@ public final class LocalTransferServer: @unchecked Sendable {
         session: TransferSessionState,
         onClaimed: (@Sendable () -> Void)?
     ) async {
-        guard method == "POST", path == "/v1/transfer/claim" else {
+        guard method == "POST", (path == "/v1/transfer/claim" || path == "/v1/onboard/claim") else {
             sendResponse(connection, status: 404, contentType: "text/plain", body: Data("Not found".utf8))
             return
         }
@@ -513,11 +562,23 @@ public struct LocalTransferClient: Sendable {
         self.session = session
     }
 
-    public func claim(uriString raw: String) async throws -> TransferredVaultBundle {
+    public static func isPairMaxURI(_ raw: String) -> Bool {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .hasPrefix("vahren://pair-max?")
+    }
+
+    public func claim(
+        uriString raw: String,
+        companionId: String? = nil,
+        companionName: String? = nil,
+        presenceURL: String? = nil
+    ) async throws -> TransferredVaultBundle {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmed),
               components.scheme?.lowercased() == "vahren",
-              components.host?.lowercased() == "transfer",
+              let host = components.host?.lowercased(),
+              host == "transfer" || host == "pair-max",
               let items = components.queryItems,
               let urlStr = items.first(where: { $0.name == "url" })?.value,
               let sid = items.first(where: { $0.name == "sid" })?.value,
@@ -529,9 +590,15 @@ public struct LocalTransferClient: Sendable {
         }
 
         let base = try RelaySyncClient.normalizedBaseURL(urlStr)
-        let endpoint = base.appending(path: "v1/transfer/claim")
+        let endpoint = base.appending(path: host == "pair-max" ? "v1/onboard/claim" : "v1/transfer/claim")
         let proofHex = computeTransferProofHex(transferKey: transferKey, sessionId: sid)
-        let claimReq = TransferClaimRequest(sessionId: sid, proofHex: proofHex)
+        let claimReq = TransferClaimRequest(
+            sessionId: sid,
+            proofHex: proofHex,
+            companionId: companionId,
+            companionName: companionName,
+            presenceURL: presenceURL
+        )
 
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"

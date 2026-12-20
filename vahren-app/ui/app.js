@@ -378,7 +378,14 @@ const state = {
   onboardingUsePassword: false, // false -> default to 1-click Touch ID when available
   onboardingPassphrase: null,
   onboardingKit: null,
+  onboardingPhoneOffer: null,
+  onboardingPhoneStatus: "idle", // "idle" | "starting" | "waiting" | "linked" | "error"
+  onboardingPhoneError: "",
+  onboardingPhoneCompanionName: "",
+  reconnectingPhone: false,
+  upgradingPendingPbee: false,
   dismissedBackupBanner: loadBoolPref("vahren_dismissed_safety_nudge", false),
+  dismissedPhoneBackupGuardrail: loadBoolPref("vahren_dismissed_phone_backup_guardrail", false),
   updater: null,
   inlineRecoveryKit: null,
   records: [],
@@ -451,6 +458,7 @@ const state = {
 let autoSaveTimer = null;
 let icloudSyncTimer = null;
 let localBackupTimer = null;
+let onboardingPhonePollTimer = null;
 let icloudPollTicks = 0;
 let lastActivityMs = Date.now();
 let mediaRecorder = null;
@@ -940,9 +948,10 @@ async function flushSaveSilent() {
       if (state.activeTab === myChamber) {
         state.records = (res.records || []).filter((r) => !isChatRecord(r));
         state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
-        state.detachedPbee = res.detached_pbee_records || [];
+        state.detachedPbee = (res.detached_pbee_records || []).filter((id) => !String(id).startsWith("chat-"));
         updateListScrollOnly();
       }
+      state.status = await invoke("vault_status").catch(() => state.status);
       updateSaveIndicator(draftRevision === myRev ? "Saved privately" : "Saving…", draftRevision === myRev ? "saved" : "dirty");
       scheduleIcloudSync();
       if (state.uiMode === "proof") {
@@ -953,7 +962,24 @@ async function flushSaveSilent() {
     } catch (err) {
       if (myEpoch === sessionEpoch) {
         updateSaveIndicator("Could not save", "dirty");
-        showToast(String(err), "error");
+        if (isIphoneOfflineChoiceError(err)) {
+          openIphoneOfflineChoiceModal(
+            async () => {
+              state.draftUsePbee = false;
+              state.dirty = true;
+              await flushSaveSilent();
+              render();
+              showToast("Saved locally on Mac. Ready to upgrade to 2-of-2 once your iPhone is back.", "info");
+            },
+            async () => {
+              state.dirty = true;
+              await flushSaveSilent();
+              render();
+            }
+          );
+        } else {
+          showToast(String(err), "error");
+        }
       }
       return false;
     } finally {
@@ -1189,7 +1215,7 @@ async function loadActiveChamber() {
   const res = await invoke("list_chamber", { chamber: state.activeTab });
   state.records = (res.records || []).filter((r) => !isChatRecord(r));
   state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
-  state.detachedPbee = res.detached_pbee_records || [];
+  state.detachedPbee = (res.detached_pbee_records || []).filter((id) => !String(id).startsWith("chat-"));
   state.transientGuide = null;
 
   const pool = state.listSubView === "trash" ? state.trashedRecords : state.records;
@@ -1282,7 +1308,11 @@ function startNewDraft() {
   state.draftDateStr = epochToDateInput(null);
   state.draftUsePbee =
     state.activeTab === "inner-hearth" &&
-    Boolean(state.status && state.status.token_dir_connected);
+    Boolean(
+      state.status &&
+        (state.status.token_dir_connected ||
+          (state.status.default_pbee_split && state.status.paired_token_dir))
+    );
   state.dirty = false;
   state.saveStatusText = "";
   state.attachments = [];
@@ -1765,7 +1795,253 @@ function renderBackupWordsGridHtml(words) {
   `;
 }
 
+function stopOnboardingPhoneLink({ stopBackend = true } = {}) {
+  if (onboardingPhonePollTimer) {
+    clearInterval(onboardingPhonePollTimer);
+    onboardingPhonePollTimer = null;
+  }
+  state.onboardingPhoneOffer = null;
+  if (stopBackend) {
+    invoke("stop_onboarding_phone_link").catch(() => {});
+  }
+}
+
+async function startOnboardingPhoneLinkSession() {
+  stopOnboardingPhoneLink({ stopBackend: true });
+  state.onboardingPhoneStatus = "starting";
+  state.onboardingPhoneError = "";
+  state.onboardingPhoneCompanionName = "";
+  render();
+  const myEpoch = sessionEpoch;
+  try {
+    const offer = await invoke("start_onboarding_phone_link");
+    if (myEpoch !== sessionEpoch || state.onboardingStep !== "link-phone") {
+      invoke("stop_onboarding_phone_link").catch(() => {});
+      return;
+    }
+    state.onboardingPhoneOffer = offer;
+    state.onboardingPhoneStatus = "waiting";
+    render();
+    onboardingPhonePollTimer = setInterval(async () => {
+      if (myEpoch !== sessionEpoch || state.onboardingStep !== "link-phone") {
+        stopOnboardingPhoneLink({ stopBackend: false });
+        return;
+      }
+      try {
+        const res = await invoke("onboarding_phone_link_status");
+        if (myEpoch !== sessionEpoch || state.onboardingStep !== "link-phone") {
+          stopOnboardingPhoneLink({ stopBackend: false });
+          return;
+        }
+        if (res && res.completed) {
+          stopOnboardingPhoneLink({ stopBackend: false });
+          if (res.vault_status) state.status = res.vault_status;
+          state.onboardingPhoneStatus = "linked";
+          state.onboardingPhoneCompanionName = res.companion_name || "Your iPhone";
+          showToast("Max Security active. Your Mac and iPhone hold the keys together.", "success");
+          render();
+        } else if (res && res.error) {
+          stopOnboardingPhoneLink({ stopBackend: false });
+          state.onboardingPhoneStatus = "error";
+          state.onboardingPhoneError = res.error;
+          render();
+        } else if (res && !res.active && !res.claimed && state.onboardingPhoneStatus === "waiting") {
+          stopOnboardingPhoneLink({ stopBackend: false });
+          state.onboardingPhoneStatus = "error";
+          state.onboardingPhoneError = "This pairing QR expired. Generate a fresh QR code to scan.";
+          render();
+        }
+      } catch (pollErr) {
+        stopOnboardingPhoneLink({ stopBackend: false });
+        state.onboardingPhoneStatus = "error";
+        state.onboardingPhoneError = String(pollErr);
+        render();
+      }
+    }, 1200);
+  } catch (err) {
+    state.onboardingPhoneStatus = "error";
+    state.onboardingPhoneError = String(err);
+    render();
+  }
+}
+
+async function runReconnectPairedPhone({ silent = false } = {}) {
+  if (state.reconnectingPhone) return false;
+  state.reconnectingPhone = true;
+  render();
+  try {
+    const updated = await invoke("reconnect_paired_phone");
+    state.status = updated;
+    state.reconnectingPhone = false;
+    if (state.activeTab === "chat") {
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+    } else if (isEditingNotesView()) {
+      await loadActiveChamber();
+    }
+    if (!silent) {
+      const pending = updated.pending_pbee_upgrade_count || 0;
+      if (pending > 0) {
+        showToast(`iPhone linked. ${pending} local item${pending === 1 ? "" : "s"} ready to upgrade to 2-of-2.`, "success", {
+          label: "Upgrade Now",
+          onClick: () => runUpgradePendingPbee(),
+        });
+      } else {
+        showToast("iPhone linked. Max Security is active.", "success");
+      }
+    }
+    render();
+    return true;
+  } catch (err) {
+    state.reconnectingPhone = false;
+    if (!silent) showToast(String(err), "error");
+    render();
+    return false;
+  }
+}
+
+async function runUpgradePendingPbee() {
+  if (state.upgradingPendingPbee) return;
+  state.upgradingPendingPbee = true;
+  render();
+  try {
+    const res = await invoke("upgrade_pending_pbee_records");
+    if (res && res.status) state.status = res.status;
+    state.upgradingPendingPbee = false;
+    const count = (res && res.upgraded_count) || 0;
+    if (state.activeTab === "chat") {
+      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+    } else if (isEditingNotesView()) {
+      await loadActiveChamber();
+    }
+    showToast(
+      count > 0
+        ? `Upgraded ${count} local item${count === 1 ? "" : "s"} to two-device 2-of-2 security.`
+        : "All eligible items are already sealed 2-of-2 with your iPhone.",
+      "success"
+    );
+    render();
+  } catch (err) {
+    state.upgradingPendingPbee = false;
+    showToast(String(err), "error");
+    render();
+  }
+}
+
+function isIphoneOfflineChoiceError(err) {
+  return String(err || "").includes("IPHONE_OFFLINE_CHOICE:");
+}
+
+function openIphoneOfflineChoiceModal(onSaveLocalFallback, onRetryAfterReconnect) {
+  openModal({
+    type: "iphone_offline_choice",
+    onSaveLocalFallback,
+    onRetryAfterReconnect,
+    busy: false,
+    error: "",
+  });
+}
+
 function renderOnboardingWizardStep() {
+  if (state.onboardingStep === "link-phone") {
+    const offer = state.onboardingPhoneOffer;
+    const status = state.onboardingPhoneStatus;
+    const companionName = state.onboardingPhoneCompanionName || "Your iPhone";
+    if (status === "linked") {
+      return `
+        <div class="auth-shell">
+          <div class="auth-card" style="max-width:600px;">
+            <div class="wizard-steps" aria-label="Setup step 2 of 2 complete">
+              <div class="wizard-step-pill done"></div>
+              <div class="wizard-step-pill done"></div>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--emerald-soft);color:var(--badge-emerald-text);font-size:12.5px;font-weight:600;margin-bottom:12px;">
+              ${svgIcon("shield", 14)}
+              <span>Max Security Active · ${esc(companionName)} Linked</span>
+            </div>
+            <h2 class="auth-heading">Your Mac and iPhone hold the keys together.</h2>
+            <p class="auth-copy">
+              Every new saved AI chat and vault note splits 2-of-2 across your Mac and iPhone, with signed local Wi-Fi verification and single-item protection enabled by default.
+            </p>
+            <div class="card" style="text-align:left;margin:16px 0;border-color:rgba(180,120,24,0.35);">
+              <h3 style="margin:0 0 6px;font-size:14.5px;">Protect against a lost iPhone</h3>
+              <p style="margin:0;font-size:13px;color:var(--text-secondary);">
+                For maximum hardware isolation, your iPhone keeps its key half strictly on your phone (never uploaded to iCloud). Create your 1-page Backup Key in Settings so losing your phone always leaves you with full recovery.
+              </p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;">
+              <button type="button" class="btn btn-gold" id="btnWizFinishPhoneLink" style="flex:1;min-height:46px;">
+                Start Private Chat
+              </button>
+              <button type="button" class="btn" id="btnWizLinkedBackupKey" style="min-height:46px;">
+                Create 1-Page Backup Key
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const qrBlock =
+      status === "starting"
+        ? `<div style="padding:36px 16px;text-align:center;color:var(--text-secondary);">Preparing one-time encrypted pairing QR…</div>`
+        : status === "error"
+          ? `<div style="padding:18px;text-align:center;">
+               <div class="auth-error" style="margin-bottom:12px;">${esc(state.onboardingPhoneError || "Could not start local pairing.")}</div>
+               <button type="button" class="btn btn-gold btn-sm" id="btnWizRetryPhoneLink">Generate Fresh QR Code</button>
+             </div>`
+          : offer
+            ? `<div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;text-align:left;">
+                 <div style="width:210px;height:210px;padding:10px;background:#ffffff;border-radius:14px;flex-shrink:0;box-shadow:0 4px 18px rgba(0,0,0,0.08);margin:0 auto;">
+                   ${offer.qr_svg}
+                 </div>
+                 <div style="flex:1;min-width:220px;">
+                   <ol style="margin:0 0 12px;padding-left:18px;font-size:13.5px;color:var(--text-primary);line-height:1.55;">
+                     <li>Open <strong>Vahren</strong> on your iPhone on the same Wi-Fi.</li>
+                     <li>Tap <strong>Link With Your Mac (Max Security)</strong> on the welcome screen (or Settings).</li>
+                     <li>Scan this QR once. Your vault and two-device key link automatically.</li>
+                   </ol>
+                   <div class="mono-box" style="margin:0 0 10px;font-size:11.5px;">
+                     Waiting for iPhone scan · Single-use code (3 min)
+                   </div>
+                   <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                     <button type="button" class="btn btn-sm" id="btnWizRetryPhoneLink">Refresh QR</button>
+                     <button type="button" class="btn btn-sm" id="btnWizCopyPhoneLinkUri">Copy Code</button>
+                   </div>
+                 </div>
+               </div>`
+            : `<div style="padding:20px;text-align:center;">
+                 <button type="button" class="btn btn-gold" id="btnWizRetryPhoneLink">Show iPhone Pairing QR</button>
+               </div>`;
+
+    return `
+      <div class="auth-shell">
+        <div class="auth-card" style="max-width:650px;">
+          <div class="wizard-steps" aria-label="Setup step 2 of 2">
+            <div class="wizard-step-pill done"></div>
+            <div class="wizard-step-pill active"></div>
+          </div>
+
+          <h2 class="auth-heading">Link your iPhone for Max Security.</h2>
+          <p class="auth-copy">
+            Your Mac and iPhone hold the keys together. Scan once so every new saved chat and vault note splits 2-of-2 across both devices, while staying 100% offline.
+          </p>
+
+          ${svgVisual("prot-paired", { compact: true })}
+
+          <div class="card" style="margin:14px 0 16px;border-color:rgba(180,120,24,0.35);">
+            ${qrBlock}
+          </div>
+
+          <div style="display:flex;justify-content:center;">
+            <button type="button" class="text-link-btn" id="btnWizSkipPhoneLink" style="font-size:13.5px;">
+              Skip for now (use this Mac only)
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   if (state.onboardingStep === 2) {
     const tid = state.touchId || {};
     const kit = state.onboardingKit;
@@ -1877,6 +2153,54 @@ function renderOnboardingWizardStep() {
 }
 
 function bindOnboardingWizardEvents() {
+  document.getElementById("btnWizRetryPhoneLink")?.addEventListener("click", () => {
+    startOnboardingPhoneLinkSession();
+  });
+
+  document.getElementById("btnWizCopyPhoneLinkUri")?.addEventListener("click", () => {
+    if (state.onboardingPhoneOffer && navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(state.onboardingPhoneOffer.uri).then(() => {
+        showToast("Pairing code copied. Paste it inside Vahren on your iPhone.", "success");
+      });
+    }
+  });
+
+  document.getElementById("btnWizSkipPhoneLink")?.addEventListener("click", async () => {
+    stopOnboardingPhoneLink({ stopBackend: true });
+    state.onboardingStep = null;
+    state.onboardingPhoneStatus = "idle";
+    state.activeTab = "chat";
+    await loadChatThreads({ keepActive: false, autoSelectFirst: false });
+    showToast("Using this Mac only. You can link your iPhone anytime in Settings.", "info");
+    render();
+    document.getElementById("chatPromptInput")?.focus();
+  });
+
+  document.getElementById("btnWizFinishPhoneLink")?.addEventListener("click", async () => {
+    stopOnboardingPhoneLink({ stopBackend: false });
+    state.onboardingStep = null;
+    state.onboardingPhoneStatus = "idle";
+    state.activeTab = "chat";
+    await loadChatThreads({ keepActive: false, autoSelectFirst: false });
+    render();
+    document.getElementById("chatPromptInput")?.focus();
+  });
+
+  document.getElementById("btnWizLinkedBackupKey")?.addEventListener("click", async () => {
+    stopOnboardingPhoneLink({ stopBackend: false });
+    state.onboardingStep = null;
+    state.onboardingPhoneStatus = "idle";
+    state.activeTab = "settings";
+    state.settingsPage = "main";
+    try {
+      state.inlineRecoveryKit = await invoke("generate_recovery_kit_inline");
+      state.status = await invoke("vault_status");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+    render();
+  });
+
   document.getElementById("btnWizEnableTouchId")?.addEventListener("click", async () => {
     if (!state.onboardingPassphrase) return;
     try {
@@ -1977,26 +2301,44 @@ function renderRealWorkspace() {
   const isProof = state.uiMode === "proof";
   let auraClass = "local";
   const isRemotePresence = s.presence_kind === "remote";
+  const isMaxSecurityPaired = Boolean(s.default_pbee_split && s.paired_token_dir);
+  const pendingUpgradeCount = Number(s.pending_pbee_upgrade_count || 0);
   let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Offline";
   if (s.paired_token_dir && s.token_dir_connected) {
     auraClass = "pbee";
-    auraLabel = isProof
-      ? "Home Box Connected · Tier-0 PBEE"
-      : isRemotePresence
-        ? "Paired Phone Connected"
-        : "USB Key Connected";
+    auraLabel = isMaxSecurityPaired
+      ? isProof
+        ? "Max Security · 2-of-2 PBEE + BLAKE3"
+        : "Max Security · iPhone Linked"
+      : isProof
+        ? "Home Box Connected · Tier-0 PBEE"
+        : isRemotePresence
+          ? "Paired Phone Connected"
+          : "USB Key Connected";
   } else if (s.paired_token_dir && !s.token_dir_connected) {
     auraClass = "detached";
-    auraLabel = isProof
-      ? "Presence Offline · Tier-0 Sealed"
-      : isRemotePresence
-        ? "Paired Phone Offline"
-        : "USB Key Unplugged";
+    auraLabel = isMaxSecurityPaired
+      ? isProof
+        ? "iPhone Away · 2-of-2 Sealed"
+        : "iPhone Away"
+      : isProof
+        ? "Presence Offline · Tier-0 Sealed"
+        : isRemotePresence
+          ? "Paired Phone Offline"
+          : "USB Key Unplugged";
   }
   if (s.icloud_folder_path) {
     const syncTag = state.icloudSyncBusy ? "Syncing…" : "Synced";
     auraLabel = `${auraLabel} · ${syncTag}`;
   }
+  const showPhoneBackupGuardrail = Boolean(
+    s.mode === "real" &&
+      s.default_pbee_split &&
+      !s.has_recovery_kit &&
+      !state.dismissedPhoneBackupGuardrail &&
+      ((s.pbee_record_count || 0) >= 1 || j.hasAnyContent) &&
+      state.activeTab !== "settings"
+  );
 
   const navHtml = REAL_TABS.map((t) => {
     const active = state.activeTab === t.id ? "active" : "";
@@ -2049,9 +2391,21 @@ function renderRealWorkspace() {
 
       <div class="main-col">
         <header class="aura-bar">
-          <div class="status-chip ${auraClass}" id="auraPill">
-            <span class="status-dot"></span>
-            <span>${esc(auraLabel)}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="status-chip ${auraClass}" id="auraPill">
+              <span class="status-dot"></span>
+              <span>${esc(auraLabel)}</span>
+            </div>
+            ${
+              s.paired_token_dir && isRemotePresence && !s.token_dir_connected
+                ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneTop" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect"}</button>`
+                : ""
+            }
+            ${
+              s.paired_token_dir && s.token_dir_connected && pendingUpgradeCount > 0
+                ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeTop" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.upgradingPendingPbee ? "disabled" : ""}>${state.upgradingPendingPbee ? "Upgrading…" : `Upgrade ${pendingUpgradeCount} Local Item${pendingUpgradeCount === 1 ? "" : "s"}`}</button>`
+                : ""
+            }
           </div>
           <div class="bar-right">
             ${
@@ -2065,16 +2419,24 @@ function renderRealWorkspace() {
         </header>
 
         ${
-          j.showSafetyNudge && state.activeTab !== "settings"
+          showPhoneBackupGuardrail
             ? `<div class="nudge-bar">
-                 <span><strong>Protect your vault:</strong> your first private entry is saved locally. Add an encrypted backup?</span>
+                 <span><strong>Max Security Recovery Guardrail:</strong> Your iPhone keeps its key half strictly local (never in iCloud). Save a 1-page Backup Key so losing your iPhone always leaves you with full recovery.</span>
                  <div class="nudge-actions">
-                   <button type="button" class="btn btn-gold btn-sm" id="btnNudgeIcloud" style="min-height:34px;" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Setting up…" : "Turn on iCloud Backup"}</button>
-                   <button type="button" class="btn btn-sm" id="btnBannerBackupKey" style="min-height:34px;">Backup Key</button>
-                   <button type="button" class="text-link-btn" id="btnBannerDismiss" style="min-height:32px;font-size:12.5px;text-decoration:none;">Not now</button>
+                   <button type="button" class="btn btn-gold btn-sm" id="btnBannerBackupKey" style="min-height:34px;">Create Backup Key</button>
+                   <button type="button" class="text-link-btn" id="btnDismissPhoneGuardrail" style="min-height:32px;font-size:12.5px;text-decoration:none;">Not now</button>
                  </div>
                </div>`
-            : ""
+            : j.showSafetyNudge && state.activeTab !== "settings"
+              ? `<div class="nudge-bar">
+                   <span><strong>Protect your vault:</strong> your first private entry is saved locally. Add an encrypted backup?</span>
+                   <div class="nudge-actions">
+                     <button type="button" class="btn btn-gold btn-sm" id="btnNudgeIcloud" style="min-height:34px;" ${state.icloudSyncBusy ? "disabled" : ""}>${state.icloudSyncBusy ? "Setting up…" : "Turn on iCloud Backup"}</button>
+                     <button type="button" class="btn btn-sm" id="btnBannerBackupKey" style="min-height:34px;">Backup Key</button>
+                     <button type="button" class="text-link-btn" id="btnBannerDismiss" style="min-height:32px;font-size:12.5px;text-decoration:none;">Not now</button>
+                   </div>
+                 </div>`
+              : ""
         }
 
         ${renderRealMainPanel()}
@@ -2863,7 +3225,12 @@ function renderChatWorkspace() {
     : visibleThreads
         .map((t) => {
           const isActive = active && active.id === t.id ? "active" : "";
-          const preview = highIsolation ? "Click to open" : t.preview || "New conversation";
+          const isSealed = Boolean(t.pbee_sealed);
+          const preview = highIsolation
+            ? isSealed
+              ? "Click to unlock with iPhone"
+              : "Click to open"
+            : t.preview || "New conversation";
           return `
             <div class="entry-card ${isActive}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
               <div class="chat-thread-card-head">
@@ -2873,6 +3240,7 @@ function renderChatWorkspace() {
               <div class="entry-card-preview">${esc(preview)}</div>
               <div class="entry-card-meta">
                 <span>${esc(fmtDate(t.updated_at))}</span>
+                ${isSealed ? `<span class="nav-tag emerald" style="font-size:10px;padding:1px 6px;">2-of-2</span>` : ""}
               </div>
             </div>
           `;
@@ -3287,7 +3655,7 @@ async function triggerLoadCustomGguf() {
 }
 
 function bindChatWorkspaceEvents() {
-  const createNewChatAction = async () => {
+  const createNewChatAction = async (allowLocalFallback = false) => {
     state.openPopover = null;
     state.ephemeralChatMode = false;
     state.ephemeralMessages = [];
@@ -3299,19 +3667,28 @@ function bindChatWorkspaceEvents() {
         title: "New Private Chat",
         modelHint: null,
         useVaultMemory: false,
+        allowLocalFallback,
       });
       state.activeChatThread = created;
       state.chatPromptDraft = "";
       skipNextChatScrollRestore = true;
+      state.status = await invoke("vault_status").catch(() => state.status);
       await loadChatThreads({ keepActive: true, autoSelectFirst: false });
       render();
       document.getElementById("chatPromptInput")?.focus();
     } catch (err) {
-      showToast(String(err), "error");
+      if (!allowLocalFallback && isIphoneOfflineChoiceError(err)) {
+        openIphoneOfflineChoiceModal(
+          () => createNewChatAction(true),
+          () => createNewChatAction(false)
+        );
+      } else {
+        showToast(String(err), "error");
+      }
     }
   };
-  document.getElementById("btnNewChatThread")?.addEventListener("click", createNewChatAction);
-  document.getElementById("btnNewChatFromMenu")?.addEventListener("click", createNewChatAction);
+  document.getElementById("btnNewChatThread")?.addEventListener("click", () => createNewChatAction(false));
+  document.getElementById("btnNewChatFromMenu")?.addEventListener("click", () => createNewChatAction(false));
 
   document.getElementById("btnToggleEphemeral")?.addEventListener("click", () => {
     if (state.chatStreaming) return;
@@ -3656,7 +4033,7 @@ function bindChatWorkspaceEvents() {
     invoke("cancel_model_download").catch(() => {});
   });
 
-  const toggleVaultMemAction = async () => {
+  const toggleVaultMemAction = async (allowLocalFallback = false) => {
     state.openPopover = null;
     if (state.ephemeralChatMode) {
       state.ephemeralUseMemory = !state.ephemeralUseMemory;
@@ -3669,6 +4046,7 @@ function bindChatWorkspaceEvents() {
           title: "New Private Chat",
           modelHint: null,
           useVaultMemory: true,
+          allowLocalFallback,
         });
       } else {
         state.activeChatThread = await invoke("update_chat_thread_settings", {
@@ -3679,16 +4057,24 @@ function bindChatWorkspaceEvents() {
           modelHint: null,
         });
       }
+      state.status = await invoke("vault_status").catch(() => state.status);
       await loadChatThreads({ keepActive: true, autoSelectFirst: false });
       render();
     } catch (err) {
-      showToast(String(err), "error");
+      if (!allowLocalFallback && isIphoneOfflineChoiceError(err)) {
+        openIphoneOfflineChoiceModal(
+          () => toggleVaultMemAction(true),
+          () => toggleVaultMemAction(false)
+        );
+      } else {
+        showToast(String(err), "error");
+      }
     }
   };
-  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", toggleVaultMemAction);
-  document.getElementById("btnToggleVaultMemoryChip")?.addEventListener("click", toggleVaultMemAction);
+  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", () => toggleVaultMemAction(false));
+  document.getElementById("btnToggleVaultMemoryChip")?.addEventListener("click", () => toggleVaultMemAction(false));
 
-  document.getElementById("btnChatAttachNotes")?.addEventListener("click", async () => {
+  const openChatAttachNotesAction = async (allowLocalFallback = false) => {
     state.openPopover = null;
     try {
       if (state.ephemeralChatMode) {
@@ -3704,6 +4090,7 @@ function bindChatWorkspaceEvents() {
           title: "New Private Chat",
           modelHint: null,
           useVaultMemory: false,
+          allowLocalFallback,
         });
       }
       state.attachableNotes = await invoke("list_attachable_vault_notes");
@@ -3712,9 +4099,17 @@ function bindChatWorkspaceEvents() {
         selectedIds: [...(state.activeChatThread.payload?.pinned_record_ids || [])],
       });
     } catch (err) {
-      showToast(String(err), "error");
+      if (!allowLocalFallback && isIphoneOfflineChoiceError(err)) {
+        openIphoneOfflineChoiceModal(
+          () => openChatAttachNotesAction(true),
+          () => openChatAttachNotesAction(false)
+        );
+      } else {
+        showToast(String(err), "error");
+      }
     }
-  });
+  };
+  document.getElementById("btnChatAttachNotes")?.addEventListener("click", () => openChatAttachNotesAction(false));
 
   document.querySelectorAll("[data-unpin-note]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -3933,75 +4328,90 @@ function bindChatWorkspaceEvents() {
       return;
     }
 
-    try {
-      if (!state.activeChatThread) {
-        state.activeChatThread = await invoke("create_chat_thread", {
-          title: "New Private Chat",
-          modelHint: null,
-          useVaultMemory: false,
+    const runSavedChatSend = async (allowLocalFallback) => {
+      try {
+        if (!state.activeChatThread) {
+          state.activeChatThread = await invoke("create_chat_thread", {
+            title: "New Private Chat",
+            modelHint: null,
+            useVaultMemory: false,
+            allowLocalFallback,
+          });
+        }
+        const threadId = state.activeChatThread.id;
+        const useVaultMemory = Boolean(state.activeChatThread.payload?.use_vault_memory);
+        const pinnedRecordIds = state.activeChatThread.payload?.pinned_record_ids || [];
+
+        // Optimistically show the user's message while streaming starts
+        const prevPayload = state.activeChatThread.payload || {
+          format: "VHRNCHAT1",
+          use_vault_memory: useVaultMemory,
+          pinned_record_ids: pinnedRecordIds,
+          messages: [],
+        };
+        state.activeChatThread = {
+          ...state.activeChatThread,
+          payload: {
+            ...prevPayload,
+            messages: [
+              ...(prevPayload.messages || []),
+              {
+                id: `pending-${Date.now()}`,
+                role: "user",
+                content: text,
+                created_at: Math.floor(Date.now() / 1000),
+                citations: [],
+              },
+            ],
+          },
+        };
+        state.chatPromptDraft = "";
+        state.chatStreaming = true;
+        state.chatStreamingText = "";
+        skipNextChatScrollRestore = true;
+        render();
+
+        const res = await invoke("send_chat_message_streaming", {
+          threadId,
+          prompt: text,
+          useVaultMemory,
+          pinnedRecordIds,
+          inferenceTier: state.chatTier,
+          homeBoxUrl,
+          preferredModel: state.status?.preferred_ai_model || null,
+          allowLocalFallback,
         });
+        state.chatStreaming = false;
+        state.chatStreamingText = "";
+        state.activeChatThread = res.thread;
+        state.status = await invoke("vault_status").catch(() => state.status);
+        await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+        scheduleIcloudSync();
+        render();
+        document.getElementById("chatPromptInput")?.focus();
+      } catch (err) {
+        state.chatStreaming = false;
+        state.chatStreamingText = "";
+        if (state.activeChatThread) {
+          state.activeChatThread = await invoke("open_chat_thread", {
+            threadId: state.activeChatThread.id,
+          }).catch(() => state.activeChatThread);
+        }
+        await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+        if (!allowLocalFallback && isIphoneOfflineChoiceError(err)) {
+          state.chatPromptDraft = text;
+          render();
+          openIphoneOfflineChoiceModal(
+            () => runSavedChatSend(true),
+            () => runSavedChatSend(false)
+          );
+          return;
+        }
+        showToast(String(err), "error");
+        render();
       }
-      const threadId = state.activeChatThread.id;
-      const useVaultMemory = Boolean(state.activeChatThread.payload?.use_vault_memory);
-      const pinnedRecordIds = state.activeChatThread.payload?.pinned_record_ids || [];
-
-      // Optimistically show the user's message while streaming starts
-      const prevPayload = state.activeChatThread.payload || {
-        format: "VHRNCHAT1",
-        use_vault_memory: useVaultMemory,
-        pinned_record_ids: pinnedRecordIds,
-        messages: [],
-      };
-      state.activeChatThread = {
-        ...state.activeChatThread,
-        payload: {
-          ...prevPayload,
-          messages: [
-            ...(prevPayload.messages || []),
-            {
-              id: `pending-${Date.now()}`,
-              role: "user",
-              content: text,
-              created_at: Math.floor(Date.now() / 1000),
-              citations: [],
-            },
-          ],
-        },
-      };
-      state.chatPromptDraft = "";
-      state.chatStreaming = true;
-      state.chatStreamingText = "";
-      skipNextChatScrollRestore = true;
-      render();
-
-      const res = await invoke("send_chat_message_streaming", {
-        threadId,
-        prompt: text,
-        useVaultMemory,
-        pinnedRecordIds,
-        inferenceTier: state.chatTier,
-        homeBoxUrl,
-        preferredModel: state.status?.preferred_ai_model || null,
-      });
-      state.chatStreaming = false;
-      state.chatStreamingText = "";
-      state.activeChatThread = res.thread;
-      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
-      scheduleIcloudSync();
-      render();
-      document.getElementById("chatPromptInput")?.focus();
-    } catch (err) {
-      state.chatStreaming = false;
-      state.chatStreamingText = "";
-      if (state.activeChatThread) {
-        state.activeChatThread = await invoke("open_chat_thread", {
-          threadId: state.activeChatThread.id,
-        }).catch(() => state.activeChatThread);
-      }
-      await loadChatThreads({ keepActive: true, autoSelectFirst: false });
-      showToast(String(err), "error");
-      render();
-    }
+    };
+    await runSavedChatSend(false);
   });
 }
 
@@ -4293,7 +4703,10 @@ function renderSettingsPanel() {
                      Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? `Connected (${esc(s.paired_token_dir)})` : `Disconnected (${esc(s.paired_token_dir)})`) : "Not paired yet"}</strong>
                    </div>
                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-                     <button type="button" class="btn btn-gold btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>
+                     <button type="button" class="btn btn-gold btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Link iPhone with 1-Scan QR (Max Security)</button>
+                     <button type="button" class="btn btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>
+                     ${s.paired_token_dir && s.presence_kind === "remote" && !s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneSettings" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect iPhone"}</button>` : ""}
+                     ${s.paired_token_dir && s.token_dir_connected && (s.pending_pbee_upgrade_count || 0) > 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeSettings" ${state.upgradingPendingPbee ? "disabled" : ""}>Upgrade ${s.pending_pbee_upgrade_count} Local Item${s.pending_pbee_upgrade_count === 1 ? "" : "s"}</button>` : ""}
                      <button type="button" class="btn btn-sm" id="btnPairToken">Pair USB Folder…</button>
                      ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachTokenTop">Unpair</button>` : ""}
                    </div>
@@ -5603,6 +6016,53 @@ function renderModal() {
     if (!waitingBackup) {
       startOpticalCameraLoop();
     }
+  } else if (state.modal.type === "iphone_offline_choice") {
+    const m = state.modal;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:500px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Your paired iPhone is away</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Cancel</button>
+          </div>
+          <p style="color:var(--text-secondary);font-size:13.5px;margin-top:0;">
+            Max Security splits new saved chats and notes 2-of-2 with your iPhone. Open Vahren on your iPhone on the same Wi-Fi to reconnect, or save this item locally on your Mac and upgrade it to 2-of-2 once your iPhone is back.
+          </p>
+          ${m.error ? `<div class="auth-error" style="margin-bottom:10px;">${esc(m.error)}</div>` : ""}
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
+            <button type="button" class="btn btn-gold btn-full" id="btnModalReconnectAndRetry" ${m.busy ? "disabled" : ""}>
+              ${m.busy ? "Reconnecting to iPhone…" : "Reconnect iPhone & Retry"}
+            </button>
+            <button type="button" class="btn btn-full" id="btnModalSaveLocalLater" ${m.busy ? "disabled" : ""}>
+              Save Locally on Mac &amp; Upgrade Later
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnModalReconnectAndRetry")?.addEventListener("click", async () => {
+      if (!state.modal || state.modal.type !== "iphone_offline_choice") return;
+      const retryFn = state.modal.onRetryAfterReconnect;
+      state.modal.busy = true;
+      state.modal.error = "";
+      renderModal();
+      const ok = await runReconnectPairedPhone({ silent: true });
+      if (ok) {
+        closeModal();
+        showToast("iPhone reconnected. Continuing with 2-of-2 Max Security.", "success");
+        if (typeof retryFn === "function") await retryFn();
+      } else if (state.modal && state.modal.type === "iphone_offline_choice") {
+        state.modal.busy = false;
+        state.modal.error = "Still could not reach your iPhone on local Wi-Fi. Open Vahren on your iPhone or save locally for now.";
+        renderModal();
+      }
+    });
+    document.getElementById("btnModalSaveLocalLater")?.addEventListener("click", async () => {
+      if (!state.modal || state.modal.type !== "iphone_offline_choice") return;
+      const fallbackFn = state.modal.onSaveLocalFallback;
+      closeModal();
+      if (typeof fallbackFn === "function") await fallbackFn();
+    });
   }
 
   document.getElementById("btnCloseModal")?.addEventListener("click", closeModal);
@@ -5716,10 +6176,14 @@ function bindAuthEvents() {
         sessionEpoch += 1;
         state.onboardingPassphrase = null;
         state.onboardingKit = null;
-        state.onboardingStep = null;
+        state.onboardingStep = "link-phone";
+        state.onboardingPhoneStatus = "idle";
+        state.onboardingPhoneError = "";
+        state.onboardingPhoneOffer = null;
         state.activeTab = "chat";
         lastActivityMs = Date.now();
         await refreshStatusAndView();
+        await startOnboardingPhoneLinkSession();
       } else if (outcome === "cancelled") {
         render();
       } else if (outcome === "fallback_to_password") {
@@ -5809,10 +6273,14 @@ function bindAuthEvents() {
       state.openPopover = null;
       state.onboardingPassphrase = null;
       state.onboardingKit = null;
-      state.onboardingStep = null;
+      state.onboardingStep = "link-phone";
+      state.onboardingPhoneStatus = "idle";
+      state.onboardingPhoneError = "";
+      state.onboardingPhoneOffer = null;
       state.activeTab = "chat";
       lastActivityMs = Date.now();
       await refreshStatusAndView();
+      await startOnboardingPhoneLinkSession();
       if (touchIdFailedMsg) {
         showToast("Vault created. Touch ID was not enabled yet; turn it on anytime in Settings.", "info");
       }
@@ -6006,6 +6474,24 @@ function bindWorkspaceEvents() {
   document.getElementById("btnExitProof")?.addEventListener("click", () => {
     state.uiMode = "calm";
     render();
+  });
+
+  document.getElementById("btnReconnectPhoneTop")?.addEventListener("click", () => runReconnectPairedPhone());
+  document.getElementById("btnReconnectPhoneSettings")?.addEventListener("click", () => runReconnectPairedPhone());
+  document.getElementById("btnUpgradePendingPbeeTop")?.addEventListener("click", () => runUpgradePendingPbee());
+  document.getElementById("btnUpgradePendingPbeeSettings")?.addEventListener("click", () => runUpgradePendingPbee());
+  document.getElementById("btnDismissPhoneGuardrail")?.addEventListener("click", () => {
+    state.dismissedPhoneBackupGuardrail = true;
+    saveBoolPref("vahren_dismissed_phone_backup_guardrail", true);
+    render();
+  });
+  document.getElementById("btnStartOnboardingPhoneLinkSettings")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.onboardingStep = "link-phone";
+    state.onboardingPhoneStatus = "idle";
+    state.onboardingPhoneError = "";
+    state.onboardingPhoneOffer = null;
+    await startOnboardingPhoneLinkSession();
   });
 
   document.getElementById("btnNudgeIcloud")?.addEventListener("click", async () => {
@@ -7716,10 +8202,17 @@ function scrubAllSensitiveUiState() {
   state.recordingVoice = false;
   revokeAudioBlob();
 
+  stopOnboardingPhoneLink({ stopBackend: true });
   state.onboardingStep = null;
   state.onboardingUsePassword = false;
   state.onboardingPassphrase = null;
   state.onboardingKit = null;
+  state.onboardingPhoneOffer = null;
+  state.onboardingPhoneStatus = "idle";
+  state.onboardingPhoneError = "";
+  state.onboardingPhoneCompanionName = "";
+  state.reconnectingPhone = false;
+  state.upgradingPendingPbee = false;
   state.inlineRecoveryKit = null;
   state.showPasswordUnlock = false;
   state.showTouchIdEnableForm = false;
@@ -7891,20 +8384,38 @@ setInterval(async () => {
       const fresh = await invoke("vault_status");
       if (fresh.token_dir_connected !== state.status.token_dir_connected) {
         state.status = fresh;
-        if (isEditingNotesView()) {
+        if (state.activeTab === "chat" && !state.chatStreaming) {
+          await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+        } else if (isEditingNotesView()) {
           await loadActiveChamber();
         }
         render();
-        showToast(
-          fresh.token_dir_connected
-            ? fresh.presence_kind === "remote"
-              ? "Home Box / Companion presence connected."
-              : "USB folder connected."
-            : fresh.presence_kind === "remote"
-              ? "Home Box / Companion offline: split notes hidden."
-              : "USB folder unplugged: split notes hidden.",
-          fresh.token_dir_connected ? "success" : "info"
-        );
+        const pending = Number(fresh.pending_pbee_upgrade_count || 0);
+        if (fresh.token_dir_connected && pending > 0) {
+          showToast(
+            `iPhone connected. ${pending} local item${pending === 1 ? "" : "s"} ready to upgrade to 2-of-2.`,
+            "success",
+            {
+              label: "Upgrade Now",
+              onClick: () => runUpgradePendingPbee(),
+            }
+          );
+        } else {
+          showToast(
+            fresh.token_dir_connected
+              ? fresh.default_pbee_split
+                ? "Max Security active: paired iPhone connected."
+                : fresh.presence_kind === "remote"
+                  ? "Home Box / Companion presence connected."
+                  : "USB folder connected."
+              : fresh.default_pbee_split
+                ? "Paired iPhone away: 2-of-2 split chats and notes stay sealed."
+                : fresh.presence_kind === "remote"
+                  ? "Home Box / Companion offline: split notes hidden."
+                  : "USB folder unplugged: split notes hidden.",
+            fresh.token_dir_connected ? "success" : "info"
+          );
+        }
       }
     } catch {}
   }
@@ -7938,6 +8449,7 @@ document.addEventListener("visibilitychange", () => {
     if (!state.chatStreaming) {
       state.activeChatThread = null;
       state.ephemeralMessages = [];
+      invoke("clear_chat_leases").catch(() => {});
     }
     render();
     return;
@@ -7966,6 +8478,7 @@ window.addEventListener("blur", () => {
     if (!state.chatStreaming) {
       state.activeChatThread = null;
       state.ephemeralMessages = [];
+      invoke("clear_chat_leases").catch(() => {});
     }
     render();
   }

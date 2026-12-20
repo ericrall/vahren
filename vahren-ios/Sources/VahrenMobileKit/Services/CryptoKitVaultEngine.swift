@@ -15,6 +15,8 @@ private struct VaultPayload: Codable, Sendable {
     var relayURL: String?
     var secondaryRoot: Data?
     var icloudConfig: ICloudVaultSyncConfig?
+    var pairingAuthKey: Data? = nil
+    var companionId: String? = nil
 }
 
 private struct EncryptedVaultFile: Codable, Sendable {
@@ -207,6 +209,8 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         var existingSlots: [String: Data] = [:]
         var existingRelay: String?
         var existingICloud: ICloudVaultSyncConfig?
+        var existingPairingAuthKey: Data?
+        var existingCompanionId: String?
         if activeSlotMode == .real, let existing = cachedPayload {
             for e in existing.entries {
                 mergedById[e.id] = e
@@ -214,6 +218,8 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             existingSlots = existing.presenceSlots
             existingRelay = existing.relayURL
             existingICloud = existing.icloudConfig
+            existingPairingAuthKey = existing.pairingAuthKey
+            existingCompanionId = existing.companionId
         }
         for incoming in entries {
             if let current = mergedById[incoming.id], current.updatedAt > incoming.updatedAt {
@@ -248,7 +254,9 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             presenceSlots: existingSlots,
             relayURL: finalRelay,
             secondaryRoot: secondaryRoot,
-            icloudConfig: existingICloud
+            icloudConfig: existingICloud,
+            pairingAuthKey: existingPairingAuthKey,
+            companionId: existingCompanionId
         )
         let realCiphertext = try Self.encryptPayload(payload, rootKey: primaryRoot, mode: .real)
         let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
@@ -503,6 +511,54 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
     public func presenceSlotCount() async -> Int {
         guard activeSlotMode == .real, let payload = cachedPayload else { return 0 }
         return payload.presenceSlots.count
+    }
+
+    public func getPairingAuthKey() async -> Data? {
+        guard activeSlotMode == .real, let key = cachedPayload?.pairingAuthKey, key.count == 32 else {
+            return nil
+        }
+        return key
+    }
+
+    public func setPairingAuthKey(_ key: Data?) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        if let key {
+            guard key.count == 32 else { throw VaultEngineError.corruptVaultData }
+            payload.pairingAuthKey = key
+        } else {
+            payload.pairingAuthKey = nil
+        }
+        try persistActivePayload(payload)
+    }
+
+    public func currentCompanionId() async -> String? {
+        guard activeSlotMode == .real else { return nil }
+        return cachedPayload?.companionId
+    }
+
+    public func setCompanionId(_ id: String) async throws {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw VaultEngineError.corruptVaultData }
+        payload.companionId = clean
+        try persistActivePayload(payload)
+    }
+
+    public func getOrCreateCompanionId() async throws -> String {
+        guard activeSlotMode == .real, var payload = cachedPayload else {
+            throw VaultEngineError.decoyRestricted
+        }
+        if let existing = payload.companionId, !existing.isEmpty {
+            return existing
+        }
+        let generated = Self.randomBytes(count: 6).map { String(format: "%02x", $0) }.joined()
+        payload.companionId = generated
+        try persistActivePayload(payload)
+        return generated
     }
 
     // MARK: - Persistence & Cryptography

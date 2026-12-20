@@ -11,6 +11,7 @@ public struct SanctuaryRootView: View {
     @Bindable private var store: SanctuaryStore
     @State private var selectedTab: Int
     @State private var allowCapturedReveal = false
+    @State private var showOnboardingMacScanner = false
 
     public init(store: SanctuaryStore, initialTab: Int = 0) {
         self.store = store
@@ -196,6 +197,93 @@ public struct SanctuaryRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.pendingPresenceApproval?.id)
+        .sheet(isPresented: $store.showLinkMacOnboardingSheet) {
+            NavigationStack {
+                VStack(spacing: 20) {
+                    Spacer(minLength: 8)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            .fill(SanctuaryTheme.vaultGold.opacity(0.14))
+                            .frame(width: 68, height: 68)
+                        Image(systemName: "lock.shield.fill")
+                            .font(.system(size: 32, weight: .medium))
+                            .foregroundStyle(SanctuaryTheme.vaultGold)
+                    }
+                    VStack(spacing: 8) {
+                        Text("Link Your Mac (Max Security)")
+                            .font(.title2.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                        Text("Pair with Vahren on your Mac so both devices hold the keys together for every new saved chat and vault note.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 16)
+                    }
+                    if store.isMacBridgeRunning, let service = store.companionServiceName {
+                        HStack(spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(SanctuaryTheme.familySage)
+                            Text("Ready on this Wi-Fi as \(service)")
+                                .font(.footnote.weight(.semibold))
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity)
+                        .background(SanctuaryTheme.familySage.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    VStack(spacing: 12) {
+                        Button {
+                            store.showLinkMacOnboardingSheet = false
+                            showOnboardingMacScanner = true
+                        } label: {
+                            Label("Scan Mac QR Code", systemImage: "qrcode.viewfinder")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.vaultGold)
+
+                        Button {
+                            Task {
+                                store.protectionLevel = .pairedPhone
+                                await store.startMacPresenceBridge()
+                            }
+                        } label: {
+                            Label(
+                                store.isMacBridgeRunning ? "Mac Key Bridge Active" : "Turn On Mac Key Bridge on This Wi-Fi",
+                                systemImage: "iphone.radiowaves.left.and.right"
+                            )
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.vaultGold)
+
+                        Button("Skip for now (use this iPhone only)") {
+                            store.showLinkMacOnboardingSheet = false
+                        }
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 4)
+                    }
+                    Spacer()
+                }
+                .padding(24)
+                .navigationTitle("Max Security")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showOnboardingMacScanner) {
+            UniversalQRScannerSheet(store: store) {
+                showOnboardingMacScanner = false
+            }
+        }
         .task {
             store.radioMonitor.start()
             await store.refreshInitialization()

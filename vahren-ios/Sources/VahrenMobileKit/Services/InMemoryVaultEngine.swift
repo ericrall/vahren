@@ -49,6 +49,8 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
     private var syntheticRoot = Data(repeating: 0x5A, count: 32)
     private var syntheticSecondaryRoot = Data(repeating: 0x6B, count: 32)
     private var icloudConfig = ICloudVaultSyncConfig()
+    private var pairingAuthKey: Data?
+    private var companionId: String?
 
     public init() {}
 
@@ -300,5 +302,40 @@ public actor InMemoryVaultEngine: VaultEngineProtocol {
 
     public func presenceSlotCount() async -> Int {
         mode == .real ? presenceSlots.count : 0
+    }
+
+    public func getPairingAuthKey() async -> Data? {
+        mode == .real ? pairingAuthKey : nil
+    }
+
+    public func setPairingAuthKey(_ key: Data?) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        if let key {
+            guard key.count == 32 else { throw VaultEngineError.corruptVaultData }
+            pairingAuthKey = key
+        } else {
+            pairingAuthKey = nil
+        }
+    }
+
+    public func currentCompanionId() async -> String? {
+        mode == .real ? companionId : nil
+    }
+
+    public func setCompanionId(_ id: String) async throws {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        let clean = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { throw VaultEngineError.corruptVaultData }
+        companionId = clean
+    }
+
+    public func getOrCreateCompanionId() async throws -> String {
+        guard mode == .real else { throw VaultEngineError.decoyRestricted }
+        if let existing = companionId, !existing.isEmpty {
+            return existing
+        }
+        let generated = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(12)).lowercased()
+        companionId = generated
+        return generated
     }
 }
