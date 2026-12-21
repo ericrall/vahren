@@ -2,7 +2,7 @@
 
 Native Swift 6.2 + SwiftUI iOS 18+ sovereign local-first Private AI Chat, encrypted personal vault, and Mac Presence Key companion (`digital.rall.vahren`), with zero third-party Swift dependencies, zero cloud servers, and `Data Not Collected` App Store privacy posture.
 
-## Shipped Capabilities (`v1.9.0` Build `11` TestFlight)
+## Shipped Capabilities (`v1.9.1` Build `12` TestFlight)
 
 > **App Store Release Note:** The initial `v1.0.0` submission is held for Manual Release so the first public App Store release ships with full `v1.8.0+` Private AI Chat, Ephemeral Chat, and Mac <-> iPhone E2EE iCloud Drive sync parity.
 

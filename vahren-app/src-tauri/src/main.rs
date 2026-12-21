@@ -1,4 +1,4 @@
-//! Vahren `v0.16.0` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.16.1` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
 //! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, bundled offline local AI +
 //! RAM-only Ephemeral Chat, encrypted attachments & voice memos, Local Auto-Backup, and native Touch ID.

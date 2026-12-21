@@ -6,7 +6,14 @@
     <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
     <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
     <language>en-us</language>
-    <lastBuildDate>Sun, 20 Dec 2026 17:30:00 +0000</lastBuildDate>
+    <lastBuildDate>Mon, 21 Dec 2026 14:35:00 +0000</lastBuildDate>
+    <item>
+      <title>Vahren v0.16.1 (macOS) &amp; v1.9.1 (iOS): Mutual BLAKE3 LAN Auth, Live Mac-iPhone Presence &amp; 33 UX Polish Passes</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.16.1</link>
+      <guid isPermaLink="true">https://github.com/ericrall/vahren/releases/tag/v0.16.1</guid>
+      <pubDate>Mon, 21 Dec 2026 14:35:00 +0000</pubDate>
+      <description>Shipped mutual keyed-BLAKE3 response verification (X-Vahren-Pair-Resp) across macOS and iOS, live Mac-iPhone heartbeat with desk wake lock and 25-second approval countdown haptics, iOS Application Support path and locked re-link slot preservation fixes, 2-of-2 PBEE preservation when promoting AI chat replies to notes, evicted iCloud Drive Backup Key detection, and 33 end-to-end UX polish passes.</description>
+    </item>
     <item>
       <title>Vahren v0.16.0 (macOS) &amp; v1.9.0 (iOS): 1-Scan Mac + iPhone Max Security Onboarding &amp; 2-of-2 Split AI Chats</title>
       <link>https://github.com/ericrall/vahren/releases/tag/v0.16.0</link>
