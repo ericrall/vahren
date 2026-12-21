@@ -8769,6 +8769,12 @@ window.addEventListener("blur", () => {
 
 // Keyboard shortcuts: ⌘K (Search), ⌘I (Proof Mode), ⌘⇧L (Emergency Lockdown + Touch ID purge), ⌘S (Save), ⌘N (New), Escape
 document.addEventListener("keydown", (e) => {
+  if (!state.modal && state.openPopover && e.key === "Escape") {
+    e.preventDefault();
+    state.openPopover = null;
+    render();
+    return;
+  }
   if (state.modal) {
     if (e.key === "Escape") {
       e.preventDefault();

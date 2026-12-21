@@ -3823,4 +3823,84 @@ mod tests {
         assert_eq!(slots2.lock().unwrap().len(), 1);
         stop_iphone2.store(true, Ordering::SeqCst);
     }
+
+    #[test]
+    fn promote_chat_message_preserves_2of2_pbee_uses_active_lease_and_queues_when_offline() {
+        use std::sync::atomic::Ordering;
+
+        let dir = tempdir().unwrap();
+        let db = dir.path().join("vault.db");
+        let mut vault = SanctuaryVault::open_with_kdf(&db, KdfParams::fast_for_tests()).unwrap();
+        vault.create_sanctuary("promote-pbee-pass", None).unwrap();
+
+        let auth_key = [0x42u8; 32];
+        let auth_hex: String = auth_key.iter().map(|b| format!("{b:02x}")).collect();
+        let (iphone_url, slots, get_hits, stop_iphone) = spawn_mock_authenticated_iphone(auth_key);
+
+        vault
+            .complete_onboarding_phone_link("iphone-prom1", "Vahren-prom1", &iphone_url, &auth_hex)
+            .unwrap();
+
+        // Create a 2-of-2 chat thread and commit an assistant reply
+        let thread = vault.create_chat_thread(None, None, false).unwrap();
+        assert!(thread.pbee_sealed);
+        vault
+            .prepare_chat_turn_with_fallback(&thread.id, "Draft key clauses", false, &[], false)
+            .unwrap();
+        let reply = vault
+            .commit_assistant_reply(
+                &thread.id,
+                "Clause 1: single-trigger acceleration.".into(),
+                "gemma-4".into(),
+                ChatInferenceTier::OnDeviceSilicon,
+                Vec::new(),
+                false,
+                "llama-server".into(),
+            )
+            .unwrap();
+        let msg_id = reply.thread.payload.messages.last().unwrap().id.clone();
+        assert_eq!(get_hits.load(Ordering::SeqCst), 0);
+
+        // 1. Promote while iPhone is connected: MUST reuse RAM lease (0 GET prompts) AND seal 2-of-2!
+        let promoted = vault
+            .promote_chat_message_to_note(&thread.id, &msg_id)
+            .unwrap();
+        assert!(
+            promoted.pbee_sealed,
+            "promoted note from 2-of-2 chat must remain 2-of-2 PBEE sealed"
+        );
+        assert_eq!(
+            get_hits.load(Ordering::SeqCst),
+            0,
+            "promote must reuse active chat lease without prompting iPhone a second time"
+        );
+        assert_eq!(slots.lock().unwrap().len(), 2); // 1 chat slot + 1 promoted note slot
+
+        // 2. Take iPhone offline -> promote again (still in RAM lease) -> saves locally & queues upgrade!
+        stop_iphone.store(true, Ordering::SeqCst);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        let promoted_offline = vault
+            .promote_chat_message_to_note(&thread.id, &msg_id)
+            .unwrap();
+        assert!(!promoted_offline.pbee_sealed);
+        assert_eq!(vault.status().unwrap().pending_pbee_upgrade_count, 1);
+
+        // 3. Rapid lock/unlock cycles preserve queued upgrades cleanly and scrub chat leases
+        for _ in 0..3 {
+            vault.lock().unwrap();
+            vault.unlock("promote-pbee-pass").unwrap();
+        }
+        assert_eq!(vault.status().unwrap().pending_pbee_upgrade_count, 1);
+
+        // Reconnect iPhone and verify queued promoted note upgrades cleanly to 2-of-2
+        let (iphone_url2, slots2, _, stop_iphone2) = spawn_mock_authenticated_iphone(auth_key);
+        vault
+            .complete_onboarding_phone_link("iphone-prom1", "Vahren-prom1", &iphone_url2, &auth_hex)
+            .unwrap();
+        let upgraded = vault.upgrade_pending_pbee_records().unwrap();
+        assert_eq!(upgraded, 1);
+        assert_eq!(vault.status().unwrap().pending_pbee_upgrade_count, 0);
+        assert_eq!(slots2.lock().unwrap().len(), 1);
+        stop_iphone2.store(true, Ordering::SeqCst);
+    }
 }
