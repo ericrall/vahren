@@ -175,6 +175,10 @@ pub struct RealVaultConfig {
     /// upgrade to 2-of-2 split when the iPhone reconnects.
     #[serde(default)]
     pub pending_pbee_upgrade_ids: std::collections::BTreeSet<String>,
+    /// Vault-encrypted `X-Wing` (`ML-KEM-1024 + X25519`) private key bytes (base64) for receiving
+    /// passphrase-free `VHRNCNS2` post-quantum public-key Counsel handoff packets.
+    #[serde(default)]
+    pub counsel_pq_secret_b64: Option<String>,
 }
 
 impl RealVaultConfig {
@@ -221,6 +225,7 @@ impl Default for RealVaultConfig {
             paired_companion_name: None,
             pairing_auth_key_hex: None,
             pending_pbee_upgrade_ids: std::collections::BTreeSet::new(),
+            counsel_pq_secret_b64: None,
         }
     }
 }
@@ -1078,6 +1083,7 @@ impl EncryptedStore {
             paired_companion_name: old_cfg.paired_companion_name.clone(),
             pairing_auth_key_hex: old_cfg.pairing_auth_key_hex.clone(),
             pending_pbee_upgrade_ids: old_cfg.pending_pbee_upgrade_ids.clone(),
+            counsel_pq_secret_b64: old_cfg.counsel_pq_secret_b64.clone(),
         };
 
         // Perform all SQLite mutations atomically inside a single transaction so any crash or

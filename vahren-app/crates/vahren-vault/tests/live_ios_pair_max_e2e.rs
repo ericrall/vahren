@@ -105,7 +105,13 @@ fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
         );
         std::thread::sleep(Duration::from_millis(100));
     };
+    let negotiated_kem1 = handle1.negotiated_kem_alg();
     handle1.stop();
+    assert_eq!(
+        negotiated_kem1.as_deref(),
+        Some(vahren_core::hybrid_kem::PQ_KEM_ALG_XWING_MLKEM1024),
+        "Expected Swift iOS <-> Rust Mac QR pairing to negotiate live FIPS 203 ML-KEM-1024 X-Wing"
+    );
 
     let linked_status = vault
         .complete_onboarding_phone_link(
@@ -192,7 +198,13 @@ fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
         );
         std::thread::sleep(Duration::from_millis(100));
     };
+    let negotiated_kem2 = handle2.negotiated_kem_alg();
     handle2.stop();
+    assert_eq!(
+        negotiated_kem2.as_deref(),
+        Some(vahren_core::hybrid_kem::PQ_KEM_ALG_XWING_MLKEM1024),
+        "Expected locked re-link QR pairing to negotiate live FIPS 203 ML-KEM-1024 X-Wing"
+    );
 
     let relinked_status = vault
         .complete_onboarding_phone_link(
@@ -219,14 +231,28 @@ fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
         String::from_utf8_lossy(&output.stderr)
     );
 
-    // Verify zero-plaintext diagnostics on BOTH Mac and iOS!
+    // Verify live PQ transport status AND zero-plaintext diagnostics on BOTH Mac and iOS!
+    let final_status = vault.status().unwrap();
+    assert!(
+        final_status
+            .pq_transport_summary
+            .as_deref()
+            .unwrap_or("")
+            .contains("ML-KEM-1024"),
+        "Expected VaultStatus.pq_transport_summary to reflect live ML-KEM-1024, got: {:?}",
+        final_status.pq_transport_summary
+    );
     let mac_diag = vahren_vault::diagnostics::format_safe_report(None);
     let ios_diag = fs::read_to_string(control_dir.join("ios_diagnostics.txt")).unwrap();
     assert!(mac_diag.contains("PUT"));
     assert!(mac_diag.contains("GET"));
     assert!(mac_diag.contains("HTTP 200"));
+    assert!(mac_diag.contains("pq_handshake"));
+    assert!(mac_diag.contains("vahren-xwing-mlkem1024-v1"));
     assert!(ios_diag.contains("pair-max complete"));
     assert!(ios_diag.contains("approved 200"));
+    assert!(ios_diag.contains("POST /v1/pq/handshake alg=vahren-xwing-mlkem1024-v1 psk=true -> 200"));
+    assert!(ios_diag.contains("pq=vahren-xwing-mlkem1024-v1"));
     assert!(!mac_diag.contains(secret_body));
     assert!(!mac_diag.contains("Secret Board Plan"));
     assert!(!ios_diag.contains(secret_body));

@@ -35,7 +35,9 @@ use crate::chat::{
     new_chat_thread_id, summarize_chat_record, view_chat_record,
 };
 use crate::counsel::{
-    CounselExportSummary, CounselRecipientRole, seal_counsel_handoff,
+    CounselExportSummary, CounselOpenReport, CounselPqIdentity, CounselPqIdentityCard,
+    CounselRecipientRole, open_counsel_pq_packet_file_to_dir, seal_counsel_handoff,
+    seal_counsel_handoff_to_public_key,
 };
 use crate::crypto::{
     CHAMBER_DECOY_NOTES, CHAMBER_DECOY_PACKING, CHAMBER_DECOY_RECIPES, CHAMBER_FAMILY_ESTATE,
@@ -103,6 +105,8 @@ pub struct VaultStatus {
     pub local_backup_dir: Option<String>,
     pub local_backup_last_utc: Option<String>,
     pub kdf_summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pq_transport_summary: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -289,6 +293,7 @@ impl SanctuaryVault {
             local_backup_dir,
             local_backup_last_utc,
             kdf_summary,
+            pq_transport_summary: crate::pbee_remote::last_negotiated_pq_transport_summary(),
         })
     }
 
@@ -340,6 +345,7 @@ impl SanctuaryVault {
     /// Drops and zeroizes (`ZeroizeOnDrop`) all in-RAM root keys and truncates SQLite WAL.
     pub fn lock(&mut self) -> Result<VaultStatus, String> {
         self.clear_chat_leases();
+        crate::pbee_remote::clear_pq_session_cache();
         self.keys = None;
         self.store.checkpoint_and_scrub();
         self.status()
@@ -349,6 +355,7 @@ impl SanctuaryVault {
     /// keys, deleting `.touchid-wrap`, erasing `.db`/`-wal`/`-shm`, and resetting to uninitialized.
     pub fn destroy_vault_permanently(&mut self) -> Result<VaultStatus, String> {
         self.clear_chat_leases();
+        crate::pbee_remote::clear_pq_session_cache();
         self.keys = None;
         let _ = self.delete_touchid_wrap();
         self.store.destroy_and_reopen(self.kdf)?;
@@ -1990,6 +1997,91 @@ impl SanctuaryVault {
             attachment_count: attachments.len(),
             packet_digest_hex: env.packet_digest_hex,
         })
+    }
+
+    /// Returns (or lazily generates & persists inside encrypted `RealVaultConfig`) this vault's
+    /// post-quantum `X-Wing` (`FIPS 203 ML-KEM-1024 + X25519`) Counsel Public Key Card (`vahren-pk1:...`).
+    pub fn get_or_create_counsel_pq_identity(&self) -> Result<CounselPqIdentityCard, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        if let Some(secret_b64) = cfg.counsel_pq_secret_b64.as_deref()
+            && let Ok(id) = CounselPqIdentity::from_secret_b64(secret_b64)
+        {
+            return Ok(id.card());
+        }
+        let id = CounselPqIdentity::generate()?;
+        cfg.counsel_pq_secret_b64 = Some(id.to_secret_b64().to_string());
+        self.store.save_real_config(keys, &cfg)?;
+        Ok(id.card())
+    }
+
+    /// Exports selected entries + attachments into a passphrase-free `VHRNCNS2` `*.vahren-counsel`
+    /// packet sealed directly to the recipient's `vahren-pk1:...` post-quantum Public Key Card.
+    pub fn export_counsel_handoff_pq(
+        &self,
+        chamber: &str,
+        record_ids: &[String],
+        recipient_role: CounselRecipientRole,
+        sender_note: &str,
+        recipient_public_key_card: &str,
+        dest_path: &Path,
+    ) -> Result<CounselExportSummary, String> {
+        let keys = self.require_real_keys()?;
+        validate_chamber_for_mode(keys.mode, chamber)?;
+        let mut entries = Vec::new();
+        let mut attachments = Vec::new();
+        for rid in record_ids {
+            if let Some(rec) = self.store.load_single_record(keys, chamber, rid)? {
+                let atts = self.store.list_attachments(keys, chamber, rid)?;
+                for meta in atts {
+                    let (m, bytes) = self.store.read_attachment_bytes(keys, chamber, &meta.id)?;
+                    attachments.push(crate::store::EncryptedAttachmentPayload {
+                        meta: m,
+                        data: bytes,
+                    });
+                }
+                entries.push(rec);
+            }
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let env = seal_counsel_handoff_to_public_key(
+            &entries,
+            &attachments,
+            recipient_role,
+            sender_note,
+            recipient_public_key_card,
+            now,
+        )?;
+        let json = serde_json::to_string_pretty(&env)
+            .map_err(|e| format!("PQ counsel packet encode failed: {e}"))?;
+        std::fs::write(dest_path, json)
+            .map_err(|e| format!("Failed writing PQ counsel packet: {e}"))?;
+        Ok(CounselExportSummary {
+            packet_path: dest_path.display().to_string(),
+            recipient_role,
+            entry_count: entries.len(),
+            attachment_count: attachments.len(),
+            packet_digest_hex: env.packet_digest_hex,
+        })
+    }
+
+    /// Decrypts a received `VHRNCNS2` post-quantum `*.vahren-counsel` file using this vault's
+    /// stored `CounselPqIdentity` and renders a self-contained HTML reader into `dest_dir`.
+    pub fn open_counsel_handoff_pq_file(
+        &self,
+        packet_path: &Path,
+        dest_dir: &Path,
+    ) -> Result<CounselOpenReport, String> {
+        let keys = self.require_real_keys()?;
+        let cfg = self.store.load_real_config(keys)?;
+        let secret_b64 = cfg.counsel_pq_secret_b64.as_deref().ok_or_else(|| {
+            "This vault has not generated a PQ Public Key Card yet. Generate one in Settings -> Advanced first.".to_string()
+        })?;
+        let id = CounselPqIdentity::from_secret_b64(secret_b64)?;
+        open_counsel_pq_packet_file_to_dir(packet_path, &id, dest_dir)
     }
 
     /// Reads the encrypted Real-only configuration (returns default/error in Decoy or Locked mode).

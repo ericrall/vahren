@@ -15,12 +15,13 @@ Ask AI anything privately, flip on strict RAM-only **Ephemeral Chat** whenever y
 
 ---
 
-## Active Cryptography vs. Post-Quantum Protocol Modules
+## Active Cryptography (At Rest & Live Post-Quantum In Transit)
 
-We separate what encrypts your vault on disk today from the NIST Category 5 asymmetric primitives built into `vahren-core`:
+We separate symmetric at-rest encryption, live post-quantum key exchange running in transit today, and post-quantum signature/token modules built into `vahren-core`:
 
-- **Active on Disk & Sync Today (`v0.16.1` macOS / `v1.9.1` iOS):** `XChaCha20-Poly1305` (256-bit AEAD, retaining ~128-bit post-quantum symmetric security under Grover's algorithm), `Argon2id` (64 MiB, 3 iterations, 1 lane), `BLAKE3` domain-separated derivation and opaque tags, `512 B` / `4 KiB` uniform bucket padding, Apple Data Protection Keychain (`.biometryCurrentSet` random 32B KEK wrap; raw passphrase never touches disk), 2-of-2 `OsRng` one-time-pad XOR splitting (`I = 0` on one isolated device), and 3-of-5 `GF(256)` Shamir paper envelopes.
-- **Post-Quantum Asymmetric Modules (`vahren-core`, Tested & Benchmarked):** RustCrypto `fips203` (`ML-KEM-1024`) + `x25519-dalek` `X-Wing` triple-hybrid KEM (with pluggable `HQC-256` slot), `fips205` (`SLH-DSA-SHAKE-256f`) hash-based root signatures and Merkle log, and an `RFC 9576` split-attester blinded token PoC. Zero legacy RSA crates anywhere in `Cargo.lock`, `#![forbid(unsafe_code)]` across core and desktop crates.
+- **Active on Disk & Sync Today:** `XChaCha20-Poly1305` (256-bit AEAD, retaining ~128-bit post-quantum symmetric security under Grover's algorithm), `Argon2id` (64 MiB, 3 iterations, 1 lane), `BLAKE3` domain-separated derivation and opaque tags, `512 B` / `4 KiB` uniform bucket padding, Apple Data Protection Keychain (`.biometryCurrentSet` random 32B KEK wrap; raw passphrase never touches disk), 2-of-2 `OsRng` one-time-pad XOR splitting (`I = 0` on one isolated device), and 3-of-5 `GF(256)` Shamir paper envelopes.
+- **Active Post-Quantum Key Exchange in Transit Today:** Live IND-CCA `X-Wing` triple-hybrid KEM (RustCrypto `fips203 ML-KEM-1024` on Mac/Home Box + native Apple `CryptoKit.MLKEM1024` on iOS 26+, combined with `X25519` + 256-bit `PSK` via NIST FIPS 202 `SHA3-256`) protecting 1-scan QR pairing (`vahren://pair-max` & `vahren://transfer`), Home Box LAN GPU AI streaming (`POST /v1/ai/chat`), Mac <-> iPhone presence transport (`/v1/pbee/*`), and passphrase-free `VHRNCNS2` Public-Key Counsel handoffs. iOS 18-25 devices transparently negotiate forward-secret `X25519 + PSK` fallback.
+- **Additional Post-Quantum Modules (`vahren-core`, Tested & Benchmarked):** Pluggable non-lattice `HQC-256` agility slot, `fips205` (`SLH-DSA-SHAKE-256f`) hash-based root signatures and Merkle log (wired into `vahren-relay` 30-day Family Check-In), and an `RFC 9576` split-attester blinded token PoC. Zero legacy RSA crates anywhere in `Cargo.lock`, `#![forbid(unsafe_code)]` across core and desktop crates.
 
 ---
 
@@ -31,7 +32,7 @@ We separate what encrypts your vault on disk today from the NIST Category 5 asym
 | **Vault, Notes, Private AI (Apple AI / installed GGUF), Ephemeral Chat, Voice, Search, Optical QR** | Always Local | `None` (or `127.0.0.1` loopback) | **0 bytes.** WebView enforces `connect-src 'none'`. |
 | **1-Click Open-Weight Model Download** | Opt-in (on click) | `huggingface.co` (immutable 40-char git commit SHA URLs) | Downloads static weights only; fails closed on compiled-in SHA-256 mismatch. Never uses mutable `/resolve/main/`. |
 | **Sparkle 2 Signed Updates (macOS)** | Toggleable Off | `vahren.rall.digital/appcast.xml` + GitHub Releases | Static EdDSA-signed XML feed (`sendsSystemProfile = false`). Disable in Settings for strict air-gap operation. |
-| **Optional Sync / Offload** | Off by default | Apple iCloud Drive (`iCloud.digital.rall.vahren`) OR your own LAN `vahren-node` | Only `XChaCha20-Poly1305` ciphertext frames or LAN prompts to your own hardware. Zero Vahren servers exist. |
+| **Optional Sync / Offload** | Off by default | Apple iCloud Drive (`iCloud.digital.rall.vahren`) OR your own LAN `vahren-node` | Only `XChaCha20-Poly1305` ciphertext frames or `X-Wing` (`ML-KEM-1024 + X25519`) encrypted LAN prompts/replies to your own hardware. Zero Vahren servers exist. |
 
 ---
 

@@ -38,7 +38,9 @@ use vahren_sync::folder::{
     sync_vault_with_folder,
 };
 use vahren_vault::chat::{ChatInferenceTier, ChatThreadSummary, ChatThreadView, ChatTurnResult};
-use vahren_vault::counsel::{CounselExportSummary, CounselRecipientRole};
+use vahren_vault::counsel::{
+    CounselExportSummary, CounselOpenReport, CounselPqIdentityCard, CounselRecipientRole,
+};
 use vahren_vault::crypto::VaultMode;
 use vahren_vault::export::SovereignExportSummary;
 use vahren_vault::heirloom::{
@@ -1769,6 +1771,7 @@ fn device_transfer_status(state: State<'_, AppState>) -> Result<DeviceTransferSt
             active: false,
             claimed: false,
             claimed_companion: None,
+            negotiated_kem_alg: None,
         },
     })
 }
@@ -3500,6 +3503,97 @@ async fn export_counsel_handoff_dialog(
 }
 
 #[tauri::command]
+fn get_or_create_counsel_pq_identity(
+    state: State<'_, AppState>,
+) -> Result<CounselPqIdentityCard, String> {
+    require_real_unlocked(&state.vault)?;
+    let guard = state
+        .vault
+        .lock()
+        .map_err(|_| "Vault lock poisoned".to_string())?;
+    guard.get_or_create_counsel_pq_identity()
+}
+
+#[tauri::command]
+async fn export_counsel_handoff_pq_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    chamber: String,
+    record_ids: Vec<String>,
+    recipient_role: String,
+    sender_note: String,
+    recipient_public_key_card: String,
+) -> Result<Option<CounselExportSummary>, String> {
+    require_real_unlocked(&state.vault)?;
+    let role = match recipient_role.as_str() {
+        "clinician" => CounselRecipientRole::Clinician,
+        "advisor" => CounselRecipientRole::Advisor,
+        _ => CounselRecipientRole::Attorney,
+    };
+    let dest = run_on_main_dialog(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Save Post-Quantum Public-Key Counsel Handoff Packet (VHRNCNS2)")
+            .set_file_name("Vahren-PQ-Confidential-Handoff.vahren-counsel")
+            .add_filter("Vahren Counsel Packet", &["vahren-counsel"])
+            .save_file()
+    })
+    .await?;
+    let Some(path) = dest else {
+        return Ok(None);
+    };
+    let vault = state.vault.clone();
+    let summary = tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.export_counsel_handoff_pq(
+            &chamber,
+            &record_ids,
+            role,
+            &sender_note,
+            &recipient_public_key_card,
+            &path,
+        )
+    })
+    .await
+    .map_err(|e| format!("PQ counsel export task failed: {e}"))??;
+    Ok(Some(summary))
+}
+
+#[tauri::command]
+async fn open_counsel_handoff_pq_dialog(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<CounselOpenReport>, String> {
+    require_real_unlocked(&state.vault)?;
+    let src = run_on_main_dialog(app.clone(), move || {
+        rfd::FileDialog::new()
+            .set_title("Select Received Post-Quantum Counsel Packet (.vahren-counsel)")
+            .add_filter("Vahren Counsel Packet", &["vahren-counsel"])
+            .pick_file()
+    })
+    .await?;
+    let Some(packet_path) = src else {
+        return Ok(None);
+    };
+    let dest_dir = run_on_main_dialog(app, move || {
+        rfd::FileDialog::new()
+            .set_title("Choose Destination Folder for Opened Counsel Handoff")
+            .pick_folder()
+    })
+    .await?;
+    let Some(out_dir) = dest_dir else {
+        return Ok(None);
+    };
+    let vault = state.vault.clone();
+    let report = tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.open_counsel_handoff_pq_file(&packet_path, &out_dir)
+    })
+    .await
+    .map_err(|e| format!("PQ counsel open task failed: {e}"))??;
+    Ok(Some(report))
+}
+
+#[tauri::command]
 fn get_sync_config(state: State<'_, AppState>) -> Result<SyncConfigSnapshot, String> {
     let guard = state
         .vault
@@ -4377,6 +4471,9 @@ fn main() {
             get_memory_overview,
             get_related_memories,
             export_counsel_handoff_dialog,
+            get_or_create_counsel_pq_identity,
+            export_counsel_handoff_pq_dialog,
+            open_counsel_handoff_pq_dialog,
             get_sync_config,
             probe_sync_relay,
             run_live_sync,

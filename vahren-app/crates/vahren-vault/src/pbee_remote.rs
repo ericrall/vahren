@@ -14,6 +14,7 @@
 //! - Each stored `VHRNTK01` payload holds only uniform random one-time-pad bytes (`I(M; S_token) = 0`).
 //! - Pure `std::net::TcpStream` with strict URL validation and tight timeouts (`forbid(unsafe_code)`, zero RSA).
 
+use std::collections::HashMap;
 use std::io::{Read, Write};
 #[cfg(target_os = "macos")]
 use std::net::SocketAddr;
@@ -21,14 +22,17 @@ use std::net::{TcpStream, ToSocketAddrs};
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::process::{Command, Stdio};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-#[cfg(target_os = "macos")]
-use std::time::Instant;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
+use vahren_core::hybrid_kem::{
+    MlKem1024Backend, PhysicalPsk, PqChannelKeys, TripleHybridPublicKey, PQ_KEM_ALG_X25519_PSK,
+    PQ_KEM_ALG_XWING_MLKEM1024, triple_hybrid_encaps, x25519_psk_encaps,
+};
 use vahren_core::pbee::{
     EphemeralHandle, NodeShare, PresenceProof, TokenShare, pbee_materialize, pbee_split,
 };
@@ -38,6 +42,7 @@ use crate::crypto::{
     pbee_materialize_from_token_dir, pbee_seal_to_token_dir, shred_token_share_file,
     token_share_path, validate_object_id,
 };
+use crate::transfer::{base64_decode_std, base64_encode_std};
 
 const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
 const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -400,6 +405,220 @@ fn decode_token_share(raw: &[u8]) -> Result<TokenShare, String> {
     Ok(TokenShare { pad_share, mac_key })
 }
 
+struct CachedPqSession {
+    keys: PqChannelKeys,
+    kem_alg: String,
+    next_seq: u64,
+    expires_at: Instant,
+}
+
+static PQ_CHANNEL_CACHE: OnceLock<Mutex<HashMap<String, CachedPqSession>>> = OnceLock::new();
+static LAST_NEGOTIATED_PQ_SUMMARY: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn pq_cache() -> &'static Mutex<HashMap<String, CachedPqSession>> {
+    PQ_CHANNEL_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn last_pq_summary_lock() -> &'static Mutex<Option<String>> {
+    LAST_NEGOTIATED_PQ_SUMMARY.get_or_init(|| Mutex::new(None))
+}
+
+/// Formats a human-readable summary of the live negotiated key exchange algorithm.
+pub fn format_pq_alg_summary(alg: &str, psk_bound: bool) -> String {
+    match (alg, psk_bound) {
+        (PQ_KEM_ALG_XWING_MLKEM1024, true) => {
+            "X-Wing (FIPS 203 ML-KEM-1024 + X25519 + PSK)".to_string()
+        }
+        (PQ_KEM_ALG_XWING_MLKEM1024, false) => {
+            "X-Wing (FIPS 203 ML-KEM-1024 + X25519)".to_string()
+        }
+        (PQ_KEM_ALG_X25519_PSK, true) => "X25519 + PSK (iOS <26 Fallback)".to_string(),
+        (PQ_KEM_ALG_X25519_PSK, false) => "X25519 (iOS <26 Fallback)".to_string(),
+        (other, _) => other.to_string(),
+    }
+}
+
+/// Returns the most recently negotiated live PQ key exchange algorithm summary, if any.
+pub fn last_negotiated_pq_transport_summary() -> Option<String> {
+    last_pq_summary_lock().lock().ok().and_then(|g| g.clone())
+}
+
+/// Scrubs all cached volatile PQ LAN channel keys (called automatically when the vault locks).
+pub fn clear_pq_session_cache() {
+    if let Ok(mut guard) = pq_cache().lock() {
+        guard.clear();
+    }
+}
+
+fn cache_key_for_endpoint(base_url: &str, auth_key: Option<&[u8; 32]>) -> String {
+    format!("{}|{}", base_url.trim_end_matches('/'), auth_key.is_some())
+}
+
+fn evict_pq_session(base_url: &str, auth_key: Option<&[u8; 32]>) {
+    let k = cache_key_for_endpoint(base_url, auth_key);
+    if let Ok(mut guard) = pq_cache().lock() {
+        guard.remove(&k);
+    }
+}
+
+fn ensure_pq_session(
+    base_url: &str,
+    auth_key: Option<&[u8; 32]>,
+) -> Result<Option<(PqChannelKeys, u64, String)>, String> {
+    let ck = cache_key_for_endpoint(base_url, auth_key);
+    if let Ok(mut guard) = pq_cache().lock()
+        && let Some(entry) = guard.get_mut(&ck)
+    {
+        if Instant::now() < entry.expires_at {
+            let seq = entry.next_seq;
+            entry.next_seq = entry.next_seq.saturating_add(1);
+            return Ok(Some((entry.keys.clone(), seq, entry.kem_alg.clone())));
+        }
+        guard.remove(&ck);
+    }
+
+    let (status, _, body) = http_exchange_full(
+        base_url,
+        "GET",
+        "/v1/pq/key",
+        None,
+        &[],
+        &[],
+        auth_key,
+        SHARE_CONNECT_TIMEOUT,
+        PROBE_IO_TIMEOUT,
+    )?;
+    if status == 404 {
+        crate::diagnostics::record(
+            "pbee",
+            "info",
+            format!("GET {base_url}/v1/pq/key -> 404 legacy_peer_fallback"),
+        );
+        return Ok(None);
+    }
+    if status == 401 {
+        return Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into());
+    }
+    if status == 403 {
+        return Err("Your paired iPhone is currently locked (HTTP 403). Unlock Vahren on your iPhone and try again.".into());
+    }
+    if status != 200 {
+        return Err(format!("PQ key fetch failed with HTTP {status}"));
+    }
+
+    #[derive(Deserialize)]
+    struct PqKeyResp {
+        key_id: String,
+        kem_alg: String,
+        x25519_pk_b64: String,
+        #[serde(default)]
+        mlkem1024_pk_b64: Option<String>,
+        #[serde(default)]
+        psk_bound: bool,
+    }
+    let key_resp: PqKeyResp = serde_json::from_slice(&body)
+        .map_err(|e| format!("Invalid PQ key response JSON: {e}"))?;
+    let x_arr: [u8; 32] = base64_decode_std(&key_resp.x25519_pk_b64)
+        .ok()
+        .and_then(|v| v.try_into().ok())
+        .ok_or_else(|| "Invalid X25519 public key from peer".to_string())?;
+
+    let psk = PhysicalPsk(auth_key.copied().unwrap_or([0u8; 32]));
+    let (session_key, hs_body, negotiated_alg) = match key_resp.kem_alg.as_str() {
+        PQ_KEM_ALG_XWING_MLKEM1024 => {
+            let ml_b64 = key_resp
+                .mlkem1024_pk_b64
+                .as_deref()
+                .ok_or_else(|| "Peer missing mlkem1024_pk_b64".to_string())?;
+            let ml_raw = base64_decode_std(ml_b64)
+                .map_err(|_| "Invalid ML-KEM-1024 public key base64".to_string())?;
+            let pk = TripleHybridPublicKey::<MlKem1024Backend>::from_parts(x_arr, &ml_raw)
+                .map_err(|_| "Invalid ML-KEM-1024 public key".to_string())?;
+            let (sk, ct) = triple_hybrid_encaps::<MlKem1024Backend>(&pk, &psk)
+                .map_err(|_| "ML-KEM-1024 encapsulation failed".to_string())?;
+            let payload = serde_json::json!({
+                "key_id": key_resp.key_id,
+                "kem_alg": PQ_KEM_ALG_XWING_MLKEM1024,
+                "x25519_ephemeral_pk_b64": base64_encode_std(&ct.x25519_ephemeral_pk),
+                "mlkem1024_ct_b64": base64_encode_std(&ct.mlkem_ct_bytes()),
+            })
+            .to_string();
+            (sk, payload, PQ_KEM_ALG_XWING_MLKEM1024.to_string())
+        }
+        PQ_KEM_ALG_X25519_PSK => {
+            let (sk, eph_pk) = x25519_psk_encaps(&x_arr, &psk)
+                .map_err(|_| "X25519 encapsulation failed".to_string())?;
+            let payload = serde_json::json!({
+                "key_id": key_resp.key_id,
+                "kem_alg": PQ_KEM_ALG_X25519_PSK,
+                "x25519_ephemeral_pk_b64": base64_encode_std(&eph_pk),
+            })
+            .to_string();
+            (sk, payload, PQ_KEM_ALG_X25519_PSK.to_string())
+        }
+        other => return Err(format!("Unsupported peer PQ algorithm: {other}")),
+    };
+
+    let (hs_status, _, hs_resp_body) = http_exchange_full(
+        base_url,
+        "POST",
+        "/v1/pq/handshake",
+        Some("application/json"),
+        hs_body.as_bytes(),
+        &[],
+        auth_key,
+        SHARE_CONNECT_TIMEOUT,
+        PROBE_IO_TIMEOUT,
+    )?;
+    if hs_status != 200 {
+        return Err(format!("PQ handshake failed with HTTP {hs_status}"));
+    }
+    #[derive(Deserialize)]
+    struct PqHsResp {
+        pq_session_id: String,
+        confirm_mac_hex: String,
+        #[serde(default)]
+        ttl_secs: u64,
+    }
+    let hs_resp: PqHsResp = serde_json::from_slice(&hs_resp_body)
+        .map_err(|e| format!("Invalid PQ handshake response JSON: {e}"))?;
+    let keys = PqChannelKeys::derive(&session_key, &hs_resp.pq_session_id);
+    let got_mac = hs_resp.confirm_mac_hex.trim().to_ascii_lowercase();
+    let mac_ok = keys.confirm_mac_hex.len() == got_mac.len()
+        && bool::from(keys.confirm_mac_hex.as_bytes().ct_eq(got_mac.as_bytes()));
+    if !mac_ok {
+        return Err("PQ handshake confirmation MAC mismatch (untrusted peer)".into());
+    }
+
+    let ttl = if hs_resp.ttl_secs > 90 {
+        hs_resp.ttl_secs - 60
+    } else {
+        300
+    };
+    let summary = format_pq_alg_summary(&negotiated_alg, key_resp.psk_bound || auth_key.is_some());
+    if let Ok(mut guard) = last_pq_summary_lock().lock() {
+        *guard = Some(summary.clone());
+    }
+    crate::diagnostics::record(
+        "pbee",
+        "info",
+        format!("pq_handshake {base_url} alg={negotiated_alg} psk={} ok", auth_key.is_some()),
+    );
+
+    if let Ok(mut guard) = pq_cache().lock() {
+        guard.insert(
+            ck,
+            CachedPqSession {
+                keys: keys.clone(),
+                kem_alg: negotiated_alg.clone(),
+                next_seq: 2,
+                expires_at: Instant::now() + Duration::from_secs(ttl),
+            },
+        );
+    }
+    Ok(Some((keys, 1, negotiated_alg)))
+}
+
 fn put_remote_token_blob(
     base_url: &str,
     slot_hex: &str,
@@ -407,54 +626,87 @@ fn put_remote_token_blob(
     auth_key: Option<&[u8; 32]>,
 ) -> Result<(), String> {
     let slot_short = &slot_hex[..slot_hex.len().min(8)];
-    let (status, _) = http_exchange(
-        base_url,
-        "PUT",
-        &format!("/v1/pbee/{slot_hex}"),
-        Some("application/octet-stream"),
-        blob,
-        auth_key,
-        SHARE_CONNECT_TIMEOUT,
-        SHARE_IO_TIMEOUT,
-    )
-    .inspect_err(|e| {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("PUT {base_url}/v1/pbee/{slot_short} failed: {e}"),
-        );
-    })?;
-    if status == 200 || status == 201 {
-        crate::diagnostics::record(
-            "pbee",
-            "info",
-            format!("PUT {base_url}/v1/pbee/{slot_short} bytes={} -> HTTP {status}", blob.len()),
-        );
-        Ok(())
-    } else if status == 401 {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
-        );
-        Err("Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into())
-    } else if status == 403 {
-        crate::diagnostics::record(
-            "pbee",
-            "warn",
-            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 403 locked"),
-        );
-        Err("Your paired iPhone is currently locked (HTTP 403). Unlock Vahren on your iPhone and try again.".into())
-    } else {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
-        );
-        Err(format!(
-            "Remote Home Box / companion rejected PBEE share (HTTP {status})"
-        ))
+    let path = format!("/v1/pbee/{slot_hex}");
+
+    for attempt in 0..2 {
+        let pq_opt = ensure_pq_session(base_url, auth_key)?;
+        let (wire_body, extra_hdrs, pq_used) = if let Some((keys, seq, alg)) = pq_opt {
+            let (nonce, ct) = keys
+                .seal_c2s(seq, &format!("PUT {path}"), blob)
+                .map_err(|_| "Failed sealing PBEE share under PQ channel".to_string())?;
+            (
+                ct,
+                vec![
+                    ("X-Vahren-PQ-Session", keys.session_id.clone()),
+                    ("X-Vahren-PQ-Seq", seq.to_string()),
+                    ("X-Vahren-PQ-Nonce", base64_encode_std(&nonce)),
+                ],
+                Some(alg),
+            )
+        } else {
+            (blob.to_vec(), Vec::new(), None)
+        };
+
+        let (status, _, _) = http_exchange_full(
+            base_url,
+            "PUT",
+            &path,
+            Some("application/octet-stream"),
+            &wire_body,
+            &extra_hdrs,
+            auth_key,
+            SHARE_CONNECT_TIMEOUT,
+            SHARE_IO_TIMEOUT,
+        )
+        .inspect_err(|e| {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("PUT {base_url}/v1/pbee/{slot_short} failed: {e}"),
+            );
+        })?;
+
+        if status == 401 && pq_used.is_some() && attempt == 0 {
+            evict_pq_session(base_url, auth_key);
+            continue;
+        }
+        if status == 200 || status == 201 {
+            crate::diagnostics::record(
+                "pbee",
+                "info",
+                format!(
+                    "PUT {base_url}/v1/pbee/{slot_short} bytes={} pq={} -> HTTP {status}",
+                    blob.len(),
+                    pq_used.as_deref().unwrap_or("legacy")
+                ),
+            );
+            return Ok(());
+        } else if status == 401 {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
+            );
+            return Err("Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into());
+        } else if status == 403 {
+            crate::diagnostics::record(
+                "pbee",
+                "warn",
+                format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 403 locked"),
+            );
+            return Err("Your paired iPhone is currently locked (HTTP 403). Unlock Vahren on your iPhone and try again.".into());
+        } else {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
+            );
+            return Err(format!(
+                "Remote Home Box / companion rejected PBEE share (HTTP {status})"
+            ));
+        }
     }
+    Err("Remote PBEE PUT failed after PQ renegotiation".into())
 }
 
 fn get_remote_token_blob(
@@ -463,74 +715,125 @@ fn get_remote_token_blob(
     auth_key: Option<&[u8; 32]>,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
     let slot_short = &slot_hex[..slot_hex.len().min(8)];
-    let (status, body) = http_exchange(
-        base_url,
-        "GET",
-        &format!("/v1/pbee/{slot_hex}"),
-        None,
-        &[],
-        auth_key,
-        SHARE_CONNECT_TIMEOUT,
-        SHARE_IO_TIMEOUT,
-    )
-    .map_err(|e| {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("GET {base_url}/v1/pbee/{slot_short} unreachable: {e}"),
-        );
-        format!("PresenceAbsent: Remote presence endpoint unreachable ({e})")
-    })?;
-    if status == 200 {
-        crate::diagnostics::record(
-            "pbee",
-            "info",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 200 bytes={}", body.len()),
-        );
-        Ok(body)
-    } else if status == 401 {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
-        );
-        Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into())
-    } else if status == 403 {
-        crate::diagnostics::record(
-            "pbee",
-            "warn",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 403 denied_or_locked"),
-        );
-        Err("PresenceDenied: Your iPhone is locked or the note approval was denied/timed out. Unlock Vahren on your iPhone and tap Approve when prompted.".into())
-    } else if status == 429 {
-        crate::diagnostics::record(
-            "pbee",
-            "warn",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 429 busy"),
-        );
-        Err(
-            "PresenceBusy: Another approval is already waiting on your iPhone. Approve or deny it first."
-                .into(),
+    let path = format!("/v1/pbee/{slot_hex}");
+
+    for attempt in 0..2 {
+        let pq_opt = ensure_pq_session(base_url, auth_key).map_err(|e| {
+            if e.starts_with("Presence") {
+                e
+            } else {
+                format!("PresenceAbsent: Remote presence endpoint unreachable ({e})")
+            }
+        })?;
+        let extra_hdrs = if let Some((keys, seq, _)) = pq_opt.as_ref() {
+            vec![
+                ("X-Vahren-PQ-Session", keys.session_id.clone()),
+                ("X-Vahren-PQ-Seq", seq.to_string()),
+            ]
+        } else {
+            Vec::new()
+        };
+
+        let (status, resp_headers, body) = http_exchange_full(
+            base_url,
+            "GET",
+            &path,
+            None,
+            &[],
+            &extra_hdrs,
+            auth_key,
+            SHARE_CONNECT_TIMEOUT,
+            SHARE_IO_TIMEOUT,
         )
-    } else if status == 404 {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 404 slot_missing"),
-        );
-        Err(format!(
-            "PresenceAbsent: Matching second-half share [slot {slot_short}] was not found on your paired iPhone. Make sure you are connected to the same iPhone vault that originally saved this 2-of-2 note."
-        ))
-    } else {
-        crate::diagnostics::record(
-            "pbee",
-            "error",
-            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
-        );
-        Err(format!(
-            "PresenceAbsent: Remote presence endpoint returned HTTP {status}"
-        ))
+        .map_err(|e| {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("GET {base_url}/v1/pbee/{slot_short} unreachable: {e}"),
+            );
+            format!("PresenceAbsent: Remote presence endpoint unreachable ({e})")
+        })?;
+
+        if status == 401 && pq_opt.is_some() && attempt == 0 {
+            evict_pq_session(base_url, auth_key);
+            continue;
+        }
+
+        if status == 200 {
+            let final_body = if let Some((keys, seq, alg)) = pq_opt {
+                let nonce_b64 = resp_headers
+                    .get("x-vahren-pq-nonce")
+                    .ok_or_else(|| "PresenceAbsent: Peer omitted X-Vahren-PQ-Nonce on PQ response".to_string())?;
+                let nonce: [u8; 24] = base64_decode_std(nonce_b64)
+                    .ok()
+                    .and_then(|v| v.try_into().ok())
+                    .ok_or_else(|| "PresenceAbsent: Corrupt X-Vahren-PQ-Nonce".to_string())?;
+                let opened = keys
+                    .open_s2c(seq, &format!("GET {path}"), &nonce, &body)
+                    .map_err(|_| "PresenceAbsent: PQ decryption of PBEE share failed".to_string())?;
+                crate::diagnostics::record(
+                    "pbee",
+                    "info",
+                    format!(
+                        "GET {base_url}/v1/pbee/{slot_short} -> HTTP 200 bytes={} pq={alg}",
+                        opened.len()
+                    ),
+                );
+                opened
+            } else {
+                crate::diagnostics::record(
+                    "pbee",
+                    "info",
+                    format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 200 bytes={}", body.len()),
+                );
+                body
+            };
+            return Ok(final_body);
+        } else if status == 401 {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
+            );
+            return Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into());
+        } else if status == 403 {
+            crate::diagnostics::record(
+                "pbee",
+                "warn",
+                format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 403 denied_or_locked"),
+            );
+            return Err("PresenceDenied: Your iPhone is locked or the note approval was denied/timed out. Unlock Vahren on your iPhone and tap Approve when prompted.".into());
+        } else if status == 429 {
+            crate::diagnostics::record(
+                "pbee",
+                "warn",
+                format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 429 busy"),
+            );
+            return Err(
+                "PresenceBusy: Another approval is already waiting on your iPhone. Approve or deny it first."
+                    .into(),
+            );
+        } else if status == 404 {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 404 slot_missing"),
+            );
+            return Err(format!(
+                "PresenceAbsent: Matching second-half share [slot {slot_short}] was not found on your paired iPhone. Make sure you are connected to the same iPhone vault that originally saved this 2-of-2 note."
+            ));
+        } else {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
+            );
+            return Err(format!(
+                "PresenceAbsent: Remote presence endpoint returned HTTP {status}"
+            ));
+        }
     }
+    Err("PresenceAbsent: Remote PBEE GET failed after PQ renegotiation".into())
 }
 
 fn delete_remote_token_blob(
@@ -614,6 +917,34 @@ fn http_exchange(
     connect_timeout: Duration,
     io_timeout: Duration,
 ) -> Result<(u16, Zeroizing<Vec<u8>>), String> {
+    let (status, _, resp_body) = http_exchange_full(
+        base_url,
+        method,
+        path,
+        content_type,
+        body,
+        &[],
+        auth_key,
+        connect_timeout,
+        io_timeout,
+    )?;
+    Ok((status, resp_body))
+}
+
+type HttpExchangeResponse = (u16, HashMap<String, String>, Zeroizing<Vec<u8>>);
+
+#[allow(clippy::too_many_arguments)]
+fn http_exchange_full(
+    base_url: &str,
+    method: &str,
+    path: &str,
+    content_type: Option<&str>,
+    body: &[u8],
+    extra_headers: &[(&str, String)],
+    auth_key: Option<&[u8; 32]>,
+    connect_timeout: Duration,
+    io_timeout: Duration,
+) -> Result<HttpExchangeResponse, String> {
     let (host, port, base_path) = parse_remote_http_base(base_url)?;
     if path.bytes().any(|b| b < 0x21 || b == 0x7F) {
         return Err("Invalid characters in presence request path".into());
@@ -657,6 +988,9 @@ fn http_exchange(
     );
     if let Some(ct) = content_type {
         req.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    for (k, v) in extra_headers {
+        req.push_str(&format!("{k}: {v}\r\n"));
     }
     let mut expected_pair_challenge: Option<(u64, String)> = None;
     if let Some(key) = auth_key {
@@ -704,19 +1038,19 @@ fn http_exchange(
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| format!("Malformed HTTP status line: {status_line}"))?;
 
+    let mut resp_headers = HashMap::new();
+    for line in header_str.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':') {
+            resp_headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
+        }
+    }
+
     // Enforce mutual authentication on successful (2xx) responses whenever a pairing auth key is set
     // so an unauthenticated device on the same Wi-Fi cannot masquerade as the paired iPhone.
     if (status_code == 200 || status_code == 201)
         && let (Some(key), Some((ts, req_mac))) = (auth_key, expected_pair_challenge.as_ref())
     {
-        let provided_resp = header_str.lines().skip(1).find_map(|line| {
-            let (k, v) = line.split_once(':')?;
-            if k.trim().eq_ignore_ascii_case("x-vahren-pair-resp") {
-                Some(v.trim())
-            } else {
-                None
-            }
-        });
+        let provided_resp = resp_headers.get("x-vahren-pair-resp").map(|s| s.as_str());
         let verified = provided_resp
             .map(|resp| verify_pair_resp_mac(key, method, &full_path, *ts, req_mac, resp))
             .unwrap_or(false);
@@ -736,7 +1070,7 @@ fn http_exchange(
     }
 
     let resp_body = Zeroizing::new(raw[header_end + 4..].to_vec());
-    Ok((status_code, resp_body))
+    Ok((status_code, resp_headers, resp_body))
 }
 
 /// Discovers nearby iPhone Mac Key companions and Home Boxes advertising `_vahren-pbee._tcp`

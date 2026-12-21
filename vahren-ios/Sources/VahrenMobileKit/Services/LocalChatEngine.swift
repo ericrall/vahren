@@ -362,11 +362,12 @@ public struct HomeBoxLANChatClient: Sendable {
         preferredModel: String? = nil,
         onSnapshot: @Sendable (String) async -> Void
     ) async throws -> LocalChatCompletion {
+        let pqChannel = try await negotiatePQChannel(baseURL: baseURL)
+
         let endpoint = try normalizedURL(baseURL: baseURL, path: "/v1/ai/chat")
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.timeoutInterval = 180
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         struct WireRequest: Encodable {
             let system_prompt: String
@@ -380,27 +381,75 @@ public struct HomeBoxLANChatClient: Sendable {
             let engine: String?
             let error: String?
         }
+        struct EncryptedStreamLine: Decodable {
+            let seq: UInt64
+            let nonce_b64: String
+            let ct_b64: String
+        }
 
-        req.httpBody = try JSONEncoder().encode(WireRequest(
+        let plainBody = try JSONEncoder().encode(WireRequest(
             system_prompt: systemPrompt,
             model: preferredModel,
             messages: turns
         ))
 
+        if let pqChannel {
+            let sealed = try pqChannel.sealC2S(seq: 1, context: "POST /v1/ai/chat", plaintext: plainBody)
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            req.setValue(pqChannel.sessionId, forHTTPHeaderField: "X-Vahren-PQ-Session")
+            req.setValue("1", forHTTPHeaderField: "X-Vahren-PQ-Seq")
+            req.setValue(sealed.nonce.base64EncodedString(), forHTTPHeaderField: "X-Vahren-PQ-Nonce")
+            req.httpBody = sealed.ciphertext
+        } else {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = plainBody
+        }
+
         let (bytes, response) = try await session.bytes(for: req)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw LocalChatError.homeBoxHTTPError(http.statusCode)
+        if let http = response as? HTTPURLResponse {
+            guard (200...299).contains(http.statusCode) else {
+                throw LocalChatError.homeBoxHTTPError(http.statusCode)
+            }
+            if pqChannel != nil, http.value(forHTTPHeaderField: "X-Vahren-PQ-Encrypted") != "1" {
+                throw LocalChatError.homeBoxStreamError("Home Box response was not PQ-encrypted after PQ handshake.")
+            }
         }
 
         var accumulated = ""
         var resolvedModel = preferredModel ?? "home-box-llm"
         var resolvedEngine = "home-box-lan"
+        var expectedSeq: UInt64 = 0
 
         for try await rawLine in bytes.lines {
             try Task.checkCancellation()
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, let data = trimmed.data(using: .utf8) else { continue }
-            guard let frame = try? JSONDecoder().decode(StreamLine.self, from: data) else { continue }
+            guard !trimmed.isEmpty, let lineData = trimmed.data(using: .utf8) else { continue }
+
+            let decodedJSONData: Data
+            if let pqChannel {
+                guard let enc = try? JSONDecoder().decode(EncryptedStreamLine.self, from: lineData),
+                      enc.seq == expectedSeq,
+                      let nonce = Data(base64Encoded: enc.nonce_b64),
+                      nonce.count == 24,
+                      let ct = Data(base64Encoded: enc.ct_b64) else {
+                    throw LocalChatError.homeBoxStreamError("Corrupt or replayed PQ stream frame.")
+                }
+                expectedSeq += 1
+                do {
+                    decodedJSONData = try pqChannel.openS2C(
+                        seq: enc.seq,
+                        context: "POST /v1/ai/chat",
+                        nonce: nonce,
+                        ciphertext: ct
+                    )
+                } catch {
+                    throw LocalChatError.homeBoxStreamError("Home Box PQ stream authentication failed.")
+                }
+            } else {
+                decodedJSONData = lineData
+            }
+
+            guard let frame = try? JSONDecoder().decode(StreamLine.self, from: decodedJSONData) else { continue }
             if let err = frame.error, !err.isEmpty {
                 throw LocalChatError.homeBoxStreamError(err)
             }
@@ -419,12 +468,93 @@ public struct HomeBoxLANChatClient: Sendable {
         guard !finalReply.isEmpty else {
             throw LocalChatError.emptyResponse
         }
+        if let pqChannel, !resolvedEngine.contains("PQ") {
+            resolvedEngine += " [PQ \(pqChannel.algorithm == .xwingMlKem1024 ? "X-Wing" : "X25519")]"
+        }
         return LocalChatCompletion(
             response: finalReply,
             model: resolvedModel,
             tier: .homeBoxLan,
             engine: resolvedEngine
         )
+    }
+
+    private func negotiatePQChannel(baseURL: String) async throws -> PQChannelKeys? {
+        struct PQKeyResp: Decodable {
+            let key_id: String
+            let kem_alg: String
+            let x25519_pk_b64: String
+            let mlkem1024_pk_b64: String?
+        }
+        struct PQHandshakeReq: Encodable {
+            let key_id: String
+            let kem_alg: String
+            let x25519_ephemeral_pk_b64: String
+            let mlkem1024_ct_b64: String?
+        }
+        struct PQHandshakeResp: Decodable {
+            let pq_session_id: String
+            let confirm_mac_hex: String
+        }
+
+        let keyURL = try normalizedURL(baseURL: baseURL, path: "/v1/pq/key")
+        var keyReq = URLRequest(url: keyURL)
+        keyReq.httpMethod = "GET"
+        keyReq.timeoutInterval = 6
+        let (keyData, keyResp) = try await session.data(for: keyReq)
+        if let http = keyResp as? HTTPURLResponse {
+            if http.statusCode == 404 {
+                return nil
+            }
+            guard (200...299).contains(http.statusCode) else {
+                throw LocalChatError.homeBoxHTTPError(http.statusCode)
+            }
+        }
+        let parsedKey = try JSONDecoder().decode(PQKeyResp.self, from: keyData)
+        guard let alg = HybridPQAlgorithm(rawValue: parsedKey.kem_alg),
+              let xPk = Data(base64Encoded: parsedKey.x25519_pk_b64) else {
+            throw LocalChatError.homeBoxStreamError("Invalid Home Box PQ public key.")
+        }
+        let mlPk = parsedKey.mlkem1024_pk_b64.flatMap { Data(base64Encoded: $0) }
+        let peerPk = try HybridPQPublicKey(algorithm: alg, x25519PublicKey: xPk, mlkem1024PublicKey: mlPk)
+        let enc = try HybridPQKEM.encapsulate(to: peerPk, psk: Data(repeating: 0, count: 32))
+
+        let hsURL = try normalizedURL(baseURL: baseURL, path: "/v1/pq/handshake")
+        var hsReq = URLRequest(url: hsURL)
+        hsReq.httpMethod = "POST"
+        hsReq.timeoutInterval = 6
+        hsReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        hsReq.httpBody = try JSONEncoder().encode(PQHandshakeReq(
+            key_id: parsedKey.key_id,
+            kem_alg: enc.ciphertext.algorithm.rawValue,
+            x25519_ephemeral_pk_b64: enc.ciphertext.x25519EphemeralPublicKey.base64EncodedString(),
+            mlkem1024_ct_b64: enc.ciphertext.mlkem1024Ciphertext?.base64EncodedString()
+        ))
+        let (hsData, hsResp) = try await session.data(for: hsReq)
+        if let http = hsResp as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw LocalChatError.homeBoxHTTPError(http.statusCode)
+        }
+        let parsedHS = try JSONDecoder().decode(PQHandshakeResp.self, from: hsData)
+        let keys = PQChannelKeys(
+            sessionKey: enc.sessionKey,
+            sessionId: parsedHS.pq_session_id,
+            algorithm: enc.ciphertext.algorithm
+        )
+        let expected = Array(keys.confirmMacHex.utf8)
+        let actual = Array(parsedHS.confirm_mac_hex.lowercased().utf8)
+        var diff: UInt8 = expected.count == actual.count ? 0 : 1
+        for i in 0..<min(expected.count, actual.count) {
+            diff |= expected[i] ^ actual[i]
+        }
+        guard diff == 0 else {
+            throw LocalChatError.homeBoxStreamError("Home Box PQ handshake confirmation MAC mismatch.")
+        }
+        ConnectionDiagnosticsLog.shared.record(
+            category: "ai",
+            level: .info,
+            "pq_lan_ai handshake alg=\(enc.ciphertext.algorithm.rawValue) ok"
+        )
+        return keys
     }
 
     private func normalizedURL(baseURL: String, path: String) throws -> URL {

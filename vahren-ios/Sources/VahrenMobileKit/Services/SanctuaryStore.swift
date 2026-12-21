@@ -80,6 +80,7 @@ public final class SanctuaryStore {
     public private(set) var companionServiceName: String?
     public private(set) var lastMacHeartbeatAt: Date?
     public private(set) var lastApprovalFeedback: String?
+    public private(set) var negotiatedPQTransportSummary: String?
     public var keepScreenAwakeOnDesk: Bool = UserDefaults.standard.object(forKey: "vahren.keepScreenAwakeOnDesk") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(keepScreenAwakeOnDesk, forKey: "vahren.keepScreenAwakeOnDesk")
@@ -446,6 +447,7 @@ public final class SanctuaryStore {
         companionServiceName = nil
         lastMacHeartbeatAt = nil
         lastApprovalFeedback = nil
+        negotiatedPQTransportSummary = nil
         approvalFeedbackClearTask?.cancel()
         approvalFeedbackClearTask = nil
         showLinkMacOnboardingSheet = false
@@ -635,6 +637,11 @@ public final class SanctuaryStore {
                         self?.lastMacHeartbeatAt = Date()
                     }
                 },
+                onPQNegotiated: { [weak self] alg in
+                    Task { @MainActor [weak self] in
+                        self?.negotiatedPQTransportSummary = alg.displaySummary
+                    }
+                },
                 approvalHandler: { [weak self] slotHex in
                     await self?.requestPerNoteApproval(slotHex: slotHex) ?? .denied
                 }
@@ -644,6 +651,7 @@ public final class SanctuaryStore {
             companionServiceName = serviceName
             isMaxSecurityLinked = (authKey != nil)
             isMacBridgeRunning = true
+            negotiatedPQTransportSummary = HybridPQAlgorithm.bestSupportedOnThisDevice.displaySummary
             await refreshPresenceSlotCount()
         } catch {
             isMacBridgeRunning = false
@@ -660,6 +668,7 @@ public final class SanctuaryStore {
         isMacBridgeRunning = false
         macBridgeURL = nil
         lastMacHeartbeatAt = nil
+        negotiatedPQTransportSummary = nil
     }
 
     public func approvePendingPresenceRequest() {

@@ -264,6 +264,9 @@ private struct TransferClaimRequest: Codable, Sendable {
     let companionId: String?
     let companionName: String?
     let presenceURL: String?
+    let kemAlg: String?
+    let x25519PkB64: String?
+    let mlkem1024PkB64: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
@@ -271,6 +274,9 @@ private struct TransferClaimRequest: Codable, Sendable {
         case companionId = "companion_id"
         case companionName = "companion_name"
         case presenceURL = "presence_url"
+        case kemAlg = "kem_alg"
+        case x25519PkB64 = "x25519_pk_b64"
+        case mlkem1024PkB64 = "mlkem1024_pk_b64"
     }
 
     init(
@@ -278,23 +284,35 @@ private struct TransferClaimRequest: Codable, Sendable {
         proofHex: String,
         companionId: String? = nil,
         companionName: String? = nil,
-        presenceURL: String? = nil
+        presenceURL: String? = nil,
+        kemAlg: String? = nil,
+        x25519PkB64: String? = nil,
+        mlkem1024PkB64: String? = nil
     ) {
         self.sessionId = sessionId
         self.proofHex = proofHex
         self.companionId = companionId
         self.companionName = companionName
         self.presenceURL = presenceURL
+        self.kemAlg = kemAlg
+        self.x25519PkB64 = x25519PkB64
+        self.mlkem1024PkB64 = mlkem1024PkB64
     }
 }
 
 private struct TransferClaimResponse: Codable, Sendable {
     let nonceB64: String
     let ciphertextB64: String
+    let kemAlg: String?
+    let x25519EphemeralPkB64: String?
+    let mlkem1024CtB64: String?
 
     enum CodingKeys: String, CodingKey {
         case nonceB64 = "nonce_b64"
         case ciphertextB64 = "ciphertext_b64"
+        case kemAlg = "kem_alg"
+        case x25519EphemeralPkB64 = "x25519_ephemeral_pk_b64"
+        case mlkem1024CtB64 = "mlkem1024_ct_b64"
     }
 }
 
@@ -312,7 +330,7 @@ private actor TransferSessionState {
         self.bundlePayload = bundlePayload
     }
 
-    func tryClaim(reqSessionId: String, proofHex: String) -> (status: Int, body: Data, didClaim: Bool) {
+    func tryClaim(req: TransferClaimRequest) -> (status: Int, body: Data, didClaim: Bool) {
         guard !claimed else {
             return (410, Data("Transfer session already claimed".utf8), false)
         }
@@ -320,13 +338,51 @@ private actor TransferSessionState {
             bundlePayload = nil
             return (410, Data("Transfer session expired".utf8), false)
         }
-        guard reqSessionId == sessionId else {
+        guard req.sessionId == sessionId else {
             return (403, Data("Invalid session id".utf8), false)
         }
         let expectedProof = computeTransferProofHex(transferKey: transferKey, sessionId: sessionId)
-        guard constantTimeEqual(expectedProof, proofHex.lowercased()) else {
+        guard constantTimeEqual(expectedProof, req.proofHex.lowercased()) else {
             return (403, Data("Invalid transfer proof".utf8), false)
         }
+
+        // Negotiate ephemeral PQ forward secrecy BEFORE consuming the one-time transfer payload.
+        let sealKey: Data
+        let aad: Data
+        let respKemAlg: String?
+        let respX25519EphB64: String?
+        let respMlkemCtB64: String?
+
+        if let algRaw = req.kemAlg {
+            guard let alg = HybridPQAlgorithm(rawValue: algRaw),
+                  let xB64 = req.x25519PkB64,
+                  let xRaw = Data(base64Encoded: xB64),
+                  xRaw.count == 32 else {
+                return (400, Data("Invalid PQ public key".utf8), false)
+            }
+            let mlRaw = req.mlkem1024PkB64.flatMap { Data(base64Encoded: $0) }
+            guard let peerPk = try? HybridPQPublicKey(
+                algorithm: alg,
+                x25519PublicKey: xRaw,
+                mlkem1024PublicKey: mlRaw
+            ),
+                  let enc = try? HybridPQKEM.encapsulate(to: peerPk, psk: transferKey) else {
+                return (400, Data("PQ encapsulation failed".utf8), false)
+            }
+            let negotiatedAlg = enc.ciphertext.algorithm.rawValue
+            sealKey = enc.sessionKey
+            aad = Data("VAHREN-LIVE-TRANSFER-PQ-v2|\(sessionId)|\(negotiatedAlg)".utf8)
+            respKemAlg = negotiatedAlg
+            respX25519EphB64 = enc.ciphertext.x25519EphemeralPublicKey.base64EncodedString()
+            respMlkemCtB64 = enc.ciphertext.mlkem1024Ciphertext?.base64EncodedString()
+        } else {
+            sealKey = transferKey
+            aad = Data("VAHREN-LIVE-TRANSFER-v1|\(sessionId)".utf8)
+            respKemAlg = nil
+            respX25519EphB64 = nil
+            respMlkemCtB64 = nil
+        }
+
         guard let plain = bundlePayload else {
             return (410, Data("Transfer payload unavailable".utf8), false)
         }
@@ -335,10 +391,9 @@ private actor TransferSessionState {
         bundlePayload = nil
 
         let nonce = randomBytes(count: 24)
-        let aad = Data("VAHREN-LIVE-TRANSFER-v1|\(sessionId)".utf8)
         guard let ct = try? XChaCha20Poly1305Cipher.seal(
             plaintext: plain,
-            key: transferKey,
+            key: sealKey,
             nonce24: nonce,
             authenticating: aad
         ) else {
@@ -346,9 +401,17 @@ private actor TransferSessionState {
         }
         let resp = TransferClaimResponse(
             nonceB64: nonce.base64EncodedString(),
-            ciphertextB64: ct.base64EncodedString()
+            ciphertextB64: ct.base64EncodedString(),
+            kemAlg: respKemAlg,
+            x25519EphemeralPkB64: respX25519EphB64,
+            mlkem1024CtB64: respMlkemCtB64
         )
         let body = (try? JSONEncoder().encode(resp)) ?? Data()
+        ConnectionDiagnosticsLog.shared.record(
+            category: "pairing",
+            level: .info,
+            "transfer_server_claim kem=\(respKemAlg ?? "legacy-v1-psk") ok"
+        )
         return (200, body, true)
     }
 
@@ -532,7 +595,7 @@ public final class LocalTransferServer: @unchecked Sendable {
             sendResponse(connection, status: 400, contentType: "text/plain", body: Data("Invalid JSON".utf8))
             return
         }
-        let outcome = await session.tryClaim(reqSessionId: req.sessionId, proofHex: req.proofHex)
+        let outcome = await session.tryClaim(req: req)
         let ct = outcome.status == 200 ? "application/json" : "text/plain"
         sendResponse(connection, status: outcome.status, contentType: ct, body: outcome.body)
         if outcome.didClaim {
@@ -574,6 +637,21 @@ public struct LocalTransferClient: Sendable {
         companionName: String? = nil,
         presenceURL: String? = nil
     ) async throws -> TransferredVaultBundle {
+        let detailed = try await claimDetailed(
+            uriString: raw,
+            companionId: companionId,
+            companionName: companionName,
+            presenceURL: presenceURL
+        )
+        return detailed.bundle
+    }
+
+    public func claimDetailed(
+        uriString raw: String,
+        companionId: String? = nil,
+        companionName: String? = nil,
+        presenceURL: String? = nil
+    ) async throws -> (bundle: TransferredVaultBundle, negotiatedAlgorithm: HybridPQAlgorithm?) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let components = URLComponents(string: trimmed),
               components.scheme?.lowercased() == "vahren",
@@ -592,12 +670,18 @@ public struct LocalTransferClient: Sendable {
         let base = try RelaySyncClient.normalizedBaseURL(urlStr)
         let endpoint = base.appending(path: host == "pair-max" ? "v1/onboard/claim" : "v1/transfer/claim")
         let proofHex = computeTransferProofHex(transferKey: transferKey, sessionId: sid)
+
+        // Generate fresh ephemeral X-Wing (ML-KEM-1024 + X25519) keypair for forward secrecy.
+        let ephemeralKP = try HybridPQKeyPair(preferPostQuantum: true)
         let claimReq = TransferClaimRequest(
             sessionId: sid,
             proofHex: proofHex,
             companionId: companionId,
             companionName: companionName,
-            presenceURL: presenceURL
+            presenceURL: presenceURL,
+            kemAlg: ephemeralKP.algorithm.rawValue,
+            x25519PkB64: ephemeralKP.publicKey.x25519PublicKey.base64EncodedString(),
+            mlkem1024PkB64: ephemeralKP.publicKey.mlkem1024PublicKey?.base64EncodedString()
         )
 
         var req = URLRequest(url: endpoint)
@@ -620,12 +704,54 @@ public struct LocalTransferClient: Sendable {
               let ct = Data(base64Encoded: resp.ciphertextB64) else {
             throw VaultTransferError.corruptBundle
         }
-        let aad = Data("VAHREN-LIVE-TRANSFER-v1|\(sid)".utf8)
+
+        let openKey: Data
+        let aad: Data
+        let negotiated: HybridPQAlgorithm?
+
+        if let respAlgRaw = resp.kemAlg {
+            guard let alg = HybridPQAlgorithm(rawValue: respAlgRaw),
+                  let ephXB64 = resp.x25519EphemeralPkB64,
+                  let ephX = Data(base64Encoded: ephXB64),
+                  ephX.count == 32 else {
+                throw VaultTransferError.corruptBundle
+            }
+            let mlCt = resp.mlkem1024CtB64.flatMap { Data(base64Encoded: $0) }
+            guard let kemCt = try? HybridPQCiphertext(
+                algorithm: alg,
+                x25519EphemeralPublicKey: ephX,
+                mlkem1024Ciphertext: mlCt
+            ) else {
+                throw VaultTransferError.corruptBundle
+            }
+            do {
+                openKey = try ephemeralKP.decapsulate(ciphertext: kemCt, psk: transferKey)
+            } catch {
+                throw VaultTransferError.authenticationFailed
+            }
+            aad = Data("VAHREN-LIVE-TRANSFER-PQ-v2|\(sid)|\(alg.rawValue)".utf8)
+            negotiated = alg
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .info,
+                "pq_transfer_claim alg=\(alg.rawValue) ok"
+            )
+        } else {
+            openKey = transferKey
+            aad = Data("VAHREN-LIVE-TRANSFER-v1|\(sid)".utf8)
+            negotiated = nil
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .info,
+                "transfer_claim alg=legacy-v1-psk ok"
+            )
+        }
+
         let plain: Data
         do {
             plain = try XChaCha20Poly1305Cipher.open(
                 ciphertextWithTag: ct,
-                key: transferKey,
+                key: openKey,
                 nonce24: nonce,
                 authenticating: aad
             )
@@ -634,7 +760,7 @@ public struct LocalTransferClient: Sendable {
         }
         let bundle = try JSONDecoder().decode(TransferredVaultBundle.self, from: plain)
         _ = try bundle.decodedPrimaryRoot()
-        return bundle
+        return (bundle, negotiated)
     }
 }
 

@@ -22,6 +22,10 @@ fn main() {
     let mut data_dir = std::env::var("VAHREN_NODE_DATA_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("./vahren-node-data"));
+    let mut require_pq = matches!(
+        std::env::var("VAHREN_NODE_REQUIRE_PQ").as_deref(),
+        Ok("1" | "true" | "TRUE" | "yes")
+    );
 
     let mut i = 1;
     while i < args.len() {
@@ -34,18 +38,23 @@ fn main() {
                 data_dir = PathBuf::from(&args[i + 1]);
                 i += 2;
             }
+            "--require-pq" => {
+                require_pq = true;
+                i += 1;
+            }
             "--help" | "-h" => {
                 println!(
-                    "vahren-node — Vahren Home Sanctuary Box Daemon\n\
+                    "vahren-node: Vahren Home Sanctuary Box Daemon\n\
                      \n\
-                     Usage: vahren-node [--bind 127.0.0.1:18770] [--data-dir ./vahren-node-data]\n\
+                     Usage: vahren-node [--bind 127.0.0.1:18770] [--data-dir ./vahren-node-data] [--require-pq]\n\
                      \n\
                      Env vars:\n\
-                       VAHREN_NODE_BIND      Bind address (default 127.0.0.1:18770; use Tailscale/LAN IP for phone sync)\n\
-                       VAHREN_NODE_DATA_DIR  Directory for opaque SQLite store (default ./vahren-node-data)\n\
+                       VAHREN_NODE_BIND        Bind address (default 127.0.0.1:18770; use Tailscale/LAN IP for phone sync)\n\
+                       VAHREN_NODE_DATA_DIR    Directory for opaque SQLite store (default ./vahren-node-data)\n\
+                       VAHREN_NODE_REQUIRE_PQ  Set to 1 to reject unencrypted LAN AI chat and PBEE requests\n\
                      \n\
-                     Security note: vahren-node never holds decryption keys or plaintext. For remote access,\n\
-                     bind to a Tailscale/WireGuard interface or place behind a TLS reverse proxy (Caddy/nginx)."
+                     Security note: vahren-node never holds decryption keys or plaintext. LAN GPU AI chat and\n\
+                     PBEE endpoints negotiate live X-Wing (FIPS 203 ML-KEM-1024 + X25519) session encryption."
                 );
                 return;
             }
@@ -61,6 +70,9 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if require_pq {
+        server.set_require_pq(true);
+    }
 
     println!("===========================================================");
     println!("  Vahren Home Sanctuary Box (vahren-node v{})", env!("CARGO_PKG_VERSION"));
@@ -68,6 +80,10 @@ fn main() {
     println!("  Listening : {}", server.base_url());
     println!("  Data DB   : {} (opaque ciphertext only)", db_path.display());
     println!("  Health    : {}/v1/health", server.base_url());
+    println!(
+        "  PQ KEM    : X-Wing (FIPS 203 ML-KEM-1024 + X25519){}",
+        if require_pq { " [STRICT --require-pq]" } else { "" }
+    );
     println!();
     println!("  Paste {} into Vahren -> Settings -> Sync & Backup.", server.base_url());
     println!("  Press Ctrl-C to stop.");

@@ -385,3 +385,197 @@ fn home_box_lan_gpu_streaming_chat_leaves_zero_plaintext_in_db() {
     assert!(!raw_str.contains("UNIQUE_SENSITIVE_PROMPT_LAN_7731"));
     assert!(!raw_str.contains("answered privately"));
 }
+
+#[test]
+fn home_box_lan_gpu_pq_streaming_chat_leaves_zero_plaintext_on_wire_and_rejects_replay_and_tamper() {
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex};
+    use vahren_vault::local_ai::{ChatTurn, stream_home_box_chat_messages};
+
+    let dir = tempdir().unwrap();
+    let relay_db = dir.path().join("homebox-pq-wire.db");
+
+    // 1. Mock loopback LLM on Home Box
+    let mock_gpu = TcpListener::bind("127.0.0.1:0").unwrap();
+    let gpu_port = mock_gpu.local_addr().unwrap().port();
+    let gpu_thread = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (mut s, _) = mock_gpu.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let n = s.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            if req.starts_with("GET /v1/models") {
+                let body = r#"{"data":[{"id":"qwen3-32b-pq-wire"}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = s.write_all(resp.as_bytes());
+            } else {
+                let sse = "data: {\"choices\":[{\"delta\":{\"content\":\"PQ_SECRET_TOKEN_ALPHA \"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"PQ_SECRET_TOKEN_OMEGA\"}}]}\n\ndata: [DONE]\n\n";
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    sse.len(),
+                    sse
+                );
+                let _ = s.write_all(resp.as_bytes());
+            }
+        }
+    });
+
+    // 2. Start Home Box with strict `--require-pq` enabled
+    let mut server = start_relay_server("127.0.0.1:0", &relay_db, "vahren-node-pq").unwrap();
+    server.set_test_ai_port(Some(gpu_port));
+    server.set_require_pq(true);
+    let server_addr = server.addr;
+
+    // 2a. Verify unencrypted POST /v1/ai/chat is REJECTED with HTTP 426 under --require-pq
+    {
+        let mut s = TcpStream::connect(server_addr).unwrap();
+        let plain_body = r#"{"system_prompt":"hi","messages":[{"role":"user","content":"plaintext"}]}"#;
+        let req = format!(
+            "POST /v1/ai/chat HTTP/1.1\r\nHost: {server_addr}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            plain_body.len(),
+            plain_body
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 426"), "expected 426 Upgrade Required, got: {resp}");
+    }
+
+    // 3. Transparent TCP wire-tap proxy recording every byte sent & received over LAN
+    let proxy_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = proxy_listener.local_addr().unwrap();
+    let wire_log: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+    let captured_chat_req: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
+    let proxy_stop = Arc::new(AtomicBool::new(false));
+
+    let wl = wire_log.clone();
+    let ccr = captured_chat_req.clone();
+    let ps = proxy_stop.clone();
+    let proxy_thread = std::thread::spawn(move || {
+        // Expect 3 connections: GET /v1/pq/key, POST /v1/pq/handshake, POST /v1/ai/chat
+        for _ in 0..3 {
+            if ps.load(Ordering::Relaxed) {
+                break;
+            }
+            let Ok((mut client_s, _)) = proxy_listener.accept() else {
+                break;
+            };
+            let mut backend_s = TcpStream::connect(server_addr).unwrap();
+            let mut client_s_clone = client_s.try_clone().unwrap();
+            let mut backend_s_clone = backend_s.try_clone().unwrap();
+            let wl_c2s = wl.clone();
+            let ccr_c2s = ccr.clone();
+            let c2s = std::thread::spawn(move || {
+                let mut buf = [0u8; 8192];
+                let mut req_all = Vec::new();
+                while let Ok(n) = client_s.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    req_all.extend_from_slice(&buf[..n]);
+                    wl_c2s.lock().unwrap().extend_from_slice(&buf[..n]);
+                    if backend_s.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+                let _ = backend_s.shutdown(std::net::Shutdown::Write);
+                if req_all.starts_with(b"POST /v1/ai/chat") {
+                    *ccr_c2s.lock().unwrap() = Some(req_all);
+                }
+            });
+            let wl_s2c = wl.clone();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = backend_s_clone.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                wl_s2c.lock().unwrap().extend_from_slice(&buf[..n]);
+                if client_s_clone.write_all(&buf[..n]).is_err() {
+                    break;
+                }
+            }
+            let _ = client_s_clone.shutdown(std::net::Shutdown::Write);
+            let _ = c2s.join();
+        }
+    });
+
+    // 4. Stream chat through the TCP wire-tap proxy
+    let cancel = AtomicBool::new(false);
+    let mut streamed = String::new();
+    let proxy_url = format!("http://{proxy_addr}");
+    let res = stream_home_box_chat_messages(
+        &proxy_url,
+        "SYSTEM_PROMPT_SECRET_DO_NOT_LEAK",
+        &[ChatTurn {
+            role: "user".into(),
+            content: "UNIQUE_SENSITIVE_PROMPT_PQ_WIRE_8842".into(),
+        }],
+        Some("qwen3-32b-pq-wire"),
+        &cancel,
+        |tok| streamed.push_str(tok),
+    )
+    .unwrap();
+
+    proxy_stop.store(true, Ordering::Relaxed);
+    proxy_thread.join().unwrap();
+    gpu_thread.join().unwrap();
+
+    assert_eq!(streamed, "PQ_SECRET_TOKEN_ALPHA PQ_SECRET_TOKEN_OMEGA");
+    assert_eq!(res.model, "qwen3-32b-pq-wire");
+    assert!(res.engine.contains("PQ X-Wing"), "engine: {}", res.engine);
+
+    // 5. Inspect EVERY byte captured on the raw TCP wire: ZERO plaintext allowed!
+    let raw_wire = wire_log.lock().unwrap();
+    for secret in [
+        b"SYSTEM_PROMPT_SECRET_DO_NOT_LEAK".as_slice(),
+        b"UNIQUE_SENSITIVE_PROMPT_PQ_WIRE_8842".as_slice(),
+        b"PQ_SECRET_TOKEN_ALPHA".as_slice(),
+        b"PQ_SECRET_TOKEN_OMEGA".as_slice(),
+        b"qwen3-32b-pq-wire".as_slice(),
+    ] {
+        assert!(
+            !raw_wire.windows(secret.len()).any(|w| w == secret),
+            "LEAKED PLAINTEXT ON LAN WIRE: {:?}",
+            String::from_utf8_lossy(secret)
+        );
+    }
+
+    // 6. Replaying the exact captured PQ chat request (duplicate seq=1) MUST be rejected with 401!
+    let captured = captured_chat_req.lock().unwrap().clone().expect("captured chat req");
+    {
+        let mut s = TcpStream::connect(server_addr).unwrap();
+        s.write_all(&captured).unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 401"), "Replay must return 401, got: {resp}");
+    }
+
+    // 7. Tampering ciphertext with incremented seq=2 MUST be rejected with 401 (AEAD/AAD failure)!
+    {
+        let header_end = captured.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let hdr_str = String::from_utf8_lossy(&captured[..header_end])
+            .replace("X-Vahren-PQ-Seq: 1", "X-Vahren-PQ-Seq: 2");
+        let mut tampered_body = captured[header_end + 4..].to_vec();
+        tampered_body[0] ^= 0xFF;
+        let mut tampered_req = format!("{hdr_str}\r\n\r\n").into_bytes();
+        tampered_req.extend_from_slice(&tampered_body);
+
+        let mut s = TcpStream::connect(server_addr).unwrap();
+        s.write_all(&tampered_req).unwrap();
+        let mut resp = String::new();
+        s.read_to_string(&mut resp).unwrap();
+        assert!(resp.starts_with("HTTP/1.1 401"), "Tampered ciphertext must return 401, got: {resp}");
+    }
+
+    server.stop();
+    let raw_db = std::fs::read(&relay_db).unwrap();
+    let raw_str = String::from_utf8_lossy(&raw_db);
+    assert!(!raw_str.contains("UNIQUE_SENSITIVE_PROMPT_PQ_WIRE_8842"));
+    assert!(!raw_str.contains("PQ_SECRET_TOKEN_ALPHA"));
+}

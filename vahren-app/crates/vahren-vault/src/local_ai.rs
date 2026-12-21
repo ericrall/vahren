@@ -633,8 +633,157 @@ pub fn probe_home_box_ai(base_url: &str) -> Result<LocalAiStatus, String> {
         .map_err(|e| format!("Invalid Home Box AI status JSON: {e}"))
 }
 
+/// Negotiates a fresh 1-RTT `X-Wing` (`FIPS 203 ML-KEM-1024 + X25519`) PQ channel with a
+/// Home Box (`vahren-node`) via `GET /v1/pq/key` -> `POST /v1/pq/handshake`.
+/// Returns `Ok(None)` strictly if talking to a legacy Home Box that returns HTTP 404 on `/v1/pq/key`.
+fn negotiate_home_box_pq_channel(
+    host: &str,
+    port: u16,
+) -> Result<Option<(vahren_core::hybrid_kem::PqChannelKeys, String)>, String> {
+    use subtle::ConstantTimeEq;
+    use vahren_core::hybrid_kem::{
+        MlKem1024Backend, PhysicalPsk, PqChannelKeys, TripleHybridPublicKey,
+        PQ_KEM_ALG_X25519_PSK, PQ_KEM_ALG_XWING_MLKEM1024, triple_hybrid_encaps,
+        x25519_psk_encaps,
+    };
+    use crate::transfer::{base64_decode_std, base64_encode_std};
+
+    let (status, key_body) = home_box_simple_http(host, port, "GET", "/v1/pq/key", None, &[])?;
+    if status == 404 {
+        return Ok(None);
+    }
+    if status != 200 {
+        return Err(format!("Home Box GET /v1/pq/key returned HTTP {status}."));
+    }
+    #[derive(Deserialize)]
+    struct PqKeyResp {
+        key_id: String,
+        kem_alg: String,
+        x25519_pk_b64: String,
+        #[serde(default)]
+        mlkem1024_pk_b64: Option<String>,
+    }
+    let key_resp: PqKeyResp = serde_json::from_slice(&key_body)
+        .map_err(|e| format!("Invalid Home Box PQ key JSON: {e}"))?;
+    let x_raw = base64_decode_std(&key_resp.x25519_pk_b64)
+        .map_err(|_| "Invalid Home Box X25519 public key".to_string())?;
+    let x_arr: [u8; 32] = x_raw
+        .try_into()
+        .map_err(|_| "Home Box X25519 public key length mismatch".to_string())?;
+    let psk = PhysicalPsk([0u8; 32]);
+
+    let (session_key, handshake_json, negotiated_alg) = match key_resp.kem_alg.as_str() {
+        PQ_KEM_ALG_XWING_MLKEM1024 => {
+            let ml_b64 = key_resp
+                .mlkem1024_pk_b64
+                .as_deref()
+                .ok_or_else(|| "Home Box PQ key missing mlkem1024_pk_b64".to_string())?;
+            let ml_raw = base64_decode_std(ml_b64)
+                .map_err(|_| "Invalid Home Box ML-KEM-1024 public key".to_string())?;
+            let pk = TripleHybridPublicKey::<MlKem1024Backend>::from_parts(x_arr, &ml_raw)
+                .map_err(|_| "Home Box ML-KEM-1024 key decode failed".to_string())?;
+            let (sk, ct) = triple_hybrid_encaps::<MlKem1024Backend>(&pk, &psk)
+                .map_err(|_| "Home Box ML-KEM-1024 encapsulation failed".to_string())?;
+            let body = serde_json::json!({
+                "key_id": key_resp.key_id,
+                "kem_alg": PQ_KEM_ALG_XWING_MLKEM1024,
+                "x25519_ephemeral_pk_b64": base64_encode_std(&ct.x25519_ephemeral_pk),
+                "mlkem1024_ct_b64": base64_encode_std(&ct.mlkem_ct_bytes()),
+            })
+            .to_string();
+            (sk, body, PQ_KEM_ALG_XWING_MLKEM1024.to_string())
+        }
+        PQ_KEM_ALG_X25519_PSK => {
+            let (sk, eph_pk) = x25519_psk_encaps(&x_arr, &psk)
+                .map_err(|_| "Home Box X25519 encapsulation failed".to_string())?;
+            let body = serde_json::json!({
+                "key_id": key_resp.key_id,
+                "kem_alg": PQ_KEM_ALG_X25519_PSK,
+                "x25519_ephemeral_pk_b64": base64_encode_std(&eph_pk),
+            })
+            .to_string();
+            (sk, body, PQ_KEM_ALG_X25519_PSK.to_string())
+        }
+        other => return Err(format!("Unsupported Home Box PQ algorithm: {other}")),
+    };
+
+    let (hs_status, hs_body) = home_box_simple_http(
+        host,
+        port,
+        "POST",
+        "/v1/pq/handshake",
+        Some("application/json"),
+        handshake_json.as_bytes(),
+    )?;
+    if hs_status != 200 {
+        return Err(format!("Home Box POST /v1/pq/handshake returned HTTP {hs_status}."));
+    }
+    #[derive(Deserialize)]
+    struct PqHandshakeResp {
+        pq_session_id: String,
+        confirm_mac_hex: String,
+    }
+    let hs_resp: PqHandshakeResp = serde_json::from_slice(&hs_body)
+        .map_err(|e| format!("Invalid Home Box PQ handshake JSON: {e}"))?;
+    let keys = PqChannelKeys::derive(&session_key, &hs_resp.pq_session_id);
+    let got_mac = hs_resp.confirm_mac_hex.trim().to_ascii_lowercase();
+    let mac_ok = keys.confirm_mac_hex.len() == got_mac.len()
+        && bool::from(keys.confirm_mac_hex.as_bytes().ct_eq(got_mac.as_bytes()));
+    if !mac_ok {
+        return Err("Home Box PQ handshake confirmation MAC mismatch.".into());
+    }
+    crate::diagnostics::record(
+        "ai",
+        "info",
+        format!("pq_lan_ai handshake alg={negotiated_alg} ok"),
+    );
+    Ok(Some((keys, negotiated_alg)))
+}
+
+fn home_box_simple_http(
+    host: &str,
+    port: u16,
+    method: &str,
+    path: &str,
+    content_type: Option<&str>,
+    body: &[u8],
+) -> Result<(u16, Vec<u8>), String> {
+    let mut stream = TcpStream::connect((host, port))
+        .map_err(|e| format!("Could not reach Home Box at {host}:{port}: {e}"))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(6)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(6)));
+    let mut req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    if let Some(ct) = content_type {
+        req.push_str(&format!("Content-Type: {ct}\r\n"));
+    }
+    req.push_str("\r\n");
+    stream
+        .write_all(req.as_bytes())
+        .and_then(|_| stream.write_all(body))
+        .and_then(|_| stream.flush())
+        .map_err(|e| format!("Home Box {method} {path} write failed: {e}"))?;
+    let mut raw = Vec::new();
+    let _ = stream.read_to_end(&mut raw);
+    let header_end = raw
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .ok_or_else(|| format!("Malformed HTTP response from Home Box on {path}."))?;
+    let header_str = String::from_utf8_lossy(&raw[..header_end]);
+    let status = header_str
+        .lines()
+        .next()
+        .and_then(|l| l.split_whitespace().nth(1))
+        .and_then(|c| c.parse::<u16>().ok())
+        .unwrap_or(0);
+    Ok((status, raw[header_end + 4..].to_vec()))
+}
+
 /// Streams a multi-turn private chat completion from the user's own Home Box (`vahren-node`)
-/// over LAN / Tailscale (`POST /v1/ai/chat`, NDJSON streaming) with zero cloud dependency.
+/// over LAN / Tailscale (`POST /v1/ai/chat`, NDJSON streaming) wrapped inside a live forward-secret
+/// `X-Wing` (`FIPS 203 ML-KEM-1024 + X25519`) `XChaCha20-Poly1305` channel with zero cloud dependency.
 pub fn stream_home_box_chat_messages(
     base_url: &str,
     system_prompt: &str,
@@ -643,7 +792,11 @@ pub fn stream_home_box_chat_messages(
     cancel: &AtomicBool,
     mut on_token: impl FnMut(&str),
 ) -> Result<LocalChatCompletion, String> {
+    use crate::transfer::{base64_decode_std, base64_encode_std};
+
     let (host, port) = parse_home_box_host_port(base_url)?;
+    let pq_session = negotiate_home_box_pq_channel(&host, port)?;
+
     let mut stream = TcpStream::connect((host.as_str(), port))
         .map_err(|e| format!("Could not reach Home Box GPU at {host}:{port}: {e}"))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(180)));
@@ -655,13 +808,32 @@ pub fn stream_home_box_chat_messages(
         "messages": turns,
     })
     .to_string();
-    let body_bytes = req_body.as_bytes();
+
+    let (wire_body, extra_pq_headers) = if let Some((keys, _)) = pq_session.as_ref() {
+        let (nonce, ct) = keys
+            .seal_c2s(1, "POST /v1/ai/chat", req_body.as_bytes())
+            .map_err(|_| "Failed sealing Home Box AI prompt under PQ channel.".to_string())?;
+        let hdrs = format!(
+            "X-Vahren-PQ-Session: {}\r\nX-Vahren-PQ-Seq: 1\r\nX-Vahren-PQ-Nonce: {}\r\n",
+            keys.session_id,
+            base64_encode_std(&nonce)
+        );
+        (ct, hdrs)
+    } else {
+        (req_body.into_bytes(), String::new())
+    };
+
     let mut wire = format!(
-        "POST /v1/ai/chat HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        body_bytes.len()
+        "POST /v1/ai/chat HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: {}\r\nContent-Length: {}\r\n{extra_pq_headers}Connection: close\r\n\r\n",
+        if pq_session.is_some() {
+            "application/octet-stream"
+        } else {
+            "application/json"
+        },
+        wire_body.len()
     )
     .into_bytes();
-    wire.extend_from_slice(body_bytes);
+    wire.extend_from_slice(&wire_body);
     stream
         .write_all(&wire)
         .map_err(|e| format!("Home Box AI request write failed: {e}"))?;
@@ -680,18 +852,29 @@ pub fn stream_home_box_chat_messages(
     if !(200..300).contains(&status_code) {
         return Err(format!("Home Box AI returned HTTP {status_code}."));
     }
+    let mut resp_pq_encrypted = false;
     loop {
         let mut hdr = String::new();
         let n = reader.read_line(&mut hdr).unwrap_or(0);
         if n == 0 || hdr == "\r\n" || hdr == "\n" {
             break;
         }
+        if let Some((k, v)) = hdr.split_once(':')
+            && k.trim().eq_ignore_ascii_case("x-vahren-pq-encrypted")
+            && v.trim() == "1"
+        {
+            resp_pq_encrypted = true;
+        }
+    }
+    if pq_session.is_some() && !resp_pq_encrypted {
+        return Err("Home Box AI response was not PQ-encrypted after PQ handshake.".into());
     }
 
     let mut accumulated = String::new();
     let mut model = preferred_model.unwrap_or("home-box-llm").to_string();
     let mut engine = format!("home-box ({host}:{port})");
     let mut cancelled = false;
+    let mut expected_line_seq = 0u64;
 
     let mut line = String::new();
     while !cancel.load(Ordering::Relaxed) {
@@ -704,25 +887,57 @@ pub fn stream_home_box_chat_messages(
         if trimmed.is_empty() {
             continue;
         }
-        if let Ok(val) = serde_json::from_str::<Value>(trimmed) {
-            if let Some(err) = val.get("error").and_then(|e| e.as_str()) {
-                return Err(format!("Home Box AI error: {err}"));
+        let val: Value = if let Some((keys, _)) = pq_session.as_ref() {
+            #[derive(Deserialize)]
+            struct EncryptedLine {
+                seq: u64,
+                nonce_b64: String,
+                ct_b64: String,
             }
-            if let Some(tok) = val.get("token").and_then(|t| t.as_str())
-                && !tok.is_empty()
-            {
-                accumulated.push_str(tok);
-                on_token(tok);
+            let frame: EncryptedLine = serde_json::from_str(trimmed)
+                .map_err(|_| "Corrupt PQ-encrypted AI stream frame.".to_string())?;
+            if frame.seq != expected_line_seq {
+                return Err(format!(
+                    "Home Box PQ stream sequence mismatch (expected {expected_line_seq}, got {}).",
+                    frame.seq
+                ));
             }
-            if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
-                if let Some(m) = val.get("model").and_then(|m| m.as_str()) {
-                    model = m.to_string();
-                }
-                if let Some(e) = val.get("engine").and_then(|e| e.as_str()) {
-                    engine = e.to_string();
-                }
-                break;
+            expected_line_seq += 1;
+            let nonce: [u8; 24] = base64_decode_std(&frame.nonce_b64)
+                .ok()
+                .and_then(|b| b.try_into().ok())
+                .ok_or_else(|| "Invalid PQ stream nonce.".to_string())?;
+            let ct = base64_decode_std(&frame.ct_b64)
+                .map_err(|_| "Invalid PQ stream ciphertext base64.".to_string())?;
+            let plain = keys
+                .open_s2c(frame.seq, "POST /v1/ai/chat", &nonce, &ct)
+                .map_err(|_| "Home Box PQ stream frame authentication failed (tampered).".to_string())?;
+            serde_json::from_slice(&plain)
+                .map_err(|_| "Invalid JSON inside PQ stream frame.".to_string())?
+        } else {
+            let Ok(v) = serde_json::from_str::<Value>(trimmed) else {
+                continue;
+            };
+            v
+        };
+
+        if let Some(err) = val.get("error").and_then(|e| e.as_str()) {
+            return Err(format!("Home Box AI error: {err}"));
+        }
+        if let Some(tok) = val.get("token").and_then(|t| t.as_str())
+            && !tok.is_empty()
+        {
+            accumulated.push_str(tok);
+            on_token(tok);
+        }
+        if val.get("done").and_then(|d| d.as_bool()).unwrap_or(false) {
+            if let Some(m) = val.get("model").and_then(|m| m.as_str()) {
+                model = m.to_string();
             }
+            if let Some(e) = val.get("engine").and_then(|e| e.as_str()) {
+                engine = e.to_string();
+            }
+            break;
         }
     }
     if cancel.load(Ordering::Relaxed) {
@@ -730,6 +945,9 @@ pub fn stream_home_box_chat_messages(
     }
     if accumulated.trim().is_empty() && !cancelled {
         return Err("Home Box GPU returned an empty response.".into());
+    }
+    if pq_session.is_some() && !engine.contains("PQ") {
+        engine = format!("{engine} [PQ X-Wing]");
     }
     Ok(LocalChatCompletion {
         engine,

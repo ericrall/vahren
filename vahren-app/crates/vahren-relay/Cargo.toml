@@ -15,10 +15,13 @@ vahren-sync = { path = "../vahren-sync" }
 vahren-vault = { path = "../vahren-vault" }
 blake3 = "1.8.9"
 hex = "0.4.3"
+rand = "0.8.5"
+rand_core = { version = "0.6.4", features = ["getrandom"] }
 rusqlite = { version = "0.38.0", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
+zeroize = { version = "1.9.2", features = ["derive"] }
 
 [dev-dependencies]
 tempfile = "3.15"

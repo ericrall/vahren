@@ -4420,6 +4420,8 @@ version = "0.16.1"
 dependencies = [
  "blake3",
  "hex",
+ "rand 0.8.8",
+ "rand_core 0.6.4",
  "rusqlite",
  "serde",
  "serde_json",
@@ -4428,6 +4430,7 @@ dependencies = [
  "vahren-core",
  "vahren-sync",
  "vahren-vault",
+ "zeroize",
 ]
 
 [[package]]

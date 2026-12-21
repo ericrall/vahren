@@ -2685,6 +2685,7 @@ function renderProofBoxInnerHtml() {
         <div class="proof-kv"><span>192-bit XChaCha20 Nonce</span><code>${esc(p.nonce_hex)}</code></div>
         <div class="proof-kv"><span>512-Byte Padded Ciphertext (${p.blob_bytes} B)</span><code>${esc(p.blob_preview_hex)}…</code></div>
         <div class="proof-kv"><span>Tier-0 PBEE Status</span><code>${p.pbee_sealed ? `SPLIT ON DISK (S_token: ${esc(p.token_file_path || "missing")})` : "Tier-1 XChaCha20-Poly1305 (Single-Drive)"}</code></div>
+        <div class="proof-kv"><span>Live PQ Key Exchange</span><code>${esc(state.status.pq_transport_summary || "X-Wing (FIPS 203 ML-KEM-1024 + X25519 + PSK) ready")}</code></div>
       </div>
     </div>
   `;
@@ -4832,7 +4833,11 @@ function renderSettingsPanel() {
               level === "paired"
                 ? `<p style="margin:0 0 10px;">Opens <strong>1 note at a time</strong> and asks your paired iPhone for <strong>1 physical tap</strong> per protected note.</p>
                    <div class="mono-box" style="margin-bottom:10px;">
-                     Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? `Connected (${esc(s.paired_token_dir)})` : `Disconnected (${esc(s.paired_token_dir)})`) : "Not paired yet"}</strong>
+                     Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? `Connected (${esc(s.paired_token_dir)})` : `Disconnected (${esc(s.paired_token_dir)})`) : "Not paired yet"}</strong>${
+                       s.paired_token_dir && s.presence_kind === "remote"
+                         ? `<br/>Key Exchange: <code>${esc(s.pq_transport_summary || "X-Wing (FIPS 203 ML-KEM-1024 + X25519 + PSK)")}</code>`
+                         : ""
+                     }
                    </div>
                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
                      ${
@@ -5017,10 +5022,13 @@ function renderSettingsPanel() {
             <p style="font-size:12.5px;color:var(--text-secondary);margin-top:0;"><strong>Do I need this?</strong> Use <strong>Refresh Vault Encryption</strong> after permanently deleting sensitive notes, or turn on <strong>Proof Mode (⌘I)</strong> to inspect live encrypted bytes on disk.</p>
             <div class="mono-box">
               Vault File: ${esc(s.db_path)}<br/>
-              Encryption: ${esc(s.kdf_summary)}
+              Encryption: ${esc(s.kdf_summary)}<br/>
+              Transit Key Exchange: ${esc(s.pq_transport_summary || "X-Wing (FIPS 203 ML-KEM-1024 + X25519 + PSK)")}
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
               <button type="button" class="btn btn-sm" id="btnToggleProofMode">${isProof ? "Turn Off Proof Mode" : "Turn On Proof Mode (⌘I)"}</button>
+              <button type="button" class="btn btn-sm" id="btnShowCounselPqCard">My PQ Public Key Card…</button>
+              <button type="button" class="btn btn-sm" id="btnOpenCounselPqPacket">Open PQ Counsel Packet…</button>
               <button type="button" class="btn btn-sm" id="btnOpenVault">Switch Vault File…</button>
               <button type="button" class="btn btn-sm" id="btnNewVault">Create New Vault…</button>
               <button type="button" class="btn btn-danger btn-sm" id="btnConstitutionalLockdown">Emergency Lockdown (⌘⇧L)</button>
@@ -5898,12 +5906,23 @@ function renderModal() {
               </select>
             </div>
             <div class="field">
+              <label for="counselMode">Encryption Mode</label>
+              <select id="counselMode" class="select">
+                <option value="passphrase">One-Time Passphrase (VHRNCNS1 · Argon2id + XChaCha20)</option>
+                <option value="pq_card">Recipient PQ Public Key Card (VHRNCNS2 · ML-KEM-1024 + X25519 · No Passphrase)</option>
+              </select>
+            </div>
+            <div class="field">
               <label for="counselNote">Optional Cover Note</label>
               <input id="counselNote" class="input" type="text" placeholder="e.g., Prepared at your request under our engagement letter" />
             </div>
-            <div class="field">
+            <div class="field" id="counselPassField">
               <label for="counselPass">One-Time Handoff Passphrase (min 8 chars, share by phone or in person)</label>
               <input id="counselPass" class="input" type="password" minlength="8" required />
+            </div>
+            <div class="field" id="counselPqCardField" style="display:none;">
+              <label for="counselPqCardInput">Recipient PQ Public Key Card (starts with vahren-pk1:...)</label>
+              <textarea id="counselPqCardInput" class="input" rows="3" placeholder="vahren-pk1:..." style="font-family:var(--font-mono);font-size:11.5px;"></textarea>
             </div>
             <div class="modal-actions">
               <button type="submit" class="btn btn-primary">Save .vahren-counsel Packet…</button>
@@ -5914,26 +5933,85 @@ function renderModal() {
       </div>
     `;
     document.getElementById("btnCancelCounsel")?.addEventListener("click", closeModal);
+    document.getElementById("counselMode")?.addEventListener("change", (ev) => {
+      const pq = ev.target.value === "pq_card";
+      const passField = document.getElementById("counselPassField");
+      const pqField = document.getElementById("counselPqCardField");
+      const passInput = document.getElementById("counselPass");
+      const pqInput = document.getElementById("counselPqCardInput");
+      if (passField) passField.style.display = pq ? "none" : "";
+      if (pqField) pqField.style.display = pq ? "" : "none";
+      if (passInput) passInput.required = !pq;
+      if (pqInput) pqInput.required = pq;
+    });
     document.getElementById("counselExportForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const role = document.getElementById("counselRole").value;
+      const mode = document.getElementById("counselMode")?.value || "passphrase";
       const note = document.getElementById("counselNote").value;
-      const pass = document.getElementById("counselPass").value;
+      const pass = document.getElementById("counselPass")?.value || "";
+      const pqCard = document.getElementById("counselPqCardInput")?.value || "";
       const recId = state.modal.id;
       closeModal();
       try {
-        const res = await invoke("export_counsel_handoff_dialog", {
-          chamber: state.modal.chamber || state.activeTab,
-          recordIds: [recId],
-          recipientRole: role,
-          senderNote: note,
-          handoffPassphrase: pass,
-        });
+        const res =
+          mode === "pq_card"
+            ? await invoke("export_counsel_handoff_pq_dialog", {
+                chamber: state.modal.chamber || state.activeTab,
+                recordIds: [recId],
+                recipientRole: role,
+                senderNote: note,
+                recipientPublicKeyCard: pqCard,
+              })
+            : await invoke("export_counsel_handoff_dialog", {
+                chamber: state.modal.chamber || state.activeTab,
+                recordIds: [recId],
+                recipientRole: role,
+                senderNote: note,
+                handoffPassphrase: pass,
+              });
         if (res) {
-          showToast(`Encrypted counsel packet saved (BLAKE3: ${res.packet_digest_hex.slice(0, 14)}…).`, "success");
+          showToast(
+            `${mode === "pq_card" ? "Post-quantum VHRNCNS2" : "Encrypted"} counsel packet saved (BLAKE3: ${res.packet_digest_hex.slice(0, 14)}…).`,
+            "success"
+          );
         }
       } catch (err) {
         showToast(String(err), "error");
+      }
+    });
+  } else if (state.modal.type === "counsel_pq_card") {
+    const card = state.modal.card;
+    root.innerHTML = `
+      <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <div class="modal-box" id="modalBox" style="max-width:580px;">
+          <div class="modal-head">
+            <h2 id="modalTitle">Post-Quantum Public Key Card</h2>
+            <button type="button" class="btn btn-sm" id="btnCloseModal">Close</button>
+          </div>
+          <p style="font-size:13px;color:var(--text-secondary);margin-top:0;">
+            Share this public key card with anyone sending you a <code>.vahren-counsel</code> packet. They can seal files directly to your vault using <strong>${esc(card.algorithm)}</strong> with zero shared passphrase. Your private key stays encrypted inside this vault.
+          </p>
+          <div class="mono-box" style="margin-bottom:10px;">
+            Safety Fingerprint (BLAKE3): <strong>${esc(card.fingerprint_hex)}</strong>
+          </div>
+          <textarea id="counselPqCardDisplay" class="input" rows="4" readonly style="font-family:var(--font-mono);font-size:11px;margin-bottom:12px;">${esc(card.public_key_card)}</textarea>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-primary" id="btnCopyPqPublicCard">Copy Public Key Card</button>
+            <button type="button" class="btn" id="btnClosePqCardModal">Done</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("btnClosePqCardModal")?.addEventListener("click", closeModal);
+    document.getElementById("btnCopyPqPublicCard")?.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(card.public_key_card);
+        showToast("Copied post-quantum Public Key Card.", "success");
+      } catch {
+        const ta = document.getElementById("counselPqCardDisplay");
+        ta?.select();
+        showToast("Selected Public Key Card; press ⌘C to copy.", "info");
       }
     });
   } else if (state.modal.type === "chat_pin_notes") {
@@ -6945,6 +7023,27 @@ function bindWorkspaceEvents() {
     state.uiMode = state.uiMode === "calm" ? "proof" : "calm";
     if (state.uiMode === "proof") await refreshDiskProof();
     render();
+  });
+  document.getElementById("btnShowCounselPqCard")?.addEventListener("click", async () => {
+    try {
+      const card = await invoke("get_or_create_counsel_pq_identity");
+      openModal({ type: "counsel_pq_card", card });
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnOpenCounselPqPacket")?.addEventListener("click", async () => {
+    try {
+      const report = await invoke("open_counsel_handoff_pq_dialog");
+      if (report) {
+        showToast(
+          `Opened PQ counsel packet (${report.entry_count} note${report.entry_count === 1 ? "" : "s"}, ${report.attachment_count} file${report.attachment_count === 1 ? "" : "s"}) to ${report.output_html_path}.`,
+          "success"
+        );
+      }
+    } catch (err) {
+      showToast(String(err), "error");
+    }
   });
 
   document.getElementById("btnExportMd")?.addEventListener("click", () => exportVault("markdown"));

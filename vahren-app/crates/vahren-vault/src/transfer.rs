@@ -1,10 +1,13 @@
 //! Single-use, local Wi-Fi encrypted vault transfer & device linking (`Mac <-> iPhone`).
 //!
 //! Speaks the exact same wire protocol as iOS `VaultTransferService.swift`:
-//! - Ephemeral 120-second single-use HTTP endpoint `POST /v1/transfer/claim`
+//! - Ephemeral 120-second single-use HTTP endpoint `POST /v1/transfer/claim` (or `/v1/onboard/claim`)
 //! - QR URI: `vahren://transfer?url=http://<lan-ip>:<port>&sid=<32-hex>&k=<base64url-32B>`
 //! - Proof verification: constant-time `BLAKE3_keyed(transfer_key, "CLAIM|" || session_id)`
-//! - Response envelope: `XChaCha20-Poly1305` with AAD `"VAHREN-LIVE-TRANSFER-v1|" || session_id`
+//! - Live PQ forward secrecy (`v2`): ephemeral `X-Wing` (`FIPS 203 ML-KEM-1024 + X25519 + transfer_key PSK`)
+//!   encapsulation deriving a forward-secret `SessionKey`, sealing the bundle with `XChaCha20-Poly1305`
+//!   and AAD `"VAHREN-LIVE-TRANSFER-PQ-v2|" || session_id || "|" || kem_alg` (plus negotiated `X25519 + PSK`
+//!   fallback for iOS 18-25 and backward-compatible `v1` fallback for older clients).
 //! - Zero third-party cloud relay, `#![forbid(unsafe_code)]`, zero RSA, Travel Decoy strictly excluded.
 
 use std::io::{Read, Write};
@@ -20,6 +23,10 @@ use rand::RngCore;
 use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
+use vahren_core::hybrid_kem::{
+    MlKem1024Backend, PhysicalPsk, TripleHybridPublicKey, PQ_KEM_ALG_X25519_PSK,
+    PQ_KEM_ALG_XWING_MLKEM1024, triple_hybrid_encaps, x25519_psk_encaps,
+};
 use zeroize::Zeroizing;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +91,8 @@ pub struct DeviceTransferStatus {
     pub claimed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claimed_companion: Option<ClaimedCompanionInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub negotiated_kem_alg: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -96,12 +105,24 @@ struct TransferClaimRequest {
     companion_name: Option<String>,
     #[serde(default)]
     presence_url: Option<String>,
+    #[serde(default)]
+    kem_alg: Option<String>,
+    #[serde(default)]
+    x25519_pk_b64: Option<String>,
+    #[serde(default)]
+    mlkem1024_pk_b64: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 struct TransferClaimResponse {
     nonce_b64: String,
     ciphertext_b64: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kem_alg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    x25519_ephemeral_pk_b64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mlkem1024_ct_b64: Option<String>,
 }
 
 /// Running handle for a single-use, time-bounded local Wi-Fi transfer or onboarding link server.
@@ -110,6 +131,7 @@ pub struct LocalTransferServerHandle {
     stop_flag: Arc<AtomicBool>,
     claimed_flag: Arc<AtomicBool>,
     claimed_companion: Arc<Mutex<Option<ClaimedCompanionInfo>>>,
+    negotiated_kem_alg: Arc<Mutex<Option<String>>>,
     pairing_auth_key_hex: Option<Zeroizing<String>>,
     pub offer: DeviceTransferOffer,
 }
@@ -131,6 +153,10 @@ impl LocalTransferServerHandle {
         self.claimed_companion.lock().ok().and_then(|g| g.clone())
     }
 
+    pub fn negotiated_kem_alg(&self) -> Option<String> {
+        self.negotiated_kem_alg.lock().ok().and_then(|g| g.clone())
+    }
+
     pub fn pairing_auth_key_hex(&self) -> Option<String> {
         self.pairing_auth_key_hex.as_ref().map(|z| z.to_string())
     }
@@ -140,6 +166,7 @@ impl LocalTransferServerHandle {
             active: self.is_active(),
             claimed: self.is_claimed(),
             claimed_companion: self.claimed_companion(),
+            negotiated_kem_alg: self.negotiated_kem_alg(),
         }
     }
 }
@@ -220,11 +247,13 @@ fn start_session_server(
     let stop_flag = Arc::new(AtomicBool::new(false));
     let claimed_flag = Arc::new(AtomicBool::new(false));
     let claimed_companion: Arc<Mutex<Option<ClaimedCompanionInfo>>> = Arc::new(Mutex::new(None));
+    let negotiated_kem_alg: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let payload_slot = Arc::new(Mutex::new(Some(encoded_bundle)));
 
     let bg_stop = stop_flag.clone();
     let bg_claimed = claimed_flag.clone();
     let bg_companion = claimed_companion.clone();
+    let bg_kem = negotiated_kem_alg.clone();
     let bg_sid = session_id.clone();
     let bg_deadline = Instant::now() + Duration::from_secs(ttl_secs);
 
@@ -241,6 +270,7 @@ fn start_session_server(
                         &transfer_key,
                         &payload_slot,
                         &bg_companion,
+                        &bg_kem,
                         &bg_claimed,
                         &bg_stop,
                     );
@@ -261,6 +291,7 @@ fn start_session_server(
         stop_flag,
         claimed_flag,
         claimed_companion,
+        negotiated_kem_alg,
         pairing_auth_key_hex,
         offer: DeviceTransferOffer {
             uri,
@@ -273,12 +304,14 @@ fn start_session_server(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_claim_connection(
     mut stream: TcpStream,
     session_id: &str,
     transfer_key: &[u8; 32],
     payload_slot: &Arc<Mutex<Option<Zeroizing<Vec<u8>>>>>,
     claimed_companion: &Arc<Mutex<Option<ClaimedCompanionInfo>>>,
+    negotiated_kem_alg: &Arc<Mutex<Option<String>>>,
     claimed_flag: &Arc<AtomicBool>,
     stop_flag: &Arc<AtomicBool>,
 ) {
@@ -293,7 +326,7 @@ fn handle_claim_connection(
             Ok(0) => return,
             Ok(n) => {
                 raw.extend_from_slice(&buf[..n]);
-                if raw.len() > 64 * 1024 {
+                if raw.len() > 128 * 1024 {
                     write_http(&mut stream, 413, "text/plain", b"Request too large");
                     return;
                 }
@@ -323,7 +356,7 @@ fn handle_claim_connection(
         })
         .unwrap_or(0);
 
-    if content_length > 32 * 1024 {
+    if content_length > 64 * 1024 {
         write_http(&mut stream, 413, "text/plain", b"Body too large");
         return;
     }
@@ -362,6 +395,102 @@ fn handle_claim_connection(
         return;
     }
 
+    // Negotiate ephemeral PQ forward secrecy BEFORE consuming the one-time transfer payload.
+    struct TransferSealPlan {
+        seal_key: Zeroizing<[u8; 32]>,
+        aad: String,
+        kem_alg: Option<String>,
+        x25519_eph_b64: Option<String>,
+        mlkem_ct_b64: Option<String>,
+    }
+    let plan = match req.kem_alg.as_deref() {
+        Some(PQ_KEM_ALG_XWING_MLKEM1024) => {
+            let Some(x_b64) = req.x25519_pk_b64.as_deref() else {
+                write_http(&mut stream, 400, "text/plain", b"Missing x25519_pk_b64");
+                return;
+            };
+            let Some(ml_b64) = req.mlkem1024_pk_b64.as_deref() else {
+                write_http(&mut stream, 400, "text/plain", b"Missing mlkem1024_pk_b64");
+                return;
+            };
+            let Ok(x_raw) = base64_decode_std(x_b64) else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid x25519_pk_b64");
+                return;
+            };
+            let Ok(x_arr): Result<[u8; 32], _> = x_raw.try_into() else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid x25519_pk length");
+                return;
+            };
+            let Ok(ml_raw) = base64_decode_std(ml_b64) else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid mlkem1024_pk_b64");
+                return;
+            };
+            let Ok(pk) = TripleHybridPublicKey::<MlKem1024Backend>::from_parts(x_arr, &ml_raw)
+            else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid ML-KEM-1024 public key");
+                return;
+            };
+            let psk = PhysicalPsk(*transfer_key);
+            let Ok((session_key, ct)) = triple_hybrid_encaps::<MlKem1024Backend>(&pk, &psk) else {
+                write_http(&mut stream, 500, "text/plain", b"PQ encapsulation failed");
+                return;
+            };
+            let alg = PQ_KEM_ALG_XWING_MLKEM1024.to_string();
+            TransferSealPlan {
+                seal_key: Zeroizing::new(session_key.0),
+                aad: format!("VAHREN-LIVE-TRANSFER-PQ-v2|{session_id}|{alg}"),
+                kem_alg: Some(alg),
+                x25519_eph_b64: Some(base64_encode_std(&ct.x25519_ephemeral_pk)),
+                mlkem_ct_b64: Some(base64_encode_std(&ct.mlkem_ct_bytes())),
+            }
+        }
+        Some(PQ_KEM_ALG_X25519_PSK) => {
+            let Some(x_b64) = req.x25519_pk_b64.as_deref() else {
+                write_http(&mut stream, 400, "text/plain", b"Missing x25519_pk_b64");
+                return;
+            };
+            let Ok(x_raw) = base64_decode_std(x_b64) else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid x25519_pk_b64");
+                return;
+            };
+            let Ok(x_arr): Result<[u8; 32], _> = x_raw.try_into() else {
+                write_http(&mut stream, 400, "text/plain", b"Invalid x25519_pk length");
+                return;
+            };
+            let psk = PhysicalPsk(*transfer_key);
+            let Ok((session_key, eph_pk)) = x25519_psk_encaps(&x_arr, &psk) else {
+                write_http(&mut stream, 500, "text/plain", b"X25519 encapsulation failed");
+                return;
+            };
+            let alg = PQ_KEM_ALG_X25519_PSK.to_string();
+            TransferSealPlan {
+                seal_key: Zeroizing::new(session_key.0),
+                aad: format!("VAHREN-LIVE-TRANSFER-PQ-v2|{session_id}|{alg}"),
+                kem_alg: Some(alg),
+                x25519_eph_b64: Some(base64_encode_std(&eph_pk)),
+                mlkem_ct_b64: None,
+            }
+        }
+        Some(_) => {
+            write_http(&mut stream, 400, "text/plain", b"Unsupported kem_alg");
+            return;
+        }
+        None => TransferSealPlan {
+            seal_key: Zeroizing::new(*transfer_key),
+            aad: format!("VAHREN-LIVE-TRANSFER-v1|{session_id}"),
+            kem_alg: None,
+            x25519_eph_b64: None,
+            mlkem_ct_b64: None,
+        },
+    };
+    let TransferSealPlan {
+        seal_key,
+        aad,
+        kem_alg: resp_kem_alg,
+        x25519_eph_b64: resp_x25519_eph_b64,
+        mlkem_ct_b64: resp_mlkem_ct_b64,
+    } = plan;
+
     let plain_opt = match payload_slot.lock() {
         Ok(mut guard) => guard.take(),
         Err(_) => None,
@@ -373,8 +502,7 @@ fn handle_claim_connection(
 
     let mut nonce = [0u8; 24];
     OsRng.fill_bytes(&mut nonce);
-    let aad = format!("VAHREN-LIVE-TRANSFER-v1|{session_id}");
-    let cipher = XChaCha20Poly1305::new(transfer_key.into());
+    let cipher = XChaCha20Poly1305::new((&*seal_key).into());
     let Ok(ciphertext) = cipher.encrypt(
         XNonce::from_slice(&nonce),
         Payload {
@@ -403,10 +531,17 @@ fn handle_claim_connection(
             });
         }
     }
+    if let Ok(mut guard) = negotiated_kem_alg.lock() {
+        *guard = resp_kem_alg.clone();
+    }
 
+    let alg_for_log = resp_kem_alg.as_deref().unwrap_or("legacy-v1-psk");
     let resp = TransferClaimResponse {
         nonce_b64: base64_encode_std(&nonce),
         ciphertext_b64: base64_encode_std(&ciphertext),
+        kem_alg: resp_kem_alg.clone(),
+        x25519_ephemeral_pk_b64: resp_x25519_eph_b64,
+        mlkem1024_ct_b64: resp_mlkem_ct_b64,
     };
     let resp_json = serde_json::to_vec(&resp).unwrap_or_default();
     write_http(&mut stream, 200, "application/json", &resp_json);
@@ -414,7 +549,7 @@ fn handle_claim_connection(
         "pairing",
         "info",
         format!(
-            "onboard/transfer claim succeeded path={path} companion_present={}",
+            "onboard/transfer claim succeeded path={path} kem={alg_for_log} companion_present={}",
             claimed_companion
                 .lock()
                 .map(|g| g.is_some())
@@ -486,14 +621,55 @@ fn percent_encode_query(input: &str) -> String {
     out
 }
 
-fn base64_encode_std(input: &[u8]) -> String {
+pub fn base64_encode_std(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     base64_encode_with_table(input, TABLE, true)
 }
 
-fn base64_encode_url_nopad(input: &[u8]) -> String {
+pub fn base64_encode_url_nopad(input: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     base64_encode_with_table(input, TABLE, false)
+}
+
+pub fn base64_decode_std(input: &str) -> Result<Vec<u8>, String> {
+    base64_decode_any(input)
+}
+
+pub fn base64_decode_url_nopad(input: &str) -> Result<Vec<u8>, String> {
+    base64_decode_any(input)
+}
+
+fn base64_decode_any(input: &str) -> Result<Vec<u8>, String> {
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::with_capacity((clean.len() * 3) / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u32 = 0;
+    for b in clean {
+        if b == b'=' {
+            break;
+        }
+        let val = match b {
+            b'A'..=b'Z' => (b - b'A') as u32,
+            b'a'..=b'z' => (b - b'a' + 26) as u32,
+            b'0'..=b'9' => (b - b'0' + 52) as u32,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return Err("Invalid base64 character".into()),
+        };
+        buf = (buf << 6) | val;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Ok(out)
 }
 
 fn base64_encode_with_table(input: &[u8], table: &[u8; 64], pad: bool) -> String {
@@ -565,5 +741,113 @@ mod tests {
         assert!(handle.is_active());
 
         handle.stop();
+    }
+
+    #[test]
+    fn pq_xwing_mlkem1024_local_transfer_claim_provides_forward_secrecy() {
+        use vahren_core::hybrid_kem::{
+            TripleHybridCiphertext, triple_hybrid_decaps, triple_hybrid_keygen,
+        };
+
+        let root = [0x99u8; 32];
+        let bundle = TransferredVaultBundle::from_raw(
+            &root,
+            Some(&[0x33u8; 32]),
+            None,
+            vec![TransferredEntry {
+                id: "pq-note-1".into(),
+                title: "Quantum-Hardened Handoff".into(),
+                body: "Protected by ephemeral FIPS 203 ML-KEM-1024 + X25519 + QR PSK.".into(),
+                tags: vec!["pq".into()],
+                created_at: 1_797_900_000,
+                updated_at: 1_797_900_000,
+            }],
+        );
+        let handle = start_onboarding_phone_link_server(bundle, 15, Some("127.0.0.1")).unwrap();
+        let uri = handle.offer.uri.clone();
+        let k_param = uri.split("&k=").nth(1).unwrap();
+        let k_bytes: [u8; 32] = base64_decode_url_nopad(k_param).unwrap().try_into().unwrap();
+        let proof = compute_transfer_proof_hex(&k_bytes, &handle.offer.session_id);
+
+        // Client generates ephemeral X-Wing (ML-KEM-1024 + X25519) keypair
+        let (eph_pk, eph_sk) = triple_hybrid_keygen::<MlKem1024Backend>().unwrap();
+        let req_json = serde_json::json!({
+            "session_id": handle.offer.session_id,
+            "proof_hex": proof,
+            "companion_id": "iphone-pq-test",
+            "companion_name": "iPhone PQ",
+            "presence_url": "http://127.0.0.1:49999",
+            "kem_alg": PQ_KEM_ALG_XWING_MLKEM1024,
+            "x25519_pk_b64": base64_encode_std(&eph_pk.x25519_pk),
+            "mlkem1024_pk_b64": base64_encode_std(&eph_pk.mlkem_pk_bytes()),
+        })
+        .to_string();
+
+        let addr = handle.offer.endpoint_url.trim_start_matches("http://");
+        let mut s = TcpStream::connect(addr).unwrap();
+        let http_req = format!(
+            "POST /v1/onboard/claim HTTP/1.1\r\nHost: {addr}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            req_json.len(),
+            req_json
+        );
+        s.write_all(http_req.as_bytes()).unwrap();
+        let mut raw_resp = String::new();
+        s.read_to_string(&mut raw_resp).unwrap();
+        assert!(raw_resp.starts_with("HTTP/1.1 200"), "got: {raw_resp}");
+        assert!(!raw_resp.contains("Quantum-Hardened Handoff"));
+
+        let body = raw_resp.split("\r\n\r\n").nth(1).unwrap();
+        let parsed: TransferClaimResponse = serde_json::from_str(body).unwrap();
+        assert_eq!(parsed.kem_alg.as_deref(), Some(PQ_KEM_ALG_XWING_MLKEM1024));
+        assert_eq!(
+            handle.negotiated_kem_alg().as_deref(),
+            Some(PQ_KEM_ALG_XWING_MLKEM1024)
+        );
+
+        let eph_x: [u8; 32] = base64_decode_std(parsed.x25519_ephemeral_pk_b64.as_deref().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let ml_ct = base64_decode_std(parsed.mlkem1024_ct_b64.as_deref().unwrap()).unwrap();
+        let ct = TripleHybridCiphertext::<MlKem1024Backend>::from_parts(eph_x, &ml_ct).unwrap();
+        let session_key =
+            triple_hybrid_decaps::<MlKem1024Backend>(&eph_sk, &ct, &PhysicalPsk(k_bytes)).unwrap();
+
+        let nonce: [u8; 24] = base64_decode_std(&parsed.nonce_b64)
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let ciphertext = base64_decode_std(&parsed.ciphertext_b64).unwrap();
+        let aad = format!(
+            "VAHREN-LIVE-TRANSFER-PQ-v2|{}|{}",
+            handle.offer.session_id, PQ_KEM_ALG_XWING_MLKEM1024
+        );
+        // Raw QR transfer_key alone MUST NOT decrypt the PQ-sealed bundle!
+        let legacy_cipher = XChaCha20Poly1305::new((&k_bytes).into());
+        assert!(legacy_cipher
+            .decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: aad.as_bytes()
+                }
+            )
+            .is_err());
+
+        // Decapsulated X-Wing session key decrypts cleanly
+        let pq_cipher = XChaCha20Poly1305::new((&session_key.0).into());
+        let plain = pq_cipher
+            .decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: aad.as_bytes(),
+                },
+            )
+            .unwrap();
+        let decoded: TransferredVaultBundle = serde_json::from_slice(&plain).unwrap();
+        assert_eq!(decoded.entries.len(), 1);
+        assert_eq!(decoded.entries[0].title, "Quantum-Hardened Handoff");
+        assert!(decoded.pairing_auth_key_hex.is_some());
     }
 }

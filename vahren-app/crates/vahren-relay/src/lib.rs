@@ -18,9 +18,17 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use rand::RngCore;
+use rand_core::OsRng;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vahren_core::heirloom::{LivenessState, RecoveryShard};
+use vahren_core::hybrid_kem::{
+    MlKem1024Backend, PhysicalPsk, PqChannelKeys, TripleHybridCiphertext, TripleHybridSecretKey,
+    PQ_KEM_ALG_X25519_PSK, PQ_KEM_ALG_XWING_MLKEM1024, triple_hybrid_decaps, triple_hybrid_keygen,
+    x25519_psk_decaps,
+};
 use vahren_sync::client::{
     BackupUploadReceipt, HsmInitiateRequest, HsmRegisterRequest, HsmReleaseRequest,
     HsmReleaseResponse, HsmStatusResponse, RelayHealth,
@@ -30,10 +38,66 @@ use vahren_sync::envelope::{
 };
 use vahren_sync::hsm_gate::{AuthenticatedSwissHsm, SignedLivenessAction};
 use vahren_vault::crypto::format_iso_utc;
+use vahren_vault::transfer::{base64_decode_std, base64_encode_std};
 
 const MAX_REQUEST_BYTES: usize = 100 * 1024 * 1024; // 100 MiB
 const MAX_CONCURRENT_CONNS: usize = 64;
 const REQUEST_DEADLINE: Duration = Duration::from_secs(15);
+const PQ_KEY_ROTATION_SECS: u64 = 3600;
+const PQ_SESSION_TTL_SECS: u64 = 900;
+const MAX_PQ_SESSIONS: usize = 64;
+
+struct RotatingPqKey {
+    key_id: String,
+    secret_key: TripleHybridSecretKey<MlKem1024Backend>,
+    created_at: Instant,
+}
+
+impl RotatingPqKey {
+    fn generate() -> Result<Self, String> {
+        let (_, secret_key) = triple_hybrid_keygen::<MlKem1024Backend>()
+            .map_err(|_| "Failed generating ML-KEM-1024 + X25519 relay keypair".to_string())?;
+        let mut id_bytes = [0u8; 8];
+        OsRng.fill_bytes(&mut id_bytes);
+        Ok(Self {
+            key_id: hex::encode(id_bytes),
+            secret_key,
+            created_at: Instant::now(),
+        })
+    }
+}
+
+struct PqServerSession {
+    keys: PqChannelKeys,
+    last_client_seq: Option<u64>,
+    last_active: Instant,
+}
+
+#[derive(Serialize)]
+struct PqKeyResponse {
+    key_id: String,
+    kem_alg: String,
+    x25519_pk_b64: String,
+    mlkem1024_pk_b64: String,
+    psk_bound: bool,
+}
+
+#[derive(Deserialize)]
+struct PqHandshakeRequest {
+    key_id: String,
+    kem_alg: String,
+    x25519_ephemeral_pk_b64: String,
+    #[serde(default)]
+    mlkem1024_ct_b64: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PqHandshakeResponse {
+    pq_session_id: String,
+    kem_alg: String,
+    confirm_mac_hex: String,
+    ttl_secs: u64,
+}
 
 struct RelayState {
     conn: Connection,
@@ -43,6 +107,13 @@ struct RelayState {
     test_clock_day: Option<u64>,
     /// Optional loopback AI port override strictly for deterministic LAN GPU tests.
     test_ai_port: Option<u16>,
+    /// Strict security policy: reject unencrypted `/v1/ai/chat` and `/v1/pbee/*` requests.
+    require_pq: bool,
+    /// Ephemeral RAM-only rotating `X-Wing` (`ML-KEM-1024 + X25519`) responder keypair.
+    pq_current_key: RotatingPqKey,
+    pq_previous_key: Option<RotatingPqKey>,
+    /// Bounded RAM-only active PQ channel sessions (`ZeroizeOnDrop` via `PqChannelKeys`).
+    pq_sessions: HashMap<String, PqServerSession>,
 }
 
 impl RelayState {
@@ -86,7 +157,131 @@ impl RelayState {
             service_name,
             test_clock_day: None,
             test_ai_port: None,
+            require_pq: false,
+            pq_current_key: RotatingPqKey::generate()?,
+            pq_previous_key: None,
+            pq_sessions: HashMap::new(),
         })
+    }
+
+    fn maybe_rotate_pq_key(&mut self) {
+        if self.pq_current_key.created_at.elapsed() >= Duration::from_secs(PQ_KEY_ROTATION_SECS)
+            && let Ok(fresh) = RotatingPqKey::generate()
+        {
+            let prev = std::mem::replace(&mut self.pq_current_key, fresh);
+            self.pq_previous_key = Some(prev);
+        }
+    }
+
+    fn current_pq_key_response(&mut self) -> PqKeyResponse {
+        self.maybe_rotate_pq_key();
+        let pk = self.pq_current_key.secret_key.public_key();
+        PqKeyResponse {
+            key_id: self.pq_current_key.key_id.clone(),
+            kem_alg: PQ_KEM_ALG_XWING_MLKEM1024.to_string(),
+            x25519_pk_b64: base64_encode_std(&pk.x25519_pk),
+            mlkem1024_pk_b64: base64_encode_std(&pk.mlkem_pk_bytes()),
+            psk_bound: false,
+        }
+    }
+
+    fn prune_pq_sessions(&mut self) {
+        let ttl = Duration::from_secs(PQ_SESSION_TTL_SECS);
+        self.pq_sessions.retain(|_, s| s.last_active.elapsed() < ttl);
+    }
+
+    fn establish_pq_session(&mut self, req: &PqHandshakeRequest) -> Result<PqHandshakeResponse, (u16, String)> {
+        self.prune_pq_sessions();
+        let target_key = if self.pq_current_key.key_id == req.key_id {
+            &self.pq_current_key.secret_key
+        } else if let Some(prev) = self.pq_previous_key.as_ref()
+            && prev.key_id == req.key_id
+        {
+            &prev.secret_key
+        } else {
+            return Err((409, "PQ key rotated or unknown; fetch GET /v1/pq/key again".into()));
+        };
+
+        let eph_raw = base64_decode_std(&req.x25519_ephemeral_pk_b64)
+            .map_err(|_| (400, "Invalid x25519_ephemeral_pk_b64".to_string()))?;
+        let eph_arr: [u8; 32] = eph_raw
+            .try_into()
+            .map_err(|_| (400, "x25519_ephemeral_pk must be 32 bytes".to_string()))?;
+
+        // Home Box LAN endpoints operate without a per-device pairing secret unless explicitly bound;
+        // explicit zero PSK still provides full IND-CCA ML-KEM-1024 + X25519 hybrid forward secrecy.
+        let psk = PhysicalPsk([0u8; 32]);
+        let (session_key, negotiated_alg) = match req.kem_alg.as_str() {
+            PQ_KEM_ALG_XWING_MLKEM1024 => {
+                let ct_b64 = req
+                    .mlkem1024_ct_b64
+                    .as_deref()
+                    .ok_or_else(|| (400, "Missing mlkem1024_ct_b64".to_string()))?;
+                let ct_raw = base64_decode_std(ct_b64)
+                    .map_err(|_| (400, "Invalid mlkem1024_ct_b64".to_string()))?;
+                let ct = TripleHybridCiphertext::<MlKem1024Backend>::from_parts(eph_arr, &ct_raw)
+                    .map_err(|_| (400, "Invalid ML-KEM-1024 ciphertext".to_string()))?;
+                let sk = triple_hybrid_decaps::<MlKem1024Backend>(target_key, &ct, &psk)
+                    .map_err(|_| (400, "ML-KEM-1024 decapsulation failed".to_string()))?;
+                (sk, PQ_KEM_ALG_XWING_MLKEM1024.to_string())
+            }
+            PQ_KEM_ALG_X25519_PSK => {
+                let sk = x25519_psk_decaps(target_key, &eph_arr, &psk)
+                    .map_err(|_| (400, "X25519 decapsulation failed".to_string()))?;
+                (sk, PQ_KEM_ALG_X25519_PSK.to_string())
+            }
+            _ => return Err((400, "Unsupported kem_alg".into())),
+        };
+
+        if self.pq_sessions.len() >= MAX_PQ_SESSIONS
+            && let Some(oldest_id) = self
+                .pq_sessions
+                .iter()
+                .min_by_key(|(_, s)| s.last_active)
+                .map(|(k, _)| k.clone())
+        {
+            self.pq_sessions.remove(&oldest_id);
+        }
+
+        let mut sid_raw = [0u8; 16];
+        OsRng.fill_bytes(&mut sid_raw);
+        let pq_session_id = hex::encode(sid_raw);
+        let keys = PqChannelKeys::derive(&session_key, &pq_session_id);
+        let confirm_mac_hex = keys.confirm_mac_hex.clone();
+        self.pq_sessions.insert(
+            pq_session_id.clone(),
+            PqServerSession {
+                keys,
+                last_client_seq: None,
+                last_active: Instant::now(),
+            },
+        );
+        Ok(PqHandshakeResponse {
+            pq_session_id,
+            kem_alg: negotiated_alg,
+            confirm_mac_hex,
+            ttl_secs: PQ_SESSION_TTL_SECS,
+        })
+    }
+
+    fn checkout_pq_session(
+        &mut self,
+        session_id: &str,
+        seq: u64,
+    ) -> Result<PqChannelKeys, (u16, String)> {
+        self.prune_pq_sessions();
+        let entry = self
+            .pq_sessions
+            .get_mut(session_id)
+            .ok_or_else(|| (401, "Unknown or expired PQ session; renegotiate handshake".to_string()))?;
+        if let Some(prev) = entry.last_client_seq
+            && seq <= prev
+        {
+            return Err((401, "PQ frame sequence replay rejected".into()));
+        }
+        entry.last_client_seq = Some(seq);
+        entry.last_active = Instant::now();
+        Ok(entry.keys.clone())
     }
 
     fn current_epoch_day(&self) -> u64 {
@@ -340,7 +535,9 @@ fn format_liveness_state(st: LivenessState) -> String {
     }
 }
 
-fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>), String> {
+type ParsedHttpRequest = (String, String, HashMap<String, String>, Vec<u8>);
+
+fn read_http_request(stream: &mut TcpStream) -> Result<ParsedHttpRequest, String> {
     let deadline = Instant::now() + REQUEST_DEADLINE;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -380,9 +577,12 @@ fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>)
         .to_string();
 
     let mut content_len: Option<usize> = None;
+    let mut headers: HashMap<String, String> = HashMap::new();
     for line in lines {
         if let Some((k, v)) = line.split_once(':') {
             let key = k.trim();
+            let val = v.trim();
+            headers.insert(key.to_ascii_lowercase(), val.to_string());
             if key.eq_ignore_ascii_case("transfer-encoding") {
                 return Err("Transfer-Encoding not supported on blind relay".into());
             }
@@ -391,8 +591,7 @@ fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>)
                     return Err("Duplicate Content-Length header rejected".into());
                 }
                 content_len = Some(
-                    v.trim()
-                        .parse::<usize>()
+                    val.parse::<usize>()
                         .map_err(|_| "Invalid Content-Length header".to_string())?,
                 );
             }
@@ -418,26 +617,98 @@ fn read_http_request(stream: &mut TcpStream) -> Result<(String, String, Vec<u8>)
         body.extend_from_slice(&tmp[..n]);
     }
     body.truncate(content_len);
-    Ok((method, path, body))
+    Ok((method, path, headers, body))
 }
 
 fn write_http_response(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) {
+    write_http_response_with_headers(stream, status, content_type, &[], body);
+}
+
+fn write_http_response_with_headers(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    extra_headers: &[(&str, String)],
+    body: &[u8],
+) {
     let reason = match status {
         200 => "OK",
         201 => "Created",
         400 => "Bad Request",
+        401 => "Unauthorized",
         403 => "Forbidden",
         404 => "Not Found",
         409 => "Conflict",
+        426 => "Upgrade Required",
+        503 => "Service Unavailable",
         _ => "Internal Server Error",
     };
-    let header = format!(
-        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+    let mut header = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
     );
+    for (k, v) in extra_headers {
+        header.push_str(&format!("{k}: {v}\r\n"));
+    }
+    header.push_str("\r\n");
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+}
+
+struct PqRequestContext {
+    keys: PqChannelKeys,
+    seq: u64,
+    plaintext: Option<zeroize::Zeroizing<Vec<u8>>>,
+}
+
+fn parse_pq_request_context(
+    state: &Arc<Mutex<RelayState>>,
+    headers: &HashMap<String, String>,
+    method: &str,
+    path: &str,
+    body: &[u8],
+    expect_encrypted_body: bool,
+) -> Result<Option<PqRequestContext>, (u16, String)> {
+    let Some(sid) = headers.get("x-vahren-pq-session").map(|s| s.trim()) else {
+        if lock_state(state).require_pq {
+            return Err((
+                426,
+                "Post-quantum session required (GET /v1/pq/key + POST /v1/pq/handshake)".into(),
+            ));
+        }
+        return Ok(None);
+    };
+    let seq: u64 = headers
+        .get("x-vahren-pq-seq")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .ok_or_else(|| (400, "Missing or invalid X-Vahren-PQ-Seq header".to_string()))?;
+    let keys = lock_state(state).checkout_pq_session(sid, seq)?;
+    if expect_encrypted_body {
+        let nonce_b64 = headers
+            .get("x-vahren-pq-nonce")
+            .ok_or_else(|| (400, "Missing X-Vahren-PQ-Nonce header".to_string()))?;
+        let nonce_raw = base64_decode_std(nonce_b64)
+            .map_err(|_| (400, "Invalid X-Vahren-PQ-Nonce base64".to_string()))?;
+        let nonce: [u8; 24] = nonce_raw
+            .try_into()
+            .map_err(|_| (400, "X-Vahren-PQ-Nonce must be 24 bytes".to_string()))?;
+        let ctx = format!("{method} {path}");
+        let plain = keys
+            .open_c2s(seq, &ctx, &nonce, body)
+            .map_err(|_| (401, "PQ ciphertext authentication failed".to_string()))?;
+        Ok(Some(PqRequestContext {
+            keys,
+            seq,
+            plaintext: Some(plain),
+        }))
+    } else {
+        Ok(Some(PqRequestContext {
+            keys,
+            seq,
+            plaintext: None,
+        }))
+    }
 }
 
 fn lock_state(state: &Arc<Mutex<RelayState>>) -> std::sync::MutexGuard<'_, RelayState> {
@@ -468,11 +739,36 @@ fn home_box_local_ai_config(
 }
 
 fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
-    let Ok((method, full_path, body)) = read_http_request(&mut stream) else {
+    let Ok((method, full_path, headers, body)) = read_http_request(&mut stream) else {
         write_http_response(&mut stream, 400, "text/plain", b"Malformed HTTP request");
         return;
     };
     let (path, query) = full_path.split_once('?').unwrap_or((&full_path, ""));
+
+    // Live Post-Quantum Key Exchange endpoints (X-Wing: FIPS 203 ML-KEM-1024 + X25519)
+    if method == "GET" && path == "/v1/pq/key" {
+        let resp = lock_state(&state).current_pq_key_response();
+        let json = serde_json::to_vec(&resp).unwrap_or_default();
+        write_http_response(&mut stream, 200, "application/json", &json);
+        return;
+    }
+
+    if method == "POST" && path == "/v1/pq/handshake" {
+        let Ok(req) = serde_json::from_slice::<PqHandshakeRequest>(&body) else {
+            write_http_response(&mut stream, 400, "text/plain", b"Invalid PQ handshake JSON");
+            return;
+        };
+        match lock_state(&state).establish_pq_session(&req) {
+            Ok(resp) => {
+                let json = serde_json::to_vec(&resp).unwrap_or_default();
+                write_http_response(&mut stream, 200, "application/json", &json);
+            }
+            Err((status, msg)) => {
+                write_http_response(&mut stream, status, "text/plain", msg.as_bytes());
+            }
+        }
+        return;
+    }
 
     // Health check (probe loopback AI strictly OUTSIDE the RelayState mutex)
     if method == "GET" && path == "/v1/health" {
@@ -511,7 +807,19 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
             model: Option<String>,
             messages: Vec<vahren_vault::local_ai::ChatTurn>,
         }
-        let Ok(req) = serde_json::from_slice::<LanChatReq>(&body) else {
+
+        let pq_ctx = match parse_pq_request_context(&state, &headers, "POST", path, &body, true) {
+            Ok(v) => v,
+            Err((status, msg)) => {
+                write_http_response(&mut stream, status, "text/plain", msg.as_bytes());
+                return;
+            }
+        };
+        let req_bytes: &[u8] = match pq_ctx.as_ref().and_then(|c| c.plaintext.as_ref()) {
+            Some(pt) => pt.as_slice(),
+            None => body.as_slice(),
+        };
+        let Ok(req) = serde_json::from_slice::<LanChatReq>(req_bytes) else {
             write_http_response(&mut stream, 400, "text/plain", b"Invalid LAN AI chat JSON");
             return;
         };
@@ -519,23 +827,54 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
             write_http_response(&mut stream, 400, "text/plain", b"messages cannot be empty");
             return;
         }
+        let pq_keys = pq_ctx.map(|c| c.keys);
         let cfg = home_box_local_ai_config(&state, req.model);
         let _ = stream.set_write_timeout(Some(Duration::from_secs(180)));
-        let header = "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n";
+        let header = if pq_keys.is_some() {
+            "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nX-Vahren-PQ-Encrypted: 1\r\nConnection: close\r\n\r\n"
+        } else {
+            "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n"
+        };
         if stream.write_all(header.as_bytes()).is_err() {
             return;
         }
         let _ = stream.flush();
 
+        let emit_line = |stream: &mut TcpStream,
+                         pq_keys: Option<&PqChannelKeys>,
+                         line_seq: &mut u64,
+                         plain_json: &str|
+         -> bool {
+            let wire_line = if let Some(keys) = pq_keys {
+                let seq = *line_seq;
+                *line_seq += 1;
+                let Ok((nonce, ct)) = keys.seal_s2c(seq, "POST /v1/ai/chat", plain_json.as_bytes())
+                else {
+                    return false;
+                };
+                serde_json::json!({
+                    "seq": seq,
+                    "nonce_b64": base64_encode_std(&nonce),
+                    "ct_b64": base64_encode_std(&ct),
+                })
+                .to_string()
+                    + "\n"
+            } else {
+                format!("{plain_json}\n")
+            };
+            stream.write_all(wire_line.as_bytes()).is_ok() && stream.flush().is_ok()
+        };
+
         let cancel = AtomicBool::new(false);
+        let mut line_seq = 0u64;
         let res = vahren_vault::local_ai::stream_local_chat_messages(
             &req.system_prompt,
             &req.messages,
             &cfg,
             &cancel,
             |tok| {
-                let line = serde_json::json!({ "token": tok }).to_string() + "\n";
-                if stream.write_all(line.as_bytes()).is_err() || stream.flush().is_err() {
+                let plain = serde_json::json!({ "token": tok }).to_string();
+                if !emit_line(&mut stream, pq_keys.as_ref(), &mut line_seq, &plain) {
                     cancel.store(true, Ordering::Relaxed);
                 }
             },
@@ -548,13 +887,12 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
                     "engine": format!("home-box ({})", done.engine),
                     "cancelled": done.cancelled
                 })
-                .to_string()
-                    + "\n";
-                let _ = stream.write_all(tail.as_bytes());
+                .to_string();
+                let _ = emit_line(&mut stream, pq_keys.as_ref(), &mut line_seq, &tail);
             }
             Err(err) => {
-                let tail = serde_json::json!({ "error": err }).to_string() + "\n";
-                let _ = stream.write_all(tail.as_bytes());
+                let tail = serde_json::json!({ "error": err }).to_string();
+                let _ = emit_line(&mut stream, pq_keys.as_ref(), &mut line_seq, &tail);
             }
         }
         let _ = stream.flush();
@@ -627,16 +965,58 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<RelayState>>) {
     // Home Sanctuary Box PBEE slot endpoints: /v1/pbee/{slot_hex}
     if let Some(slot_id) = path.strip_prefix("/v1/pbee/") {
         if method == "PUT" {
-            match lock_state(&state).put_pbee_slot(slot_id, &body) {
+            let pq_ctx = match parse_pq_request_context(&state, &headers, "PUT", path, &body, true) {
+                Ok(v) => v,
+                Err((status, msg)) => {
+                    write_http_response(&mut stream, status, "text/plain", msg.as_bytes());
+                    return;
+                }
+            };
+            let plain_blob: &[u8] = match pq_ctx.as_ref().and_then(|c| c.plaintext.as_ref()) {
+                Some(pt) => pt.as_slice(),
+                None => body.as_slice(),
+            };
+            match lock_state(&state).put_pbee_slot(slot_id, plain_blob) {
                 Ok(()) => write_http_response(&mut stream, 201, "application/json", b"{\"ok\":true}"),
                 Err(e) => write_http_response(&mut stream, 400, "text/plain", e.as_bytes()),
             }
             return;
         }
         if method == "GET" {
+            let pq_ctx = match parse_pq_request_context(&state, &headers, "GET", path, &body, false) {
+                Ok(v) => v,
+                Err((status, msg)) => {
+                    write_http_response(&mut stream, status, "text/plain", msg.as_bytes());
+                    return;
+                }
+            };
             match lock_state(&state).get_pbee_slot(slot_id) {
                 Ok(Some(bytes)) => {
-                    write_http_response(&mut stream, 200, "application/octet-stream", &bytes);
+                    if let Some(ctx_pq) = pq_ctx {
+                        let ctx = format!("GET {path}");
+                        match ctx_pq.keys.seal_s2c(ctx_pq.seq, &ctx, &bytes) {
+                            Ok((nonce, ct)) => {
+                                write_http_response_with_headers(
+                                    &mut stream,
+                                    200,
+                                    "application/octet-stream",
+                                    &[
+                                        ("X-Vahren-PQ-Nonce", base64_encode_std(&nonce)),
+                                        ("X-Vahren-PQ-Seq", ctx_pq.seq.to_string()),
+                                    ],
+                                    &ct,
+                                );
+                            }
+                            Err(_) => write_http_response(
+                                &mut stream,
+                                500,
+                                "text/plain",
+                                b"PQ response sealing failed",
+                            ),
+                        }
+                    } else {
+                        write_http_response(&mut stream, 200, "application/octet-stream", &bytes);
+                    }
                 }
                 Ok(None) => write_http_response(&mut stream, 404, "text/plain", b"Slot not found"),
                 Err(e) => write_http_response(&mut stream, 400, "text/plain", e.as_bytes()),
@@ -836,6 +1216,11 @@ impl RunningRelayServer {
     /// Sets a loopback LLM test port strictly for deterministic Home Box LAN GPU tests.
     pub fn set_test_ai_port(&self, port: Option<u16>) {
         lock_state(&self.state).test_ai_port = port;
+    }
+
+    /// Enforces mandatory post-quantum (`X-Wing`) channel encryption on `/v1/ai/chat` and `/v1/pbee/*`.
+    pub fn set_require_pq(&self, required: bool) {
+        lock_state(&self.state).require_pq = required;
     }
 
     pub fn stop(&mut self) {

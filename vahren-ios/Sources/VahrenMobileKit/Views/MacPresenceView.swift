@@ -158,6 +158,14 @@ public struct MacPresenceView: View {
                                     .textSelection(.enabled)
                             }
                             LabeledContent("Held 2-of-2 Items", value: "\(store.presenceSlotCount)")
+                            if let pqSummary = store.negotiatedPQTransportSummary {
+                                LabeledContent("Key Exchange") {
+                                    Text(pqSummary)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(SanctuaryTheme.familySage)
+                                        .multilineTextAlignment(.trailing)
+                                }
+                            }
 
                             Button("Scan Mac QR to Link or Re-Link", systemImage: "qrcode.viewfinder") {
                                 showMacScanner = true

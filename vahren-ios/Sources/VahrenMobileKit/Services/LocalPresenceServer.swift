@@ -18,13 +18,16 @@ public final class LocalPresenceServer: @unchecked Sendable {
     private let maxBodyBytes = 16 * 1024 * 1024
     private let authLock = NSLock()
     private var storedPairingAuthKey: Data?
+    private let pqStore = PQPresenceChannelStore()
     private var listener: NWListener?
     private var onSlotChange: (@Sendable () -> Void)?
     private var onMacActivity: (@Sendable (String) -> Void)?
+    private var onPQNegotiated: (@Sendable (HybridPQAlgorithm) -> Void)?
     private var approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)?
 
     public private(set) var listeningPort: UInt16?
     public private(set) var advertisedServiceName: String?
+    public private(set) var lastNegotiatedPQAlgorithm: HybridPQAlgorithm?
 
     public init(engine: any VaultEngineProtocol) {
         self.engine = engine
@@ -126,13 +129,16 @@ public final class LocalPresenceServer: @unchecked Sendable {
         pairingAuthKey: Data? = nil,
         onSlotChange: (@Sendable () -> Void)? = nil,
         onMacActivity: (@Sendable (String) -> Void)? = nil,
+        onPQNegotiated: (@Sendable (HybridPQAlgorithm) -> Void)? = nil,
         approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)? = nil
     ) async throws -> UInt16 {
         stop()
         updatePairingAuthKey(pairingAuthKey)
         self.onSlotChange = onSlotChange
         self.onMacActivity = onMacActivity
+        self.onPQNegotiated = onPQNegotiated
         self.approvalHandler = approvalHandler
+        await pqStore.clearAll()
 
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
@@ -217,6 +223,9 @@ public final class LocalPresenceServer: @unchecked Sendable {
         listener = nil
         listeningPort = nil
         advertisedServiceName = nil
+        lastNegotiatedPQAlgorithm = nil
+        let store = pqStore
+        Task { await store.clearAll() }
     }
 
     /// Returns the device's local Wi-Fi IPv4 address (`en0`) when connected to Wi-Fi, or `127.0.0.1` fallback.
@@ -368,10 +377,66 @@ public final class LocalPresenceServer: @unchecked Sendable {
             }
         }
 
+        if method == "GET" && path == "/v1/pq/key" {
+            let unlocked = await engine.activeMode() == .real
+            if !unlocked {
+                await pqStore.clearAll()
+                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8), pairRespMAC: pairRespMAC)
+                return
+            }
+            let pskBound = currentPairingAuthKey() != nil
+            do {
+                let payload = try await pqStore.currentKeyPayload(pskBound: pskBound)
+                let json = try JSONEncoder().encode(payload)
+                sendResponse(connection: connection, status: 200, contentType: "application/json", body: json, pairRespMAC: pairRespMAC)
+            } catch {
+                sendResponse(connection: connection, status: 500, contentType: "text/plain", body: Data("PQ key generation failed".utf8), pairRespMAC: pairRespMAC)
+            }
+            return
+        }
+
+        if method == "POST" && path == "/v1/pq/handshake" {
+            let unlocked = await engine.activeMode() == .real
+            if !unlocked {
+                await pqStore.clearAll()
+                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8), pairRespMAC: pairRespMAC)
+                return
+            }
+            guard let req = try? JSONDecoder().decode(PQPresenceHandshakeRequest.self, from: body) else {
+                sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data("Invalid PQ handshake JSON".utf8), pairRespMAC: pairRespMAC)
+                return
+            }
+            let psk = currentPairingAuthKey() ?? Data(repeating: 0, count: 32)
+            let outcome = await pqStore.establishSession(req: req, psk: psk)
+            switch outcome {
+            case let .success(resp):
+                if let alg = HybridPQAlgorithm(rawValue: resp.kemAlg) {
+                    lastNegotiatedPQAlgorithm = alg
+                    onPQNegotiated?(alg)
+                }
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .info,
+                    "POST /v1/pq/handshake alg=\(resp.kemAlg) psk=\(currentPairingAuthKey() != nil) -> 200"
+                )
+                let json = (try? JSONEncoder().encode(resp)) ?? Data("{}".utf8)
+                sendResponse(connection: connection, status: 200, contentType: "application/json", body: json, pairRespMAC: pairRespMAC)
+            case let .failure(err):
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .warn,
+                    "POST /v1/pq/handshake -> \(err.status) \(err.message)"
+                )
+                sendResponse(connection: connection, status: err.status, contentType: "text/plain", body: Data(err.message.utf8), pairRespMAC: pairRespMAC)
+            }
+            return
+        }
+
         if method == "GET" && path == "/v1/health" {
             let unlocked = await engine.activeMode() == .real
             let slotCount = await engine.presenceSlotCount()
             if !unlocked {
+                await pqStore.clearAll()
                 ConnectionDiagnosticsLog.shared.record(
                     category: "http",
                     level: .warn,
@@ -401,30 +466,90 @@ public final class LocalPresenceServer: @unchecked Sendable {
             let slotShort = String(slotHex.prefix(8))
             do {
                 if method == "PUT" {
-                    try await engine.putPresenceSlot(slotHex: slotHex, tokenBlob: body)
+                    let tokenBlobToStore: Data
+                    let pqTag: String
+                    if let sid = headers["x-vahren-pq-session"] {
+                        guard let seqStr = headers["x-vahren-pq-seq"], let seq = UInt64(seqStr),
+                              let nonceB64 = headers["x-vahren-pq-nonce"],
+                              let nonce = Data(base64Encoded: nonceB64), nonce.count == 24 else {
+                            sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data("Invalid PQ headers".utf8), pairRespMAC: pairRespMAC)
+                            return
+                        }
+                        guard let keys = await pqStore.checkout(sessionId: sid, seq: seq) else {
+                            sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("PQ session expired or replay rejected".utf8), pairRespMAC: pairRespMAC)
+                            return
+                        }
+                        do {
+                            tokenBlobToStore = try keys.openC2S(seq: seq, context: "PUT \(path)", nonce: nonce, ciphertext: body)
+                        } catch {
+                            sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("PQ body decryption failed".utf8), pairRespMAC: pairRespMAC)
+                            return
+                        }
+                        pqTag = " pq=\(keys.algorithm.rawValue)"
+                    } else {
+                        tokenBlobToStore = body
+                        pqTag = ""
+                    }
+                    try await engine.putPresenceSlot(slotHex: slotHex, tokenBlob: tokenBlobToStore)
                     onSlotChange?()
                     onMacActivity?("put")
                     ConnectionDiagnosticsLog.shared.record(
                         category: "http",
                         level: .info,
-                        "PUT /v1/pbee/\(slotShort) bytes=\(body.count) -> 201"
+                        "PUT /v1/pbee/\(slotShort) bytes=\(tokenBlobToStore.count)\(pqTag) -> 201"
                     )
                     sendResponse(connection: connection, status: 201, contentType: "application/json", body: Data("{\"ok\":true}".utf8), pairRespMAC: pairRespMAC)
                     return
                 }
                 if method == "GET" {
+                    var pqContext: (keys: PQChannelKeys, seq: UInt64)?
+                    if let sid = headers["x-vahren-pq-session"] {
+                        guard let seqStr = headers["x-vahren-pq-seq"], let seq = UInt64(seqStr) else {
+                            sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data("Missing X-Vahren-PQ-Seq".utf8), pairRespMAC: pairRespMAC)
+                            return
+                        }
+                        guard let keys = await pqStore.checkout(sessionId: sid, seq: seq) else {
+                            sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("PQ session expired or replay rejected".utf8), pairRespMAC: pairRespMAC)
+                            return
+                        }
+                        pqContext = (keys, seq)
+                    }
                     onMacActivity?("get")
                     if let blob = try await engine.getPresenceSlot(slotHex: slotHex) {
+                        let sendApprovedBlob: (Bool) -> Void = { wasApproved in
+                            let approvedTag = wasApproved ? "approved " : ""
+                            if let pqContext,
+                               let sealed = try? pqContext.keys.sealS2C(seq: pqContext.seq, context: "GET \(path)", plaintext: blob) {
+                                ConnectionDiagnosticsLog.shared.record(
+                                    category: "http",
+                                    level: .info,
+                                    "GET /v1/pbee/\(slotShort) -> \(approvedTag)200 bytes=\(blob.count) pq=\(pqContext.keys.algorithm.rawValue)"
+                                )
+                                self.sendResponse(
+                                    connection: connection,
+                                    status: 200,
+                                    contentType: "application/octet-stream",
+                                    body: sealed.ciphertext,
+                                    pairRespMAC: pairRespMAC,
+                                    extraHeaders: [
+                                        ("X-Vahren-PQ-Nonce", sealed.nonce.base64EncodedString()),
+                                        ("X-Vahren-PQ-Seq", "\(pqContext.seq)"),
+                                    ]
+                                )
+                            } else {
+                                ConnectionDiagnosticsLog.shared.record(
+                                    category: "http",
+                                    level: .info,
+                                    "GET /v1/pbee/\(slotShort) -> \(approvedTag)200 bytes=\(blob.count)"
+                                )
+                                self.sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob, pairRespMAC: pairRespMAC)
+                            }
+                        }
                         if let gate = approvalHandler {
                             let decision = await gate(slotHex)
                             switch decision {
                             case .approved:
-                                ConnectionDiagnosticsLog.shared.record(
-                                    category: "http",
-                                    level: .info,
-                                    "GET /v1/pbee/\(slotShort) -> approved 200 bytes=\(blob.count)"
-                                )
-                                sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob, pairRespMAC: pairRespMAC)
+                                sendApprovedBlob(true)
                             case .busy:
                                 ConnectionDiagnosticsLog.shared.record(
                                     category: "http",
@@ -441,12 +566,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                                 sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("Note release denied or timed out on iPhone".utf8), pairRespMAC: pairRespMAC)
                             }
                         } else {
-                            ConnectionDiagnosticsLog.shared.record(
-                                category: "http",
-                                level: .info,
-                                "GET /v1/pbee/\(slotShort) -> 200 bytes=\(blob.count)"
-                            )
-                            sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob, pairRespMAC: pairRespMAC)
+                            sendApprovedBlob(false)
                         }
                     } else {
                         let held = await engine.presenceSlotCount()
@@ -505,7 +625,8 @@ public final class LocalPresenceServer: @unchecked Sendable {
         status: Int,
         contentType: String,
         body: Data,
-        pairRespMAC: String? = nil
+        pairRespMAC: String? = nil,
+        extraHeaders: [(String, String)] = []
     ) {
         let reason: String = switch status {
         case 200: "OK"
@@ -514,6 +635,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
         case 401: "Unauthorized"
         case 403: "Forbidden"
         case 404: "Not Found"
+        case 409: "Conflict"
         case 429: "Too Many Requests"
         default: "Internal Server Error"
         }
@@ -521,12 +643,181 @@ public final class LocalPresenceServer: @unchecked Sendable {
         if let pairRespMAC {
             header += "X-Vahren-Pair-Resp: \(pairRespMAC)\r\n"
         }
+        for (k, v) in extraHeaders {
+            header += "\(k): \(v)\r\n"
+        }
         header += "\r\n"
         var packet = Data(header.utf8)
         packet.append(body)
         connection.send(content: packet, completion: .contentProcessed { _ in
             connection.cancel()
         })
+    }
+}
+
+private struct PQPresenceKeyResponse: Codable, Sendable {
+    let keyId: String
+    let kemAlg: String
+    let x25519PkB64: String
+    let mlkem1024PkB64: String?
+    let pskBound: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case keyId = "key_id"
+        case kemAlg = "kem_alg"
+        case x25519PkB64 = "x25519_pk_b64"
+        case mlkem1024PkB64 = "mlkem1024_pk_b64"
+        case pskBound = "psk_bound"
+    }
+}
+
+private struct PQPresenceHandshakeRequest: Codable, Sendable {
+    let keyId: String
+    let kemAlg: String
+    let x25519EphemeralPkB64: String
+    let mlkem1024CtB64: String?
+
+    enum CodingKeys: String, CodingKey {
+        case keyId = "key_id"
+        case kemAlg = "kem_alg"
+        case x25519EphemeralPkB64 = "x25519_ephemeral_pk_b64"
+        case mlkem1024CtB64 = "mlkem1024_ct_b64"
+    }
+}
+
+private struct PQPresenceHandshakeResponse: Codable, Sendable {
+    let pqSessionId: String
+    let kemAlg: String
+    let confirmMacHex: String
+    let ttlSecs: UInt64
+
+    enum CodingKeys: String, CodingKey {
+        case pqSessionId = "pq_session_id"
+        case kemAlg = "kem_alg"
+        case confirmMacHex = "confirm_mac_hex"
+        case ttlSecs = "ttl_secs"
+    }
+}
+
+private struct PQHandshakeFailure: Error, Sendable {
+    let status: Int
+    let message: String
+}
+
+private actor PQPresenceChannelStore {
+    private struct RotatingKey {
+        let keyId: String
+        let keyPair: HybridPQKeyPair
+        let createdAt: Date
+    }
+    private struct SessionEntry {
+        let keys: PQChannelKeys
+        var lastClientSeq: UInt64?
+        var lastActive: Date
+    }
+
+    private let rotationSeconds: TimeInterval = 3600
+    private let sessionTTLSeconds: TimeInterval = 900
+    private let maxSessions = 64
+
+    private var currentKey: RotatingKey?
+    private var previousKey: RotatingKey?
+    private var sessions: [String: SessionEntry] = [:]
+
+    func clearAll() {
+        currentKey = nil
+        previousKey = nil
+        sessions.removeAll()
+    }
+
+    func currentKeyPayload(pskBound: Bool) throws -> PQPresenceKeyResponse {
+        if let cur = currentKey, Date().timeIntervalSince(cur.createdAt) < rotationSeconds {
+            return makeKeyResp(cur, pskBound: pskBound)
+        }
+        let kp = try HybridPQKeyPair(preferPostQuantum: true)
+        let id = Self.randomHex(bytes: 8)
+        let fresh = RotatingKey(keyId: id, keyPair: kp, createdAt: Date())
+        previousKey = currentKey
+        currentKey = fresh
+        return makeKeyResp(fresh, pskBound: pskBound)
+    }
+
+    func establishSession(
+        req: PQPresenceHandshakeRequest,
+        psk: Data
+    ) -> Result<PQPresenceHandshakeResponse, PQHandshakeFailure> {
+        pruneSessions()
+        let key: RotatingKey
+        if let cur = currentKey, cur.keyId == req.keyId {
+            key = cur
+        } else if let prev = previousKey, prev.keyId == req.keyId {
+            key = prev
+        } else {
+            return .failure(PQHandshakeFailure(status: 409, message: "PQ key rotated; fetch GET /v1/pq/key again"))
+        }
+
+        guard let alg = HybridPQAlgorithm(rawValue: req.kemAlg),
+              let ephX = Data(base64Encoded: req.x25519EphemeralPkB64),
+              ephX.count == 32 else {
+            return .failure(PQHandshakeFailure(status: 400, message: "Invalid PQ handshake parameters"))
+        }
+        let mlCt = req.mlkem1024CtB64.flatMap { Data(base64Encoded: $0) }
+        guard let ct = try? HybridPQCiphertext(
+            algorithm: alg,
+            x25519EphemeralPublicKey: ephX,
+            mlkem1024Ciphertext: mlCt
+        ),
+              let sessionKey = try? key.keyPair.decapsulate(ciphertext: ct, psk: psk) else {
+            return .failure(PQHandshakeFailure(status: 400, message: "PQ decapsulation failed"))
+        }
+
+        if sessions.count >= maxSessions,
+           let oldest = sessions.min(by: { $0.value.lastActive < $1.value.lastActive })?.key {
+            sessions.removeValue(forKey: oldest)
+        }
+        let sid = Self.randomHex(bytes: 16)
+        let channelKeys = PQChannelKeys(sessionKey: sessionKey, sessionId: sid, algorithm: alg)
+        sessions[sid] = SessionEntry(keys: channelKeys, lastClientSeq: nil, lastActive: Date())
+        return .success(PQPresenceHandshakeResponse(
+            pqSessionId: sid,
+            kemAlg: alg.rawValue,
+            confirmMacHex: channelKeys.confirmMacHex,
+            ttlSecs: UInt64(sessionTTLSeconds)
+        ))
+    }
+
+    func checkout(sessionId: String, seq: UInt64) -> PQChannelKeys? {
+        pruneSessions()
+        guard var entry = sessions[sessionId] else { return nil }
+        if let prev = entry.lastClientSeq, seq <= prev {
+            return nil
+        }
+        entry.lastClientSeq = seq
+        entry.lastActive = Date()
+        sessions[sessionId] = entry
+        return entry.keys
+    }
+
+    private func pruneSessions() {
+        let now = Date()
+        sessions = sessions.filter { now.timeIntervalSince($0.value.lastActive) < sessionTTLSeconds }
+    }
+
+    private func makeKeyResp(_ k: RotatingKey, pskBound: Bool) -> PQPresenceKeyResponse {
+        PQPresenceKeyResponse(
+            keyId: k.keyId,
+            kemAlg: k.keyPair.algorithm.rawValue,
+            x25519PkB64: k.keyPair.publicKey.x25519PublicKey.base64EncodedString(),
+            mlkem1024PkB64: k.keyPair.publicKey.mlkem1024PublicKey?.base64EncodedString(),
+            pskBound: pskBound
+        )
+    }
+
+    private static func randomHex(bytes: Int) -> String {
+        var raw = [UInt8](repeating: 0, count: bytes)
+        let status = SecRandomCopyBytes(kSecRandomDefault, bytes, &raw)
+        precondition(status == errSecSuccess, "SecRandomCopyBytes failed")
+        return raw.map { String(format: "%02x", $0) }.joined()
     }
 }
 

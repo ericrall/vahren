@@ -320,7 +320,7 @@
         <div class="sec-eyebrow">01 · Cryptographic Architecture</div>
         <h2 class="sec-title">Active vault encryption vs. post-quantum protocol modules</h2>
         <p class="sec-sub">
-          Many privacy products blur marketing claims about post-quantum cryptography. Vahren draws a hard line between what encrypts your vault database on disk today and which NIST Category 5 asymmetric primitives live in <code>vahren-core</code> for authenticated relays and future network key exchange.
+          Many privacy products blur marketing claims about post-quantum cryptography. Vahren draws a hard line between symmetric storage encryption on disk, live post-quantum asymmetric key exchange running in transit today, and post-quantum signature/token modules built for hosted relays.
         </p>
 
         <div class="table-wrap">
@@ -336,9 +336,15 @@
             <tbody>
               <tr>
                 <td><strong>Local Vault Storage &amp; Sync Envelopes</strong></td>
-                <td class="ok">Active in Mac v0.16.1 &amp; iOS v1.9.1</td>
+                <td class="ok">Active on macOS &amp; iOS</td>
                 <td><code>XChaCha20-Poly1305</code> (256-bit keys, 192-bit random nonces), <code>Argon2id</code> (64 MiB, 3 iterations, 1 lane), <code>BLAKE3</code> key derivation &amp; opaque tags, <code>512 B</code> / <code>4 KiB</code> bucket padding, SQLite <code>secure_delete = ON</code>, <code>0o600</code> permissions.</td>
                 <td>256-bit symmetric AEAD retains ~128-bit post-quantum security margin under Grover's algorithm (NIST guidance) without asymmetric harvest-now-decrypt-later exposure.</td>
+              </tr>
+              <tr>
+                <td><strong>Live Post-Quantum Transit &amp; Handoffs</strong></td>
+                <td class="ok">Active in Transit (Mac, iOS 26+ &amp; Home Box)</td>
+                <td><code>X-Wing</code> triple-hybrid KEM (RustCrypto <code>fips203 ML-KEM-1024</code> on Mac/Home Box + native Apple <code>CryptoKit.MLKEM1024</code> on iOS 26+, paired with <code>X25519</code> + 256-bit <code>PSK</code> via NIST FIPS 202 <code>SHA3-256</code> combiner) wrapping 1-scan QR pairing (<code>vahren://pair-max</code> &amp; <code>vahren://transfer</code>), Home Box LAN GPU AI streaming (<code>POST /v1/ai/chat</code>), Mac &lt;-&gt; iPhone presence transport (<code>/v1/pbee/*</code>), and passphrase-free <code>VHRNCNS2</code> Public-Key Counsel packets. Devices on iOS 18-25 transparently negotiate forward-secret <code>X25519 + PSK</code> fallback.</td>
+                <td>Protects live handshakes, LAN AI prompts, streamed assistant replies, presence payloads, and public-key handoff packets against Harvest-Now-Decrypt-Later (HNDL) and passive Wi-Fi eavesdroppers with directional <code>XChaCha20-Poly1305</code> keys and monotonic anti-replay sequence counters.</td>
               </tr>
               <tr>
                 <td><strong>Hardware Biometric Unlock</strong></td>
@@ -353,10 +359,10 @@
                 <td>Single isolated device leaks mathematically <code>0</code> bits (information-theoretic) even against unbounded future compute.</td>
               </tr>
               <tr>
-                <td><strong>Post-Quantum Asymmetric Core (<code>vahren-core</code>)</strong></td>
+                <td><strong>Post-Quantum Signatures &amp; Blind Tokens (<code>vahren-core</code>)</strong></td>
                 <td><strong>Tested &amp; Benchmarked</strong> (Relay / Future Hosted Protocols)</td>
-                <td><code>X-Wing</code> hybrid KEM (RustCrypto <code>fips203 ML-KEM-1024</code> + <code>x25519-dalek</code> + <code>PSK</code>, pluggable <code>HQC-256</code> slot), <code>fips205 SLH-DSA-SHAKE-256f</code> hash-based root signatures &amp; Merkle transparency log, <code>RFC 9576</code> split-attester blinded token PoC.</td>
-                <td>NIST Category 5 post-quantum primitives with zero legacy RSA crates in <code>Cargo.lock</code> and <code>#![forbid(unsafe_code)]</code>. Wired into <code>vahren-relay</code> / <code>burst_ai.rs</code> as network services launch.</td>
+                <td>Pluggable non-lattice <code>HQC-256</code> agility slot, <code>fips205 SLH-DSA-SHAKE-256f</code> hash-based root signatures &amp; Merkle transparency log (active in <code>vahren-relay</code> 30-day Family Check-In), and <code>RFC 9576</code> split-attester blinded token PoC.</td>
+                <td>NIST Category 5 post-quantum primitives with zero legacy RSA crates in <code>Cargo.lock</code> and <code>#![forbid(unsafe_code)]</code>.</td>
               </tr>
             </tbody>
           </table>
@@ -405,7 +411,7 @@
                 <td><strong>Optional Multi-Device Sync / LAN GPU Offload</strong></td>
                 <td>Off by default</td>
                 <td>Apple iCloud Drive (<code>iCloud.digital.rall.vahren</code>) OR your own LAN/Tailscale <code>vahren-node</code></td>
-                <td>Only 4 KiB <code>XChaCha20-Poly1305</code> ciphertext frames or local LAN prompts to your own hardware. Zero Vahren-operated cloud servers exist.</td>
+                <td>Only 4 KiB <code>XChaCha20-Poly1305</code> ciphertext frames or <code>X-Wing</code> (<code>ML-KEM-1024 + X25519</code>) encrypted LAN prompts/replies to your own hardware. Zero Vahren-operated cloud servers exist.</td>
               </tr>
             </tbody>
           </table>
