@@ -26,7 +26,7 @@ jobs:
         run: python3 scripts/check-site-sync.py
       - name: Assemble static bundle (zero trackers, zero build)
         run: |
-          mkdir -p _site/prototype _site/guide _site/privacy _site/security _site/assets \
+          mkdir -p _site/prototype _site/guide _site/privacy _site/security _site/assets _site/media \
             _site/blog/ram-only-ai-and-pinned-weights-in-rust \
             _site/compare/local-ai-privacy _site/compare/encrypted-notes \
             _site/use-cases/private-ai-after-heppner _site/use-cases/uk-icloud-encryption
@@ -37,6 +37,7 @@ jobs:
           cp site/feed.xml _site/feed.xml
           cp site/og-card.png _site/og-card.png
           cp site/assets/* _site/assets/
+          cp site/media/* _site/media/
           cp site/blog/index.html _site/blog/index.html
           cp site/blog/ram-only-ai-and-pinned-weights-in-rust/index.html _site/blog/ram-only-ai-and-pinned-weights-in-rust/index.html
           cp site/security/index.html _site/security/index.html
