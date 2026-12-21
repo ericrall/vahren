@@ -9,10 +9,12 @@ public struct SettingsView: View {
     @Bindable private var store: SanctuaryStore
     @State private var showChangePassword = false
     @State private var showAddBackupPassphrase = false
+    @State private var showDisableICloudConfirm = false
     @State private var copiedDiagnostics = false
     @State private var curPw = ""
     @State private var newPw = ""
     @State private var confirmPw = ""
+    @State private var changePwError: String?
 
     private let authenticator = BiometricAuthenticator()
 
@@ -27,6 +29,20 @@ public struct SettingsView: View {
         return store.appleFoundationAvailability.isAvailable
             ? "Apple On-Device AI (0-Byte Offline)"
             : "Requires iOS 26+ or Home Box"
+    }
+
+    private func formattedSyncTimestamp(_ raw: String) -> String {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let isoPlain = ISO8601DateFormatter()
+        guard let date = iso.date(from: raw) ?? isoPlain.date(from: raw) else {
+            return String(raw.prefix(19)).replacingOccurrences(of: "T", with: " ")
+        }
+        let elapsed = Date().timeIntervalSince(date)
+        if elapsed < 45 { return "Just now" }
+        let rel = RelativeDateTimeFormatter()
+        rel.unitsStyle = .abbreviated
+        return rel.localizedString(for: date, relativeTo: Date())
     }
 
     public var body: some View {
@@ -59,7 +75,7 @@ public struct SettingsView: View {
                             if let synced = store.icloudLastSyncUTC {
                                 LabeledContent(
                                     "Last Synced",
-                                    value: String(synced.prefix(19)).replacingOccurrences(of: "T", with: " ") + " UTC"
+                                    value: formattedSyncTimestamp(synced)
                                 )
                                 .font(.caption)
                             }
@@ -78,7 +94,7 @@ public struct SettingsView: View {
                             .disabled(store.isSyncingICloud)
 
                             Button("Turn Off iCloud Backup", role: .destructive) {
-                                Task { await store.disableICloudDriveSync() }
+                                showDisableICloudConfirm = true
                             }
                         } else {
                             Button {
@@ -119,6 +135,7 @@ public struct SettingsView: View {
                                 curPw = ""
                                 newPw = ""
                                 confirmPw = ""
+                                changePwError = nil
                                 showChangePassword = true
                             }
                         } else {
@@ -199,6 +216,18 @@ public struct SettingsView: View {
             .scrollContentBackground(.hidden)
             .background(SanctuaryTheme.paperBackground)
             .navigationTitle("Settings")
+            .confirmationDialog(
+                "Turn Off iCloud Backup & Sync?",
+                isPresented: $showDisableICloudConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("Turn Off Sync on This iPhone", role: .destructive) {
+                    Task { await store.disableICloudDriveSync() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This iPhone will stop syncing with your Mac via iCloud Drive. Existing encrypted files already in iCloud Drive are left untouched.")
+            }
             .sheet(isPresented: $showAddBackupPassphrase) {
                 NavigationStack {
                     ScrollView {
@@ -223,6 +252,13 @@ public struct SettingsView: View {
             .sheet(isPresented: $showChangePassword) {
                 NavigationStack {
                     Form {
+                        if let changePwError {
+                            Section {
+                                Label(changePwError, systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.red)
+                                    .font(.footnote)
+                            }
+                        }
                         Section("Update Vault Passphrase") {
                             SecureField("Current passphrase", text: $curPw)
                                 #if os(iOS)
@@ -248,15 +284,20 @@ public struct SettingsView: View {
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Save") {
+                                changePwError = nil
                                 guard newPw == confirmPw else {
-                                    store.errorMessage = "The two new passphrases did not match."
+                                    changePwError = "The two new passphrases did not match."
                                     return
                                 }
                                 let current = curPw
                                 let updated = newPw
                                 Task {
                                     let ok = await store.changePassphrase(current: current, updated: updated)
-                                    if ok { showChangePassword = false }
+                                    if ok {
+                                        showChangePassword = false
+                                    } else {
+                                        changePwError = store.errorMessage ?? "Could not update passphrase. Check your current passphrase."
+                                    }
                                 }
                             }
                             .disabled(curPw.isEmpty || newPw.count < 8 || confirmPw.isEmpty)

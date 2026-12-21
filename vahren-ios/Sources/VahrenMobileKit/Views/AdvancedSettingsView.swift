@@ -21,6 +21,7 @@ public struct AdvancedSettingsView: View {
     @State private var copiedSplitCode = false
     @State private var decoyRealPw = ""
     @State private var decoyNewPw = ""
+    @State private var decoyError: String?
 
     public init(store: SanctuaryStore) {
         self.store = store
@@ -146,6 +147,7 @@ public struct AdvancedSettingsView: View {
                     if store.hasPassphrase {
                         decoyRealPw = ""
                         decoyNewPw = ""
+                        decoyError = nil
                         showDecoySetup = true
                     } else {
                         backupPassphraseReason = "Add a Backup Passphrase first so your real vault stays separate from your Travel Decoy."
@@ -267,6 +269,13 @@ public struct AdvancedSettingsView: View {
         .sheet(isPresented: $showDecoySetup) {
             NavigationStack {
                 Form {
+                    if let decoyError {
+                        Section {
+                            Label(decoyError, systemImage: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                                .font(.footnote)
+                        }
+                    }
                     Section {
                         Text("Entering your Travel Decoy passphrase on the lock screen opens an ordinary travel notebook with no sign your real vault exists.")
                             .font(.footnote)
@@ -293,14 +302,23 @@ public struct AdvancedSettingsView: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Save") {
+                            decoyError = nil
                             let main = decoyRealPw
                             let decoy = decoyNewPw
+                            guard main != decoy else {
+                                decoyError = "Travel Decoy passphrase must differ from your main passphrase."
+                                return
+                            }
                             Task {
                                 let ok = await store.configureTravelDecoy(
                                     realPassphrase: main,
                                     decoyPassphrase: decoy
                                 )
-                                if ok { showDecoySetup = false }
+                                if ok {
+                                    showDecoySetup = false
+                                } else {
+                                    decoyError = store.errorMessage ?? "Could not configure Travel Decoy. Check your main passphrase."
+                                }
                             }
                         }
                         .disabled(decoyRealPw.isEmpty || decoyNewPw.count < 8)

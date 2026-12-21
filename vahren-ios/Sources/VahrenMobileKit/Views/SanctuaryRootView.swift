@@ -71,10 +71,9 @@ public struct SanctuaryRootView: View {
                 }
             }
             .blur(radius: shouldObscureForCapture ? 22 : 0)
-
-            // Cold Phone Mode: live radio/network alarm if Wi-Fi, Cellular, or Ethernet is active
-            if store.coldSanctuaryMode && store.radioMonitor.isNetworkActive && store.isUnlocked {
-                VStack {
+            .safeAreaInset(edge: .top, spacing: 0) {
+                // Cold Phone Mode: live radio/network alarm pinned cleanly above navigation bars
+                if store.coldSanctuaryMode && store.radioMonitor.isNetworkActive && store.isUnlocked {
                     HStack(spacing: 12) {
                         Image(systemName: "wifi.exclamationmark")
                             .font(.title3)
@@ -99,10 +98,9 @@ public struct SanctuaryRootView: View {
                     .background(Color.red.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .shadow(radius: 10)
                     .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    Spacer()
+                    .padding(.vertical, 6)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
-                .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             // Assume-Spyware per-note Mac Key physical approval card (visible over any tab)

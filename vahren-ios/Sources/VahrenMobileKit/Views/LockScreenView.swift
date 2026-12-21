@@ -15,6 +15,7 @@ public struct LockScreenView: View {
     @State private var showRestoreActions = false
     @State private var copiedDiagnostics = false
     @State private var splitRestoreCode = ""
+    @State private var isRecheckingICloud = false
     @FocusState private var unlockFieldFocused: Bool
 
     private let authenticator = BiometricAuthenticator()
@@ -102,8 +103,9 @@ public struct LockScreenView: View {
 
     @ViewBuilder
     private var firstLaunchSection: some View {
+        let hasCloudVault = !store.coldSanctuaryMode && (store.icloudProbe.backupKeyFound || store.icloudProbe.backupKeyEvicted)
         VStack(spacing: 16) {
-            if !store.coldSanctuaryMode && store.icloudProbe.backupKeyFound {
+            if hasCloudVault {
                 icloudVaultDetectedCard
             }
 
@@ -116,25 +118,46 @@ public struct LockScreenView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    Button {
-                        Task { await store.createSanctuaryWithBiometrics() }
-                    } label: {
-                        HStack(spacing: 8) {
-                            if store.isAuthenticating {
-                                ProgressView().tint(.white)
-                            } else {
-                                Image(systemName: biometryIcon)
+                    if hasCloudVault {
+                        Button {
+                            Task { await store.createSanctuaryWithBiometrics() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if store.isAuthenticating {
+                                    ProgressView()
+                                } else {
+                                    Image(systemName: biometryIcon)
+                                }
+                                Text(store.isAuthenticating ? "Securing Vault..." : "Start Fresh with \(authenticator.biometryLabel())")
+                                    .font(.subheadline.weight(.semibold))
                             }
-                            Text(store.isAuthenticating ? "Securing Vault..." : "Continue with \(authenticator.biometryLabel())")
-                                .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
+                        .buttonStyle(.bordered)
+                        .controlSize(.large)
+                        .disabled(store.isAuthenticating)
+                    } else {
+                        Button {
+                            Task { await store.createSanctuaryWithBiometrics() }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if store.isAuthenticating {
+                                    ProgressView().tint(.white)
+                                } else {
+                                    Image(systemName: biometryIcon)
+                                }
+                                Text(store.isAuthenticating ? "Securing Vault..." : "Continue with \(authenticator.biometryLabel())")
+                                    .font(.headline)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .tint(SanctuaryTheme.vaultGold)
+                        .disabled(store.isAuthenticating)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .tint(SanctuaryTheme.vaultGold)
-                    .disabled(store.isAuthenticating)
 
                     Button {
                         store.errorMessage = nil
@@ -235,14 +258,36 @@ public struct LockScreenView: View {
             }
 
             if probe.backupKeyEvicted {
-                Text("Your encrypted Backup Key is downloading from iCloud Drive. Wait a moment and check again.")
-                    .font(.footnote)
-                    .foregroundStyle(SanctuaryTheme.inkSecondary)
-                Button("Check Again") {
-                    Task { await store.refreshICloudProbe() }
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Downloading your encrypted Backup Key from iCloud Drive...")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(SanctuaryTheme.inkPrimary)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                Text("Wait a moment and tap Check Again so you don't start an empty vault by mistake.")
+                    .font(.caption)
+                    .foregroundStyle(SanctuaryTheme.inkSecondary)
+                Button {
+                    isRecheckingICloud = true
+                    Task {
+                        await store.refreshICloudProbe()
+                        isRecheckingICloud = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if isRecheckingICloud {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(isRecheckingICloud ? "Checking..." : "Check Again")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SanctuaryTheme.vaultGold)
+                .disabled(isRecheckingICloud)
             } else if probe.backupKeyMode == .icloudKeychainE2ee && probe.keychainKeyAvailable {
                 Text("Your encrypted vault and iCloud Backup Key are ready on this iPhone.")
                     .font(.footnote)
@@ -271,13 +316,34 @@ public struct LockScreenView: View {
                     .font(.footnote)
                     .foregroundStyle(SanctuaryTheme.inkSecondary)
 
-                TextField("VHRN-K2-...", text: $splitRestoreCode)
-                    .font(.system(.footnote, design: .monospaced))
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
+                HStack(spacing: 8) {
+                    TextField("VHRN-K2-...", text: $splitRestoreCode)
+                        .font(.system(.footnote, design: .monospaced))
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.characters)
+                        #endif
+                        .submitLabel(.go)
+                        .onSubmit {
+                            let code = splitRestoreCode.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !code.isEmpty, !store.isAuthenticating else { return }
+                            Task {
+                                let ok = await store.restoreFromICloudSplitKey(personalHalfCode: code)
+                                if ok { splitRestoreCode = "" }
+                            }
+                        }
+
                     #if os(iOS)
-                    .textInputAutocapitalization(.characters)
+                    Button("Paste") {
+                        if let clip = UIPasteboard.general.string {
+                            splitRestoreCode = clip.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                     #endif
+                }
 
                 Button {
                     let code = splitRestoreCode

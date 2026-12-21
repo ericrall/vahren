@@ -638,6 +638,16 @@ public struct SendVaultTransferSheet: View {
                     }
                 }
             }
+            .onAppear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = true
+                #endif
+            }
+            .onDisappear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = false
+                #endif
+            }
             .task {
                 await store.startLocalDeviceTransfer()
                 while !Task.isCancelled {
@@ -857,16 +867,18 @@ public struct AnimatedOpticalQRPlayerSheet: View {
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(SanctuaryTheme.vaultGold)
 
-                HStack(spacing: 12) {
-                    Button(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") {
-                        isPaused.toggle()
-                    }
-                    .buttonStyle(.bordered)
+                if partCount > 1 {
+                    HStack(spacing: 12) {
+                        Button(isPaused ? "Resume" : "Pause", systemImage: isPaused ? "play.fill" : "pause.fill") {
+                            isPaused.toggle()
+                        }
+                        .buttonStyle(.bordered)
 
-                    Button(slowMode ? "Faster" : "Slower", systemImage: "gauge.with.needle") {
-                        slowMode.toggle()
+                        Button(slowMode ? "Faster" : "Slower", systemImage: "gauge.with.needle") {
+                            slowMode.toggle()
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.bordered)
                 }
 
                 Spacer()
@@ -880,6 +892,16 @@ public struct AnimatedOpticalQRPlayerSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { onDismiss() }
                 }
+            }
+            .onAppear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = true
+                #endif
+            }
+            .onDisappear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = false
+                #endif
             }
             .task {
                 guard var encoder = try? AnimatedUREncoder(payload: payload, maxChunkBytes: 150) else { return }
@@ -1140,7 +1162,7 @@ public struct ScanOpticalNoteSheet: View {
                     do {
                         let kind = OpticalPayloadKind.detect(payload)
                         guard kind == .singleNote else {
-                            localError = "That QR is a full vault backup (VHRNBK01). Use Settings -> Link With Existing Mac / Phone -> Backup File -> Scan Animated Optical QR."
+                            localError = "That QR is a full vault backup (VHRNBK01). Use Settings -> Advanced & High-Security -> Restore from File or 24 Words -> Scan Animated Optical QR."
                             decoder.reset()
                             return
                         }
@@ -1552,6 +1574,16 @@ public struct MoveWholeVaultSheet: View {
                         onDismiss()
                     }
                 }
+            }
+            .onAppear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = true
+                #endif
+            }
+            .onDisappear {
+                #if os(iOS)
+                UIApplication.shared.isIdleTimerDisabled = false
+                #endif
             }
             .task {
                 if store.coldSanctuaryMode {

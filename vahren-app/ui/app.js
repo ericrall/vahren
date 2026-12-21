@@ -1534,13 +1534,30 @@ function renderAuthScreen() {
     const showTouchIdFirst = canUseTouchId && !state.onboardingUsePassword;
     const isStrictBio = Boolean(tid.enrolled);
     const p = state.icloudProbe;
-    const hasIcloudVault = Boolean(p && (p.snapshot_found || p.backup_key_found));
+    const hasIcloudVault = Boolean(
+      p && (p.snapshot_found || p.backup_key_found || p.backup_key_evicted || p.snapshot_evicted)
+    );
 
     let icloudRestoreCard = "";
     if (hasIcloudVault) {
       const isKc = p.backup_key_found && p.backup_key_mode === "icloud_keychain_e2ee";
       const isSplit = p.backup_key_found && p.backup_key_mode === "split_2_of_2_zero_apple";
-      if (isKc && p.keychain_key_available) {
+      if ((p.backup_key_evicted || p.snapshot_evicted) && !isKc && !isSplit) {
+        icloudRestoreCard = `
+          <div style="margin:18px 0 6px;padding:16px;border-radius:14px;border:1px solid rgba(166,108,17,0.34);background:var(--gold-soft);text-align:left;">
+            ${svgVisual("icloud-e2ee", { compact: true })}
+            <div style="font-weight:600;font-size:14px;margin-bottom:4px;color:var(--text-primary);display:flex;align-items:center;gap:8px;">
+              <span class="aura-dot" style="background:var(--gold);"></span>
+              Downloading your vault from iCloud Drive…
+            </div>
+            <p style="margin:0 0 12px;font-size:12.5px;color:var(--text-secondary);line-height:1.5;">
+              Your encrypted Backup Key is syncing down from iCloud Drive. Wait a few seconds and check again so you don't accidentally start an empty vault.
+            </p>
+            <button type="button" class="btn btn-gold btn-full" id="btnRecheckIcloudAuth" ${state.busy ? "disabled" : ""}>
+              ${state.busy ? "Checking iCloud Drive…" : "Check Again"}
+            </button>
+          </div>`;
+      } else if (isKc && p.keychain_key_available) {
         icloudRestoreCard = `
           <div style="margin:18px 0 6px;padding:16px;border-radius:14px;border:1px solid rgba(21,128,61,0.34);background:var(--emerald-soft);text-align:left;">
             ${svgVisual("icloud-e2ee", { compact: true })}
@@ -5068,7 +5085,7 @@ function renderSettingsPanel() {
               <strong>Auto-Lock</strong>
               <small>Lock vault after inactivity</small>
             </div>
-            <select id="idleLockSelect" class="select" style="width:auto;min-width:168px;min-height:36px;padding:6px 10px;">
+            <select id="idleLockSelect" class="select" style="width:auto;min-width:168px;min-height:36px;padding:6px 32px 6px 12px;">
               <option value="5" ${s.idle_lock_minutes === 5 ? "selected" : ""}>5 minutes</option>
               <option value="15" ${s.idle_lock_minutes === 15 ? "selected" : ""}>15 minutes</option>
               <option value="30" ${s.idle_lock_minutes === 30 ? "selected" : ""}>30 minutes</option>
@@ -5555,7 +5572,7 @@ function renderModal() {
             </div>
             ${state.modal.error ? `<div class="auth-error">${esc(state.modal.error)}</div>` : ""}
             <div class="modal-actions">
-              <button type="submit" class="btn btn-danger" ${state.busy ? "disabled" : ""}>
+              <button type="submit" class="btn btn-danger" id="btnConfirmDestroyVault" disabled>
                 ${state.busy ? "Shredding & erasing…" : "Destroy Vault Permanently"}
               </button>
             </div>
@@ -5563,7 +5580,12 @@ function renderModal() {
         </div>
       </div>
     `;
-    document.getElementById("destroyConfirmInput")?.focus();
+    const destroyInp = document.getElementById("destroyConfirmInput");
+    const destroyBtn = document.getElementById("btnConfirmDestroyVault");
+    destroyInp?.addEventListener("input", () => {
+      if (destroyBtn) destroyBtn.disabled = state.busy || destroyInp.value.trim() !== "DELETE";
+    });
+    destroyInp?.focus();
     document.getElementById("destroyVaultForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const typed = (document.getElementById("destroyConfirmInput")?.value || "").trim();
@@ -6232,10 +6254,14 @@ function renderModal() {
     }
   });
   if (state.modal.type !== "cmd" && state.modal.type !== "mnemonic" && state.modal.type !== "envelope_collector") {
-    const firstBtn =
-      document.querySelector("#modalBox .btn-gold, #modalBox .btn-primary") ||
-      document.querySelector("#modalBox button");
-    if (firstBtn) firstBtn.focus();
+    const modalBox = document.getElementById("modalBox");
+    const alreadyFocusedInside = Boolean(modalBox && document.activeElement && modalBox.contains(document.activeElement));
+    if (!alreadyFocusedInside) {
+      const firstBtn =
+        document.querySelector("#modalBox .btn-gold, #modalBox .btn-primary") ||
+        document.querySelector("#modalBox button");
+      if (firstBtn) firstBtn.focus();
+    }
   }
 }
 
@@ -6479,6 +6505,23 @@ function bindAuthEvents() {
       await invoke("open_icloud_keychain_settings");
     } catch (err) {
       showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnRecheckIcloudAuth")?.addEventListener("click", async () => {
+    state.authError = "";
+    state.busy = true;
+    render();
+    try {
+      state.icloudProbe = await invoke("icloud_drive_probe");
+      state.busy = false;
+      render();
+      if (state.icloudProbe?.backup_key_evicted || state.icloudProbe?.snapshot_evicted) {
+        showToast("iCloud Drive is still downloading your encrypted Backup Key. Check again in a few seconds.", "info");
+      }
+    } catch (err) {
+      state.busy = false;
+      state.authError = String(err);
+      render();
     }
   });
   document.getElementById("btnRestoreKeychainAuth")?.addEventListener("click", async () => {
