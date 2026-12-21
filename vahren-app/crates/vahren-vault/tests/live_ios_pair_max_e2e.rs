@@ -23,6 +23,10 @@ fn wait_for_file(dir: &Path, name: &str, timeout: Duration) -> Result<String, St
 
 #[test]
 fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
+    if !cfg!(target_os = "macos") {
+        // VahrenMobileKit uses Apple CryptoKit/Network.framework (macOS/iOS only).
+        return;
+    }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let ios_dir = manifest_dir
         .parent()
@@ -56,14 +60,14 @@ fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
     // Phase 1: Start Mac onboarding Max Security server (`vahren://pair-max?...`)
     let bundle1 = vault.build_local_transfer_bundle().expect("bundle1");
     let handle1 =
-        start_onboarding_phone_link_server(bundle1, 60, Some("127.0.0.1")).expect("start server1");
+        start_onboarding_phone_link_server(bundle1, 180, Some("127.0.0.1")).expect("start server1");
     let step1_uri = handle1.offer.uri.clone();
     let auth_hex1 = handle1
         .pairing_auth_key_hex()
         .expect("auth hex1")
         .to_string();
 
-    let swift_child = Command::new("swift")
+    let mut swift_child = Command::new("swift")
         .args([
             "test",
             "--package-path",
@@ -80,15 +84,23 @@ fn live_rust_mac_to_swift_iphone_pair_max_split_relaunch_and_relink_e2e() {
         .spawn()
         .expect("spawn swift live e2e");
 
-    // Wait for iOS Swift process to claim step1_uri
+    // Wait for iOS Swift process to claim step1_uri (allow cold SwiftPM build on CI runners)
     let wait_start = Instant::now();
     let companion1 = loop {
         let st = handle1.status();
         if st.claimed {
             break st.claimed_companion.expect("claimed companion1");
         }
+        if let Ok(Some(exit_status)) = swift_child.try_wait() {
+            let out = swift_child.wait_with_output().expect("read swift output");
+            panic!(
+                "Swift live e2e exited early ({exit_status}) before claiming step1 URI.\nSTDOUT:\n{}\nSTDERR:\n{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
         assert!(
-            wait_start.elapsed() < Duration::from_secs(45),
+            wait_start.elapsed() < Duration::from_secs(180),
             "Timed out waiting for Swift iOS to claim step1 pair-max URI"
         );
         std::thread::sleep(Duration::from_millis(100));
