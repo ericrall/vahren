@@ -2,6 +2,21 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, Linux desktop, and native SwiftUI iOS app) are documented here.
 
+## [v0.17.0] (macOS Build 24) / [v1.10.0] (iOS Build 13) - 2026-12-21
+### Added
+- **Live Post-Quantum Key Exchange (`X-Wing`: NIST FIPS 203 `ML-KEM-1024 + X25519 + PSK`):** Activated real cross-language post-quantum key agreement using RustCrypto `fips203::ml_kem_1024` on macOS/Home Box and native Apple `CryptoKit.MLKEM1024` (`@available(iOS 26.0, macOS 26.0, *)`) + pure-Swift NIST FIPS 202 `SHA3-256` on iOS 26+, with transparent negotiated `X25519 + PSK` fallback strictly on iOS 18-25 devices (100% pure Swift, zero third-party Swift packages, zero RSA crates).
+- **Phase 1: PQ Forward-Secret QR Pairing & Vault Transfer (`vahren://pair-max` & `vahren://transfer`):** Upgraded local Wi-Fi QR pairing and transfers to negotiate ephemeral `X-Wing` (`ML-KEM-1024 + X25519 + transfer_key PSK`) forward secrecy (`VAHREN-LIVE-TRANSFER-PQ-v2`) with backward-compatible v1 fallback for older peers.
+- **Phase 2: Live PQ Encrypted LAN Channel for Home Box GPU AI & Mac Key Presence (`GET /v1/pq/key`, `POST /v1/pq/handshake`):** Added rotating ephemeral `ML-KEM-1024 + X25519` keys, bounded 15-minute volatile sessions with strict monotonic `X-Vahren-PQ-Seq` anti-replay checks, lock-time RAM scrubbing, per-token encrypted NDJSON streaming on `POST /v1/ai/chat`, encrypted `PUT`/`GET /v1/pbee/{slot_hex}` presence payloads (bound to `pairing_auth_key` as `PhysicalPsk` alongside mutual keyed-BLAKE3 auth), and strict `--require-pq` / `VAHREN_NODE_REQUIRE_PQ=1` enforcement on `vahren-node`.
+- **Phase 3: Post-Quantum Public-Key Counsel Handoffs (`VHRNCNS2`) & Live Proof Surfacing:** Added vault-encrypted `CounselPqIdentity` (`vahren-pk1:...` Public Key Card + 16-hex BLAKE3 safety fingerprint, preserved across Re-Key & Compact) and passphrase-free `VHRNCNS2` `*.vahren-counsel` export/open flows. Surfaced live negotiated key exchange status cleanly in Mac Proof Mode (`⌘I`), Paired Phone / Advanced Settings, iOS `Linked Mac Details`, and `/security/`.
+
+## [v0.16.1] (macOS Build 23) / [v1.9.1] (iOS Build 12) - 2026-12-21
+### Added & Fixed
+- **Mutual Keyed-BLAKE3 LAN Response Verification (`X-Vahren-Pair-Resp`) & 33 UX Polish Passes:** Added mutual pairing response MACs across macOS and iOS, live Mac-iPhone heartbeat with desk wake lock and 25-second approval countdown haptics, iOS Application Support path and locked re-link slot preservation fixes, 2-of-2 PBEE preservation when promoting AI chat replies to notes, and evicted iCloud Drive Backup Key detection.
+
+## [v0.16.0] (macOS Build 22) / [v1.9.0] (iOS Build 11) - 2026-12-20
+### Added
+- **1-Scan Mac + iPhone Max Security Onboarding & 2-of-2 Split AI Chats:** Shipped `vahren://pair-max` unified onboarding, 32-byte keyed-BLAKE3 LAN authentication (`X-Vahren-Pair-Auth`), deterministic Bonjour DHCP auto-reconnect (`Vahren-<shortId>`), and 2-of-2 PBEE splitting extended to saved Private AI Chats with offline local-queue upgrades.
+
 ## [v0.15.0] (macOS Build 21) / [v1.8.0] (iOS Build 10) - 2026-12-18
 ### Added
 - **True RAM-Only Ephemeral Chat (macOS & iOS):** Added a 1-click **Ephemeral** mode inside Private Chat (`prepare_ephemeral_chat_turn` / `send_ephemeral_chat_streaming` in Rust + `EphemeralChatView` / `sendEphemeralMessage` in Swift). Conversations stay strictly in volatile RAM, write zero rows to SQLite, emit zero iCloud sync frames, support read-only Vault RAG citations on demand, clear immediately on **Burn Now**, and auto-wipe on Lock or Assume-Spyware focus loss.

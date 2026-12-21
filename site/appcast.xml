@@ -6,29 +6,29 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.16.1</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.16.1</link>
-      <pubDate>Mon, 21 Dec 2026 14:34:37 +0000</pubDate>
-      <sparkle:version>23</sparkle:version>
-      <sparkle:shortVersionString>0.16.1</sparkle:shortVersionString>
+      <title>Vahren v0.17.0</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.17.0</link>
+      <pubDate>Mon, 21 Dec 2026 19:07:38 +0000</pubDate>
+      <sparkle:version>24</sparkle:version>
+      <sparkle:shortVersionString>0.17.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:criticalUpdate />
       <sparkle:tags><sparkle:criticalUpdate /></sparkle:tags>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.16.1</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.17.0</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.16.1</h3>
-        <ul><li>Mutual keyed-BLAKE3 response verification (X-Vahren-Pair-Resp) between Mac and iPhone</li><li>Live Mac-iPhone heartbeat status, Clickable Max Security pill, and 1-click Test Connection</li><li>2-of-2 PBEE preservation when promoting Private AI Chat replies to Vault notes</li><li>Evicted iCloud Drive Backup Key detection on first launch plus 33 UX &amp; responsive polish passes</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.16.1">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.17.0</h3>
+        <ul><li>Live Post-Quantum Key Exchange (X-Wing: FIPS 203 ML-KEM-1024 + X25519 + PSK) active across 1-scan QR pairing, Home Box LAN GPU AI streaming, and Mac-iPhone presence transport</li><li>Zero plaintext on local Wi-Fi wire with monotonic anti-replay sequence verification and lock-time RAM key scrubbing</li><li>Passphrase-free VHRNCNS2 Post-Quantum Public-Key Counsel handoffs (vahren-pk1:... Public Key Card + BLAKE3 safety fingerprint)</li><li>Negotiated X25519 + PSK compatibility for iOS 18-25 devices and live key exchange status in Proof Mode (⌘I)</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.17.0">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.16.1/Vahren-v0.16.1-macos-arm64.zip"
-        length="20239728"
+        url="https://github.com/ericrall/vahren/releases/download/v0.17.0/Vahren-v0.17.0-macos-arm64.zip"
+        length="20429937"
         type="application/octet-stream"
-        sparkle:edSignature="cKAmNVOBQv17YWYUVTIs5ummfto8dmkUjr2dwuilPe2sVzBAkJ1c5WfayaUuXrCFliyPiu+FoaKcondHZCFECw==" />
+        sparkle:edSignature="JoYVOE8PukEHBbzd4Ug3NVGRLwq9YdLXhJgWxHIItS18sOTHf59Z46XWyRFJTti1jKM11INEKDgSz0HbZFzGCA==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: lIRKReyvMxWUIIOtYL2eAuHbcT6kora9Z2WRzSCjIcrCjcjzRXYMtR0V816e2eEc64pVZZ78YPBLEh2RSDHlCA==
-length: 1950
+edSignature: KWS8bUQdEh13Z4HEDDaOGhK3KAyXQhnDhFwR2T1RofBfWexhCnJDyheQyiEtsZNEdqiKkWMouiVHeuVx00OVAQ==
+length: 2122
 -->
