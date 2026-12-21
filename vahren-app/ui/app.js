@@ -426,6 +426,9 @@ const state = {
   transferOffer: null,
   transferClaimed: false,
   openingRecordId: null,
+  showDiagnosticsPanel: false,
+  diagnosticsEvents: [],
+  diagnosticsReport: "",
   airgapStream: null,
   airgapFrameIdx: 0,
   airgapPaused: false,
@@ -948,7 +951,9 @@ async function flushSaveSilent() {
       if (state.activeTab === myChamber) {
         state.records = (res.records || []).filter((r) => !isChatRecord(r));
         state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
-        state.detachedPbee = (res.detached_pbee_records || []).filter((id) => !String(id).startsWith("chat-"));
+        state.detachedPbee = (res.detached_pbee_records || []).filter(
+          (stub) => !(stub && String(stub.id || "").startsWith("chat-"))
+        );
         updateListScrollOnly();
       }
       state.status = await invoke("vault_status").catch(() => state.status);
@@ -1215,7 +1220,9 @@ async function loadActiveChamber() {
   const res = await invoke("list_chamber", { chamber: state.activeTab });
   state.records = (res.records || []).filter((r) => !isChatRecord(r));
   state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
-  state.detachedPbee = (res.detached_pbee_records || []).filter((id) => !String(id).startsWith("chat-"));
+  state.detachedPbee = (res.detached_pbee_records || []).filter(
+    (stub) => !(stub && String(stub.id || "").startsWith("chat-"))
+  );
   state.transientGuide = null;
 
   const pool = state.listSubView === "trash" ? state.trashedRecords : state.records;
@@ -1252,12 +1259,28 @@ async function openRecordOnDemand(recordId, isPbeeStub = false) {
     state.status && state.status.mode === "real" && state.status.high_isolation_mode
   );
   if (highIsolation || isPbeeStub) {
+    const isRemote = Boolean(state.status && state.status.presence_kind === "remote");
+    // If the paired iPhone briefly appeared offline, attempt a silent Bonjour reconnect first.
+    if (isPbeeStub && isRemote && state.status && !state.status.token_dir_connected) {
+      showToast("Looking for your paired iPhone on Wi-Fi…", "info");
+      const reconnected = await runReconnectPairedPhone({ silent: true });
+      if (!reconnected) {
+        showToast(
+          "Could not reach your paired iPhone. Open Vahren on your iPhone on the same Wi-Fi, then click this note again.",
+          "error"
+        );
+        return;
+      }
+    }
     // Immediately clear previous note body from UI memory before fetching the requested note.
     state.draftBody = "";
     state.draftTitle = "";
     state.selectedId = null;
     state.openingRecordId = recordId;
     state.transientGuide = null;
+    if (isPbeeStub && isRemote) {
+      showToast("Waiting for you to tap Approve on your iPhone…", "info");
+    }
     render();
     try {
       const full = await invoke("open_record", {
@@ -2543,28 +2566,36 @@ function buildEntryListInnerHtml() {
     })
     .join("");
 
-  const canOpenPbeeOnDemand = Boolean(
-    highIsolation && state.status && state.status.token_dir_connected
-  );
+  const isConnected = Boolean(state.status && state.status.token_dir_connected);
   const detachedHtml =
     state.listSubView === "active"
       ? state.detachedPbee
           .map((stub) =>
-            canOpenPbeeOnDemand
+            isConnected
               ? `
           <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
             <strong>${isRemotePresence ? "Protected Note · Click to Approve on iPhone" : "Protected Note · Click to Open"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">
-              ${state.openingRecordId === stub.id ? "Tap Approve on your iPhone…" : "Stays locked until you click this note."}
+              ${state.openingRecordId === stub.id ? "Waiting for you to tap Approve on your iPhone…" : "Stays sealed until you click this note."}
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </button>
         `
-              : `
-          <div class="detached-card">
-            <strong>${isProof ? "Tier-0 Sealed · Second Half Offline" : isRemotePresence ? "Requires Home Box / Companion" : "Locked on USB Key"}</strong>
+              : isRemotePresence
+                ? `
+          <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
+            <strong>${isProof ? "Tier-0 Sealed · iPhone Away" : "2-of-2 Split Note · Click to Reconnect iPhone"}</strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
-              ${isRemotePresence ? "Reconnect your Home Box or private tunnel to view this entry." : "Plug in your paired USB drive to view this entry."}
+              ${state.openingRecordId === stub.id ? "Reconnecting to your iPhone…" : "Open Vahren on your iPhone on the same Wi-Fi, then click to unlock."}
+            </div>
+            <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
+          </button>
+        `
+                : `
+          <div class="detached-card">
+            <strong>${isProof ? "Tier-0 Sealed · Second Half Offline" : "Locked on USB Key"}</strong>
+            <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
+              Plug in your paired USB drive to view this entry.
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </div>
@@ -4730,7 +4761,28 @@ function renderSettingsPanel() {
                    <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
                      <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Manual address)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : "")}" style="flex:1;min-width:200px;" required />
                      <button type="submit" class="btn btn-sm" ${state.busy ? "disabled" : ""}>Connect Address</button>
-                   </form>`
+                   </form>
+                   <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+                     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+                       <button type="button" class="btn btn-sm" id="btnToggleDiagnosticsPanel">${state.showDiagnosticsPanel ? "Hide Connection Diagnostics" : "Connection Diagnostics (Zero-Plaintext)"}</button>
+                       ${
+                         state.showDiagnosticsPanel
+                           ? `<div style="display:flex;gap:6px;">
+                                <button type="button" class="btn btn-sm" id="btnRefreshDiagnostics">Refresh</button>
+                                <button type="button" class="btn btn-gold btn-sm" id="btnCopyDiagnostics">Copy Safe Diagnostics</button>
+                                <button type="button" class="btn btn-sm" id="btnClearDiagnostics">Clear</button>
+                              </div>`
+                           : ""
+                       }
+                     </div>
+                     ${
+                       state.showDiagnosticsPanel
+                         ? `<div class="mono-box" style="margin-top:8px;max-height:190px;overflow:auto;font-size:11.5px;white-space:pre-wrap;line-height:1.45;">${esc(
+                             state.diagnosticsReport || "Click Refresh to inspect zero-plaintext Mac-iPhone LAN events."
+                           )}</div>`
+                         : ""
+                     }
+                   </div>`
                 : level === "offline"
                   ? `<p style="margin:0 0 12px;">Move notes back and forth with a spare Airplane-Mode iPhone strictly through your camera, with zero Wi-Fi or cables.</p>
                      <div style="display:flex;flex-wrap:wrap;gap:8px;">
@@ -6478,6 +6530,45 @@ function bindWorkspaceEvents() {
 
   document.getElementById("btnReconnectPhoneTop")?.addEventListener("click", () => runReconnectPairedPhone());
   document.getElementById("btnReconnectPhoneSettings")?.addEventListener("click", () => runReconnectPairedPhone());
+
+  const refreshDiagnosticsPanel = async () => {
+    try {
+      const [events, report] = await invoke("get_connection_diagnostics");
+      state.diagnosticsEvents = events || [];
+      state.diagnosticsReport = report || "";
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  };
+  document.getElementById("btnToggleDiagnosticsPanel")?.addEventListener("click", async () => {
+    state.showDiagnosticsPanel = !state.showDiagnosticsPanel;
+    if (state.showDiagnosticsPanel) {
+      await refreshDiagnosticsPanel();
+    } else {
+      render();
+    }
+  });
+  document.getElementById("btnRefreshDiagnostics")?.addEventListener("click", refreshDiagnosticsPanel);
+  document.getElementById("btnCopyDiagnostics")?.addEventListener("click", async () => {
+    try {
+      const [, report] = await invoke("get_connection_diagnostics");
+      state.diagnosticsReport = report || "";
+      await navigator.clipboard.writeText(state.diagnosticsReport);
+      showToast("Copied zero-plaintext connection diagnostics.", "success");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
+  document.getElementById("btnClearDiagnostics")?.addEventListener("click", async () => {
+    try {
+      await invoke("clear_connection_diagnostics");
+      await refreshDiagnosticsPanel();
+      showToast("Cleared connection diagnostics.", "info");
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
   document.getElementById("btnUpgradePendingPbeeTop")?.addEventListener("click", () => runUpgradePendingPbee());
   document.getElementById("btnUpgradePendingPbeeSettings")?.addEventListener("click", () => runUpgradePendingPbee());
   document.getElementById("btnDismissPhoneGuardrail")?.addEventListener("click", () => {
@@ -8379,7 +8470,7 @@ setInterval(async () => {
     await lockNow(`Locked automatically after ${mins} minutes of inactivity.`, false);
     return;
   }
-  if (state.status.mode === "real" && state.status.paired_token_dir) {
+  if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId) {
     try {
       const fresh = await invoke("vault_status");
       if (fresh.token_dir_connected !== state.status.token_dir_connected) {
@@ -8416,6 +8507,15 @@ setInterval(async () => {
             fresh.token_dir_connected ? "success" : "info"
           );
         }
+      } else if (
+        !fresh.token_dir_connected &&
+        fresh.presence_kind === "remote" &&
+        !state.reconnectingPhone &&
+        document.visibilityState === "visible" &&
+        icloudPollTicks % 5 === 0
+      ) {
+        // Silently heal IP/port drift via Bonjour while disconnected (every ~15s).
+        runReconnectPairedPhone({ silent: true }).catch(() => {});
       }
     } catch {}
   }

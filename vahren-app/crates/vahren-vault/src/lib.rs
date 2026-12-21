@@ -9,6 +9,7 @@ pub mod burst_ai;
 pub mod chat;
 pub mod counsel;
 pub mod crypto;
+pub mod diagnostics;
 pub mod export;
 pub mod heirloom;
 pub mod import;
@@ -700,23 +701,49 @@ impl SanctuaryVault {
         let normalized = crate::pbee_remote::normalize_remote_presence_url(endpoint_url)?;
         let auth_key = crate::pbee_remote::parse_pairing_auth_key_hex(pairing_auth_key_hex)
             .ok_or_else(|| "Invalid 32-byte pairing authentication key".to_string())?;
+        let mut verified_url = normalized.clone();
         let mut verified = false;
-        for attempt in 0..6 {
-            if crate::pbee_remote::probe_remote_presence_with_auth(&normalized, Some(&auth_key)) {
+        for attempt in 0..14 {
+            if crate::pbee_remote::probe_remote_presence_with_auth(&verified_url, Some(&auth_key)) {
                 verified = true;
                 break;
             }
-            if attempt < 5 {
-                std::thread::sleep(std::time::Duration::from_millis(250));
+            if attempt == 6
+                && let Ok(bonjour_url) = crate::pbee_remote::resolve_companion_endpoint(
+                    Some(companion_name.trim()),
+                    &verified_url,
+                    Some(&auth_key),
+                )
+            {
+                verified_url = bonjour_url;
+                verified = true;
+                break;
+            }
+            if attempt < 13 {
+                std::thread::sleep(std::time::Duration::from_millis(350));
             }
         }
         if !verified {
+            crate::diagnostics::record(
+                "pairing",
+                "error",
+                format!(
+                    "complete_onboarding_phone_link health verify failed url={verified_url} companion={companion_name}"
+                ),
+            );
             return Err(format!(
-                "Could not verify authenticated iPhone Mac Key at {normalized} (GET /v1/health failed). Keep Vahren open on your iPhone on the same Wi-Fi."
+                "Could not verify authenticated iPhone Mac Key at {verified_url} (GET /v1/health failed). Keep Vahren open on your iPhone on the same Wi-Fi."
             ));
         }
+        crate::diagnostics::record(
+            "pairing",
+            "info",
+            format!(
+                "complete_onboarding_phone_link verified url={verified_url} companion={companion_name}"
+            ),
+        );
         let mut cfg = self.store.load_real_config(keys)?;
-        cfg.pbee_token_dir = Some(normalized);
+        cfg.pbee_token_dir = Some(verified_url);
         cfg.paired_companion_id = Some(companion_id.trim().to_string());
         cfg.paired_companion_name = Some(companion_name.trim().to_string());
         cfg.pairing_auth_key_hex = Some(pairing_auth_key_hex.trim().to_ascii_lowercase());
@@ -868,14 +895,57 @@ impl SanctuaryVault {
         self.store.list_records_for_ui(keys, chamber)
     }
 
+    /// If the cached remote companion IP/port drifted (e.g., DHCP change or iPhone bridge restart),
+    /// resolves the paired companion over Bonjour once and persists the refreshed endpoint URL.
+    fn try_auto_reconnect_remote_presence(&self, keys: &UnlockedKeys) -> bool {
+        if keys.mode != VaultMode::Real {
+            return false;
+        }
+        let Ok(mut cfg) = self.store.load_real_config(keys) else {
+            return false;
+        };
+        let Some(cached_url) = cfg.pbee_token_dir.clone() else {
+            return false;
+        };
+        if !cached_url.starts_with("http://") && !cached_url.starts_with("https://") {
+            return false;
+        }
+        let auth_key = cfg.pairing_auth_key();
+        match crate::pbee_remote::resolve_companion_endpoint(
+            cfg.paired_companion_name.as_deref(),
+            &cached_url,
+            auth_key.as_ref(),
+        ) {
+            Ok(resolved) => {
+                if resolved != cached_url {
+                    cfg.pbee_token_dir = Some(resolved);
+                    let _ = self.store.save_real_config(keys, &cfg);
+                }
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
     /// Decrypts and materializes strictly ONE record on demand (triggering at most 1 PBEE second-half
-    /// request if that note is split across iPhone Mac Key or Home Box).
+    /// request if that note is split across iPhone Mac Key or Home Box). Automatically attempts a
+    /// Bonjour endpoint heal if the cached iPhone IP/port is unreachable.
     pub fn open_record(&self, chamber: &str, record_id: &str) -> Result<JournalRecord, String> {
         let keys = self.require_unlocked_keys()?;
         validate_chamber_for_mode(keys.mode, chamber)?;
-        self.store
-            .load_single_record(keys, chamber, record_id)?
-            .ok_or_else(|| "Entry not found in this chamber.".to_string())
+        match self.store.load_single_record(keys, chamber, record_id) {
+            Ok(Some(rec)) => Ok(rec),
+            Ok(None) => Err("Entry not found in this chamber.".to_string()),
+            Err(err)
+                if err.contains("Remote presence endpoint unreachable")
+                    && self.try_auto_reconnect_remote_presence(keys) =>
+            {
+                self.store
+                    .load_single_record(keys, chamber, record_id)?
+                    .ok_or_else(|| "Entry not found in this chamber.".to_string())
+            }
+            Err(err) => Err(err),
+        }
     }
 
     pub fn search_all_chambers(&self, query: &str) -> Result<Vec<SearchHit>, String> {
@@ -939,20 +1009,39 @@ impl SanctuaryVault {
             .unwrap_or_default();
         let trashed_at = existing.as_ref().and_then(|r| r.trashed_at);
 
-        let saved = match self.store.upsert_record(
-            keys,
-            RecordDraft {
-                chamber,
-                existing_id,
-                title,
-                body,
-                use_pbee,
-                reflections,
-                tags,
-                created_at_override,
-                trashed_at,
-            },
-        ) {
+        let save_once = |title: &str, body: &str, reflections: &[AiReflection], tags: &[String]| {
+            self.store.upsert_record(
+                keys,
+                RecordDraft {
+                    chamber,
+                    existing_id,
+                    title: title.to_string(),
+                    body: body.to_string(),
+                    use_pbee,
+                    reflections: reflections.to_vec(),
+                    tags: tags.to_vec(),
+                    created_at_override,
+                    trashed_at,
+                },
+            )
+        };
+
+        let first_attempt = save_once(&title, &body, &reflections, &tags);
+        let final_attempt = match first_attempt {
+            Ok(rec) => Ok(rec),
+            Err(err)
+                if use_pbee
+                    && (err.contains("Failed connecting to")
+                        || err.contains("Failed resolving")
+                        || err.contains("Failed writing presence request"))
+                    && self.try_auto_reconnect_remote_presence(keys) =>
+            {
+                save_once(&title, &body, &reflections, &tags)
+            }
+            Err(err) => Err(err),
+        };
+
+        let saved = match final_attempt {
             Ok(rec) => rec,
             Err(err) => {
                 if use_pbee

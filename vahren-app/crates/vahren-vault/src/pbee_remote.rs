@@ -39,9 +39,9 @@ use crate::crypto::{
     token_share_path, validate_object_id,
 };
 
-const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(800);
-const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
+const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(1500);
+const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REMOTE_SHARE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap
 pub const PAIR_AUTH_MAX_SKEW_SECS: u64 = 60;
@@ -260,19 +260,34 @@ pub fn probe_remote_presence(base_url: &str) -> bool {
 }
 
 pub fn probe_remote_presence_with_auth(base_url: &str, auth_key: Option<&[u8; 32]>) -> bool {
-    matches!(
-        http_exchange(
-            base_url,
-            "GET",
-            "/v1/health",
-            None,
-            &[],
-            auth_key,
-            PROBE_CONNECT_TIMEOUT,
-            PROBE_IO_TIMEOUT,
-        ),
-        Ok((200, _))
-    )
+    match http_exchange(
+        base_url,
+        "GET",
+        "/v1/health",
+        None,
+        &[],
+        auth_key,
+        PROBE_CONNECT_TIMEOUT,
+        PROBE_IO_TIMEOUT,
+    ) {
+        Ok((200, _)) => true,
+        Ok((status, _)) => {
+            crate::diagnostics::record(
+                "pbee",
+                "warn",
+                format!("GET {base_url}/v1/health -> HTTP {status}"),
+            );
+            false
+        }
+        Err(err) => {
+            crate::diagnostics::record(
+                "pbee",
+                "warn",
+                format!("GET {base_url}/v1/health failed: {err}"),
+            );
+            false
+        }
+    }
 }
 
 /// Resolves a paired companion endpoint with zero-drift Bonjour auto-reconnect when Wi-Fi DHCP
@@ -286,25 +301,46 @@ pub fn resolve_companion_endpoint(
         return Ok(cached_url.trim().trim_end_matches('/').to_string());
     }
     let companions = discover_bonjour_companions();
+    crate::diagnostics::record(
+        "bonjour",
+        "info",
+        format!(
+            "resolve_companion_endpoint target={:?} cached={cached_url} discovered={}",
+            companion_name,
+            companions.len()
+        ),
+    );
     if let Some(target_name) = companion_name
         && let Some(found) = companions.iter().find(|c| {
             c.name.eq_ignore_ascii_case(target_name)
                 && probe_remote_presence_with_auth(&c.endpoint_url, auth_key)
         })
     {
+        crate::diagnostics::record(
+            "bonjour",
+            "info",
+            format!("reconnected by name {} -> {}", found.name, found.endpoint_url),
+        );
         return Ok(found.endpoint_url.clone());
     }
     // If paired with an auth key, probe discovered companions (only our paired iPhone passes auth).
     if auth_key.is_some() {
         for c in &companions {
             if probe_remote_presence_with_auth(&c.endpoint_url, auth_key) {
+                crate::diagnostics::record(
+                    "bonjour",
+                    "info",
+                    format!("reconnected by auth_key {} -> {}", c.name, c.endpoint_url),
+                );
                 return Ok(c.endpoint_url.clone());
             }
         }
     }
-    Err(format!(
+    let err = format!(
         "Could not reach paired iPhone at {cached_url} or over local Wi-Fi Bonjour. Open Vahren on your iPhone on the same Wi-Fi and tap Reconnect."
-    ))
+    );
+    crate::diagnostics::record("bonjour", "error", err.clone());
+    Err(err)
 }
 
 fn encode_token_share(token: &TokenShare) -> Zeroizing<Vec<u8>> {
@@ -331,6 +367,7 @@ fn put_remote_token_blob(
     blob: &[u8],
     auth_key: Option<&[u8; 32]>,
 ) -> Result<(), String> {
+    let slot_short = &slot_hex[..slot_hex.len().min(8)];
     let (status, _) = http_exchange(
         base_url,
         "PUT",
@@ -340,12 +377,41 @@ fn put_remote_token_blob(
         auth_key,
         SHARE_CONNECT_TIMEOUT,
         SHARE_IO_TIMEOUT,
-    )?;
+    )
+    .inspect_err(|e| {
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("PUT {base_url}/v1/pbee/{slot_short} failed: {e}"),
+        );
+    })?;
     if status == 200 || status == 201 {
+        crate::diagnostics::record(
+            "pbee",
+            "info",
+            format!("PUT {base_url}/v1/pbee/{slot_short} bytes={} -> HTTP {status}", blob.len()),
+        );
         Ok(())
     } else if status == 401 {
-        Err("Paired companion rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings.".into())
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
+        );
+        Err("Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into())
+    } else if status == 403 {
+        crate::diagnostics::record(
+            "pbee",
+            "warn",
+            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP 403 locked"),
+        );
+        Err("Your paired iPhone is currently locked (HTTP 403). Unlock Vahren on your iPhone and try again.".into())
     } else {
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("PUT {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
+        );
         Err(format!(
             "Remote Home Box / companion rejected PBEE share (HTTP {status})"
         ))
@@ -357,6 +423,7 @@ fn get_remote_token_blob(
     slot_hex: &str,
     auth_key: Option<&[u8; 32]>,
 ) -> Result<Zeroizing<Vec<u8>>, String> {
+    let slot_short = &slot_hex[..slot_hex.len().min(8)];
     let (status, body) = http_exchange(
         base_url,
         "GET",
@@ -367,21 +434,60 @@ fn get_remote_token_blob(
         SHARE_CONNECT_TIMEOUT,
         SHARE_IO_TIMEOUT,
     )
-    .map_err(|e| format!("PresenceAbsent: Remote presence endpoint unreachable ({e})"))?;
+    .map_err(|e| {
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("GET {base_url}/v1/pbee/{slot_short} unreachable: {e}"),
+        );
+        format!("PresenceAbsent: Remote presence endpoint unreachable ({e})")
+    })?;
     if status == 200 {
+        crate::diagnostics::record(
+            "pbee",
+            "info",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 200 bytes={}", body.len()),
+        );
         Ok(body)
     } else if status == 401 {
-        Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401).".into())
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 401 bad_pair_auth"),
+        );
+        Err("PresenceUnauthorized: Paired iPhone rejected LAN authentication (HTTP 401). Re-link your iPhone in Settings -> Paired Phone.".into())
     } else if status == 403 {
-        Err("PresenceDenied: Request was denied or timed out on your iPhone Mac Key.".into())
+        crate::diagnostics::record(
+            "pbee",
+            "warn",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 403 denied_or_locked"),
+        );
+        Err("PresenceDenied: Your iPhone is locked or the note approval was denied/timed out. Unlock Vahren on your iPhone and tap Approve when prompted.".into())
     } else if status == 429 {
+        crate::diagnostics::record(
+            "pbee",
+            "warn",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 429 busy"),
+        );
         Err(
             "PresenceBusy: Another approval is already waiting on your iPhone. Approve or deny it first."
                 .into(),
         )
     } else if status == 404 {
-        Err("PresenceAbsent: Matching second-half share not present on Home Box / companion".into())
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP 404 slot_missing"),
+        );
+        Err(format!(
+            "PresenceAbsent: Matching second-half share [slot {slot_short}] was not found on your paired iPhone. Make sure you are connected to the same iPhone vault that originally saved this 2-of-2 note."
+        ))
     } else {
+        crate::diagnostics::record(
+            "pbee",
+            "error",
+            format!("GET {base_url}/v1/pbee/{slot_short} -> HTTP {status}"),
+        );
         Err(format!(
             "PresenceAbsent: Remote presence endpoint returned HTTP {status}"
         ))
@@ -474,14 +580,35 @@ fn http_exchange(
         return Err("Invalid characters in presence request path".into());
     }
     let full_path = format!("{base_path}{path}");
-    let addr = (host.as_str(), port)
+    let mut addrs: Vec<_> = (host.as_str(), port)
         .to_socket_addrs()
         .map_err(|e| format!("Failed resolving {host}:{port}: {e}"))?
-        .next()
-        .ok_or_else(|| format!("No socket address for {host}:{port}"))?;
+        .collect();
+    if addrs.is_empty() {
+        return Err(format!("No socket address for {host}:{port}"));
+    }
+    // Prefer IPv4 addresses first so `.local` hostnames do not stall on IPv6 link-local addresses.
+    addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
 
-    let mut stream = TcpStream::connect_timeout(&addr, connect_timeout)
-        .map_err(|e| format!("Failed connecting to {host}:{port}: {e}"))?;
+    let mut last_conn_err: Option<std::io::Error> = None;
+    let mut connected_stream: Option<TcpStream> = None;
+    for addr in addrs.iter().take(4) {
+        match TcpStream::connect_timeout(addr, connect_timeout) {
+            Ok(s) => {
+                connected_stream = Some(s);
+                break;
+            }
+            Err(e) => last_conn_err = Some(e),
+        }
+    }
+    let mut stream = connected_stream.ok_or_else(|| {
+        format!(
+            "Failed connecting to {host}:{port}: {}",
+            last_conn_err
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "connection refused".to_string())
+        )
+    })?;
     let _ = stream.set_read_timeout(Some(io_timeout));
     let _ = stream.set_write_timeout(Some(io_timeout));
 

@@ -409,9 +409,20 @@ fn handle_claim_connection(
         ciphertext_b64: base64_encode_std(&ciphertext),
     };
     let resp_json = serde_json::to_vec(&resp).unwrap_or_default();
+    write_http(&mut stream, 200, "application/json", &resp_json);
+    crate::diagnostics::record(
+        "pairing",
+        "info",
+        format!(
+            "onboard/transfer claim succeeded path={path} companion_present={}",
+            claimed_companion
+                .lock()
+                .map(|g| g.is_some())
+                .unwrap_or(false)
+        ),
+    );
     claimed_flag.store(true, Ordering::SeqCst);
     stop_flag.store(true, Ordering::SeqCst);
-    write_http(&mut stream, 200, "application/json", &resp_json);
 }
 
 fn write_http(stream: &mut TcpStream, status: u16, content_type: &str, body: &[u8]) {

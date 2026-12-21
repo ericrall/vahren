@@ -226,12 +226,15 @@ public final class SanctuaryStore {
             activeMode = .real
             if enableBiometrics {
                 let rootKey = try await engine.exportRealRootKey()
+                let kc = keychain
                 do {
-                    try keychain.enableQuickUnlock(rootKey: rootKey)
+                    try await Task.detached(priority: .userInitiated) {
+                        try kc.enableQuickUnlock(rootKey: rootKey)
+                    }.value
                     isFaceIdEnabled = true
                 } catch {
                     // Vault creation succeeded; surface non-fatal biometric enrollment note cleanly
-                    isFaceIdEnabled = false
+                    isFaceIdEnabled = keychain.isEnabled()
                 }
             }
             await reloadChambers()
@@ -261,8 +264,11 @@ public final class SanctuaryStore {
 
         do {
             let rootKey = try await engine.createSanctuaryWithRandomRoot()
+            let kc = keychain
             do {
-                try keychain.enableQuickUnlock(rootKey: rootKey)
+                try await Task.detached(priority: .userInitiated) {
+                    try kc.enableQuickUnlock(rootKey: rootKey)
+                }.value
             } catch {
                 await engine.rollbackFailedCreation()
                 errorMessage = "Could not protect your vault key with \(authenticator.biometryLabel()): \(error.localizedDescription)"
@@ -314,7 +320,12 @@ public final class SanctuaryStore {
             await reloadChambers()
             let hasPairKey = await engine.getPairingAuthKey() != nil
             isMaxSecurityLinked = (activeMode == .real) && hasPairKey
-            if activeMode == .real && isMaxSecurityLinked && !coldSanctuaryMode && !isMacBridgeRunning {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "vault",
+                level: .info,
+                "unlock passphrase mode=\(activeMode.rawValue) max_linked=\(isMaxSecurityLinked) slots=\(presenceSlotCount)"
+            )
+            if activeMode == .real && (isMaxSecurityLinked || protectionLevel == .pairedPhone) && !coldSanctuaryMode && !isMacBridgeRunning {
                 Task { [weak self] in
                     await self?.startMacPresenceBridge()
                 }
@@ -335,14 +346,22 @@ public final class SanctuaryStore {
         isAuthenticating = true
         defer { isAuthenticating = false }
         do {
-            let rootKey = try keychain.unwrapRootKey(reason: "Unlock your private Vahren vault")
+            let kc = keychain
+            let rootKey = try await Task.detached(priority: .userInitiated) {
+                try kc.unwrapRootKey(reason: "Unlock your private Vahren vault")
+            }.value
             try await engine.unlockWithRootKey(rootKey)
             activeMode = .real
             hasPassphrase = await engine.hasPassphrase()
             isUnlocked = true
             await reloadChambers()
             isMaxSecurityLinked = await engine.getPairingAuthKey() != nil
-            if isMaxSecurityLinked && !coldSanctuaryMode && !isMacBridgeRunning {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "vault",
+                level: .info,
+                "unlock biometrics ok max_linked=\(isMaxSecurityLinked) slots=\(presenceSlotCount)"
+            )
+            if (isMaxSecurityLinked || protectionLevel == .pairedPhone) && !coldSanctuaryMode && !isMacBridgeRunning {
                 Task { [weak self] in
                     await self?.startMacPresenceBridge()
                 }
@@ -353,6 +372,12 @@ public final class SanctuaryStore {
                 }
             }
         } catch {
+            isFaceIdEnabled = keychain.isEnabled()
+            ConnectionDiagnosticsLog.shared.record(
+                category: "vault",
+                level: .error,
+                "unlock biometrics failed: \(error.localizedDescription)"
+            )
             errorMessage = error.localizedDescription
         }
     }
@@ -362,10 +387,14 @@ public final class SanctuaryStore {
         statusMessage = nil
         do {
             let rootKey = try await engine.exportRealRootKey()
-            try keychain.enableQuickUnlock(rootKey: rootKey)
+            let kc = keychain
+            try await Task.detached(priority: .userInitiated) {
+                try kc.enableQuickUnlock(rootKey: rootKey)
+            }.value
             isFaceIdEnabled = true
             statusMessage = "Biometric quick-unlock enabled (hardware-gated Keychain)."
         } catch {
+            isFaceIdEnabled = keychain.isEnabled()
             errorMessage = error.localizedDescription
         }
     }
@@ -385,7 +414,13 @@ public final class SanctuaryStore {
         stopLocalDeviceTransfer()
         await engine.lock()
         isUnlocked = false
+        isFaceIdEnabled = keychain.isEnabled()
         activeMode = .real
+        ConnectionDiagnosticsLog.shared.record(
+            category: "vault",
+            level: .info,
+            "vault locked faceIdReady=\(isFaceIdEnabled)"
+        )
         isMaxSecurityLinked = false
         companionServiceName = nil
         showLinkMacOnboardingSheet = false
@@ -964,6 +999,11 @@ public final class SanctuaryStore {
             let serviceName = "Vahren-\(cid)"
 
             // Start presence listener first so we can send Mac our exact bound port and Wi-Fi IP
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .info,
+                "pair-max start service=\(serviceName) requested_port=\(bridgePort)"
+            )
             let boundPort = try await presenceServer.start(
                 port: bridgePort,
                 advertiseBonjour: true,
@@ -980,6 +1020,11 @@ public final class SanctuaryStore {
             )
             let host = overrideHost ?? LocalPresenceServer.localWiFiIPv4Address()
             let presenceURL = "http://\(host):\(boundPort)"
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .info,
+                "pair-max bridge_listening url=\(presenceURL)"
+            )
 
             let bundle: TransferredVaultBundle
             do {
@@ -990,6 +1035,11 @@ public final class SanctuaryStore {
                     presenceURL: presenceURL
                 )
             } catch {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "pairing",
+                    level: .error,
+                    "pair-max claim failed: \(error.localizedDescription)"
+                )
                 presenceServer.stop()
                 throw error
             }
@@ -1032,9 +1082,19 @@ public final class SanctuaryStore {
             isMaxSecurityLinked = (authKey != nil)
             showLinkMacOnboardingSheet = false
             await refreshPresenceSlotCount()
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .info,
+                "pair-max complete service=\(serviceName) url=\(presenceURL) slots=\(presenceSlotCount) faceId=\(isFaceIdEnabled)"
+            )
             statusMessage = "Max Security Active · Linked to Your Mac"
             return true
         } catch {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "pairing",
+                level: .error,
+                "pair-max error: \(error.localizedDescription)"
+            )
             errorMessage = error.localizedDescription
             return false
         }
@@ -1159,14 +1219,45 @@ public final class SanctuaryStore {
             relayURL = importedRelayURL
         }
         if enableBiometrics {
+            let kc = keychain
             do {
-                try keychain.enableQuickUnlock(rootKey: rootKey)
+                try await Task.detached(priority: .userInitiated) {
+                    try kc.enableQuickUnlock(rootKey: rootKey)
+                }.value
                 isFaceIdEnabled = true
             } catch {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "keychain",
+                    level: .warn,
+                    "finalizeImportedVault enableQuickUnlock skipped/failed: \(error.localizedDescription)"
+                )
                 isFaceIdEnabled = keychain.isEnabled()
             }
         }
         await reloadChambers()
+    }
+
+    public func diagnosticEventsSnapshot() -> [ConnectionDiagnosticEvent] {
+        ConnectionDiagnosticsLog.shared.snapshot()
+    }
+
+    public func clearDiagnostics() {
+        ConnectionDiagnosticsLog.shared.clear()
+    }
+
+    public func copyableDiagnosticsReport() -> String {
+        ConnectionDiagnosticsLog.shared.formattedReport(headerMetadata: [
+            "initialized": "\(isInitialized)",
+            "unlocked": "\(isUnlocked)",
+            "has_passphrase": "\(hasPassphrase)",
+            "face_id_enabled": "\(isFaceIdEnabled)",
+            "protection_level": protectionLevel.rawValue,
+            "max_security_linked": "\(isMaxSecurityLinked)",
+            "mac_bridge_running": "\(isMacBridgeRunning)",
+            "mac_bridge_url": macBridgeURL ?? "none",
+            "companion_service": companionServiceName ?? "none",
+            "held_pbee_slots": "\(presenceSlotCount)",
+        ])
     }
 
     // MARK: - Shared Native iCloud Drive Container (Mac <-> iPhone E2EE Sync + Backup Key)
@@ -1574,7 +1665,7 @@ public final class SanctuaryStore {
         syncStatus.pendingEncryptedFrames = 0
 
         let report = ICloudFolderSyncReport(
-            folderPath: folderURL.path(),
+            folderPath: folderURL.path(percentEncoded: false),
             deviceId: deviceId,
             pulledInnerFrames: ihOutcome.pulledFrames,
             pushedInnerFrames: ihOutcome.pushedFrames,

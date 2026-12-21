@@ -7,6 +7,9 @@ import UIKit
 public struct MacPresenceView: View {
     @Bindable private var store: SanctuaryStore
     @State private var copiedAddress = false
+    @State private var copiedDiagnostics = false
+    @State private var showMacScanner = false
+    @State private var diagnosticEvents: [ConnectionDiagnosticEvent] = []
 
     public init(store: SanctuaryStore) {
         self.store = store
@@ -127,6 +130,60 @@ public struct MacPresenceView: View {
                         }
                     }
 
+                    Section("Connection Diagnostics (Zero-Plaintext)") {
+                        Button("Scan Mac QR to Re-Link", systemImage: "qrcode.viewfinder") {
+                            showMacScanner = true
+                        }
+
+                        HStack(spacing: 12) {
+                            Button(
+                                copiedDiagnostics ? "Copied Diagnostics" : "Copy Safe Diagnostics",
+                                systemImage: copiedDiagnostics ? "checkmark" : "doc.on.doc"
+                            ) {
+                                copyToClipboard(store.copyableDiagnosticsReport())
+                                copiedDiagnostics = true
+                                Task {
+                                    try? await Task.sleep(for: .seconds(2))
+                                    copiedDiagnostics = false
+                                }
+                            }
+                            Spacer()
+                            Button("Refresh") {
+                                diagnosticEvents = store.diagnosticEventsSnapshot()
+                            }
+                            .font(.caption.weight(.semibold))
+                            Button("Clear", role: .destructive) {
+                                store.clearDiagnostics()
+                                diagnosticEvents = []
+                            }
+                            .font(.caption)
+                        }
+
+                        if diagnosticEvents.isEmpty {
+                            Text("No connection events yet. Only timestamps, HTTP codes, and 8-char slot prefixes appear here. Zero notes or keys.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(diagnosticEvents.suffix(15).reversed()) { ev in
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(ev.category.uppercased())
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(ev.level == .error ? .red : (ev.level == .warn ? .orange : SanctuaryTheme.familySage))
+                                        Text(String(ev.timestampUTC.dropFirst(11).prefix(12)))
+                                            .font(.caption2.monospaced())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Text(ev.message)
+                                        .font(.caption2.monospaced())
+                                        .foregroundStyle(.primary)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                    }
+
                     Section("Optional Home Box (vahren-node)") {
                         TextField("http://192.168.1.50:18770", text: $store.relayURL)
                             .autocorrectionDisabled()
@@ -164,6 +221,21 @@ public struct MacPresenceView: View {
                 }
             }
             .navigationTitle("Mac Key")
+            .onAppear {
+                diagnosticEvents = store.diagnosticEventsSnapshot()
+            }
+            .onChange(of: store.presenceSlotCount) { _, _ in
+                diagnosticEvents = store.diagnosticEventsSnapshot()
+            }
+            .onChange(of: store.isMacBridgeRunning) { _, _ in
+                diagnosticEvents = store.diagnosticEventsSnapshot()
+            }
+            .sheet(isPresented: $showMacScanner) {
+                UniversalQRScannerSheet(store: store) {
+                    showMacScanner = false
+                    diagnosticEvents = store.diagnosticEventsSnapshot()
+                }
+            }
         }
     }
 

@@ -116,50 +116,84 @@ public final class LocalPresenceServer: @unchecked Sendable {
         self.approvalHandler = approvalHandler
 
         let params = NWParameters.tcp
+        params.allowLocalEndpointReuse = true
         params.includePeerToPeer = true
 
-        let nwPort: NWEndpoint.Port = port == 0 ? .any : (NWEndpoint.Port(rawValue: port) ?? .any)
-        let newListener = try NWListener(using: params, on: nwPort)
-        if advertiseBonjour {
-            newListener.service = NWListener.Service(name: serviceName, type: "_vahren-pbee._tcp")
-            self.advertisedServiceName = serviceName
-        } else {
-            self.advertisedServiceName = nil
-        }
+        // Retry fixed port briefly in case a just-stopped listener is releasing its socket,
+        // and fall back to an ephemeral port (Bonjour advertises the exact bound port).
+        let candidatePorts: [UInt16] = port == 0 ? [0] : [port, port, port, 0]
+        var lastError: Error?
+        var boundListener: NWListener?
+        var boundPortValue: UInt16 = 0
 
-        let boundPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
-            let resumed = LockedFlag()
-            newListener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    if resumed.markOnce() {
-                        let actualPort = newListener.port?.rawValue ?? port
-                        continuation.resume(returning: actualPort)
-                    }
-                case let .failed(error):
-                    if resumed.markOnce() {
-                        continuation.resume(throwing: error)
-                    }
-                case .cancelled:
-                    if resumed.markOnce() {
-                        continuation.resume(throwing: CancellationError())
-                    }
-                default:
-                    break
+        for (attemptIdx, candidatePort) in candidatePorts.enumerated() {
+            if attemptIdx > 0 {
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            let nwPort: NWEndpoint.Port = candidatePort == 0 ? .any : (NWEndpoint.Port(rawValue: candidatePort) ?? .any)
+            do {
+                let candidate = try NWListener(using: params, on: nwPort)
+                if advertiseBonjour {
+                    candidate.service = NWListener.Service(name: serviceName, type: "_vahren-pbee._tcp")
                 }
+                let actualPort: UInt16 = try await withCheckedThrowingContinuation { continuation in
+                    let resumed = LockedFlag()
+                    candidate.stateUpdateHandler = { state in
+                        switch state {
+                        case .ready:
+                            if resumed.markOnce() {
+                                continuation.resume(returning: candidate.port?.rawValue ?? candidatePort)
+                            }
+                        case let .failed(error):
+                            if resumed.markOnce() {
+                                candidate.cancel()
+                                continuation.resume(throwing: error)
+                            }
+                        case .cancelled:
+                            if resumed.markOnce() {
+                                continuation.resume(throwing: CancellationError())
+                            }
+                        default:
+                            break
+                        }
+                    }
+                    candidate.newConnectionHandler = { [weak self] connection in
+                        self?.handleConnection(connection)
+                    }
+                    candidate.start(queue: self.queue)
+                }
+                boundListener = candidate
+                boundPortValue = actualPort
+                break
+            } catch {
+                lastError = error
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "bridge",
+                    level: .warn,
+                    "start attempt \(attemptIdx + 1) port=\(candidatePort) failed: \(error.localizedDescription)"
+                )
             }
-            newListener.newConnectionHandler = { [weak self] connection in
-                self?.handleConnection(connection)
-            }
-            newListener.start(queue: self.queue)
         }
 
-        self.listener = newListener
-        self.listeningPort = boundPort
-        return boundPort
+        guard let activeListener = boundListener else {
+            throw lastError ?? CancellationError()
+        }
+
+        self.advertisedServiceName = advertiseBonjour ? serviceName : nil
+        self.listener = activeListener
+        self.listeningPort = boundPortValue
+        ConnectionDiagnosticsLog.shared.record(
+            category: "bridge",
+            level: .info,
+            "bridge ready port=\(boundPortValue) service=\(advertiseBonjour ? serviceName : "none") auth=\(pairingAuthKey != nil ? "blake3" : "open")"
+        )
+        return boundPortValue
     }
 
     public func stop() {
+        if let port = listeningPort {
+            ConnectionDiagnosticsLog.shared.record(category: "bridge", level: .info, "bridge stopped port=\(port)")
+        }
         listener?.cancel()
         listener = nil
         listeningPort = nil
@@ -293,6 +327,11 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 body: body
             )
             if !valid {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .warn,
+                    "\(method) \(Self.redactedPath(path)) -> 401 bad_pair_auth"
+                )
                 sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("Unauthorized: invalid Vahren pairing MAC".utf8))
                 return
             }
@@ -302,6 +341,11 @@ public final class LocalPresenceServer: @unchecked Sendable {
             let unlocked = await engine.activeMode() == .real
             let slotCount = await engine.presenceSlotCount()
             if !unlocked {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .warn,
+                    "GET /v1/health -> 403 vault_locked"
+                )
                 sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8))
                 return
             }
@@ -322,10 +366,16 @@ public final class LocalPresenceServer: @unchecked Sendable {
 
         if path.hasPrefix("/v1/pbee/") {
             let slotHex = String(path.dropFirst("/v1/pbee/".count))
+            let slotShort = String(slotHex.prefix(8))
             do {
                 if method == "PUT" {
                     try await engine.putPresenceSlot(slotHex: slotHex, tokenBlob: body)
                     onSlotChange?()
+                    ConnectionDiagnosticsLog.shared.record(
+                        category: "http",
+                        level: .info,
+                        "PUT /v1/pbee/\(slotShort) bytes=\(body.count) -> 201"
+                    )
                     sendResponse(connection: connection, status: 201, contentType: "application/json", body: Data("{\"ok\":true}".utf8))
                     return
                 }
@@ -335,16 +385,42 @@ public final class LocalPresenceServer: @unchecked Sendable {
                             let decision = await gate(slotHex)
                             switch decision {
                             case .approved:
+                                ConnectionDiagnosticsLog.shared.record(
+                                    category: "http",
+                                    level: .info,
+                                    "GET /v1/pbee/\(slotShort) -> approved 200 bytes=\(blob.count)"
+                                )
                                 sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
                             case .busy:
+                                ConnectionDiagnosticsLog.shared.record(
+                                    category: "http",
+                                    level: .warn,
+                                    "GET /v1/pbee/\(slotShort) -> 429 approval_busy"
+                                )
                                 sendResponse(connection: connection, status: 429, contentType: "text/plain", body: Data("Another Mac note approval is already pending on iPhone".utf8))
                             case .denied:
+                                ConnectionDiagnosticsLog.shared.record(
+                                    category: "http",
+                                    level: .warn,
+                                    "GET /v1/pbee/\(slotShort) -> 403 approval_denied_or_timeout"
+                                )
                                 sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("Note release denied or timed out on iPhone".utf8))
                             }
                         } else {
+                            ConnectionDiagnosticsLog.shared.record(
+                                category: "http",
+                                level: .info,
+                                "GET /v1/pbee/\(slotShort) -> 200 bytes=\(blob.count)"
+                            )
                             sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
                         }
                     } else {
+                        let held = await engine.presenceSlotCount()
+                        ConnectionDiagnosticsLog.shared.record(
+                            category: "http",
+                            level: .error,
+                            "GET /v1/pbee/\(slotShort) -> 404 slot_not_found held_slots=\(held)"
+                        )
                         sendResponse(connection: connection, status: 404, contentType: "text/plain", body: Data("Slot not found".utf8))
                     }
                     return
@@ -352,19 +428,42 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 if method == "DELETE" {
                     let deleted = try await engine.deletePresenceSlot(slotHex: slotHex)
                     onSlotChange?()
+                    ConnectionDiagnosticsLog.shared.record(
+                        category: "http",
+                        level: .info,
+                        "DELETE /v1/pbee/\(slotShort) -> 200 deleted=\(deleted)"
+                    )
                     sendResponse(connection: connection, status: 200, contentType: "application/json", body: Data("{\"deleted\":\(deleted)}".utf8))
                     return
                 }
             } catch VaultEngineError.vaultLocked {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .warn,
+                    "\(method) /v1/pbee/\(slotShort) -> 403 vault_locked"
+                )
                 sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8))
                 return
             } catch {
+                ConnectionDiagnosticsLog.shared.record(
+                    category: "http",
+                    level: .error,
+                    "\(method) /v1/pbee/\(slotShort) -> 400 error=\(error.localizedDescription)"
+                )
                 sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data(error.localizedDescription.utf8))
                 return
             }
         }
 
         sendResponse(connection: connection, status: 404, contentType: "text/plain", body: Data("Not found".utf8))
+    }
+
+    private static func redactedPath(_ path: String) -> String {
+        if path.hasPrefix("/v1/pbee/") {
+            let slot = path.dropFirst("/v1/pbee/".count)
+            return "/v1/pbee/\(slot.prefix(8))"
+        }
+        return path
     }
 
     private func sendResponse(connection: NWConnection, status: Int, contentType: String, body: Data) {

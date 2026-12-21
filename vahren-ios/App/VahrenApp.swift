@@ -13,8 +13,8 @@ struct VahrenApp: App {
 
     private static func initialTab() -> Int {
         #if DEBUG
-        if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-mackey") { return 1 }
-        if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-settings") { return 2 }
+        if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-mackey") { return 2 }
+        if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-settings") { return 3 }
         #endif
         return 0
     }
@@ -27,6 +27,7 @@ struct VahrenApp: App {
             let demoStore = SanctuaryStore(engine: demoEngine)
             Task { @MainActor in
                 await demoStore.createSanctuary(passphrase: "demo-preview-pass")
+                demoStore.showLinkMacOnboardingSheet = false
                 await demoStore.saveQuickEntry(
                     in: .myJournal,
                     title: "Q3 Career Pivot & Board Questions",
@@ -46,6 +47,7 @@ struct VahrenApp: App {
                     tags: ["writing", "drafts"]
                 )
                 if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-mackey") {
+                    demoStore.protectionLevel = .pairedPhone
                     await demoStore.startMacPresenceBridge(port: 18771)
                 }
                 if ProcessInfo.processInfo.arguments.contains("--vahren-demo-locked") {

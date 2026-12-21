@@ -48,7 +48,7 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
     }
 
     public func isInitialized() async -> Bool {
-        FileManager.default.fileExists(atPath: fileURL.path())
+        FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false))
     }
 
     public func hasPassphrase() async -> Bool {
@@ -211,6 +211,8 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         var existingICloud: ICloudVaultSyncConfig?
         var existingPairingAuthKey: Data?
         var existingCompanionId: String?
+        var existingContainerForSameRoot: EncryptedVaultFile?
+
         if activeSlotMode == .real, let existing = cachedPayload {
             for e in existing.entries {
                 mergedById[e.id] = e
@@ -220,6 +222,30 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             existingICloud = existing.icloudConfig
             existingPairingAuthKey = existing.pairingAuthKey
             existingCompanionId = existing.companionId
+            if let existingContainer = try? readContainer(),
+               (try? Self.decryptPayload(existingContainer.realPayload, rootKey: primaryRoot, mode: .real)) != nil {
+                existingContainerForSameRoot = existingContainer
+            }
+        } else if FileManager.default.fileExists(atPath: fileURL.path(percentEncoded: false)),
+                  let onDiskContainer = try? readContainer(),
+                  let decryptedOnDisk = try? Self.decryptPayload(onDiskContainer.realPayload, rootKey: primaryRoot, mode: .real) {
+            // Re-linking while locked with the EXACT SAME vault root: preserve all 2-of-2 PBEE
+            // second-half slots, local notes, iCloud config, companion identity, passphrase slot,
+            // and Travel Decoy so re-linking never orphans split notes on Mac!
+            for e in decryptedOnDisk.entries {
+                mergedById[e.id] = e
+            }
+            existingSlots = decryptedOnDisk.presenceSlots
+            existingRelay = decryptedOnDisk.relayURL
+            existingICloud = decryptedOnDisk.icloudConfig
+            existingPairingAuthKey = decryptedOnDisk.pairingAuthKey
+            existingCompanionId = decryptedOnDisk.companionId
+            existingContainerForSameRoot = onDiskContainer
+            ConnectionDiagnosticsLog.shared.record(
+                category: "vault",
+                level: .info,
+                "importVaultWithRoots preserved locked on-disk vault slots=\(existingSlots.count) entries=\(decryptedOnDisk.entries.count)"
+            )
         }
         for incoming in entries {
             if let current = mergedById[incoming.id], current.updatedAt > incoming.updatedAt {
@@ -236,6 +262,9 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
         if let pw = passphrase, pw.trimmingCharacters(in: .whitespacesAndNewlines).count >= 6 {
             realSlot = try Self.sealSlot(slotIndex: 0, passphrase: pw, iterations: kdfIterations, rootKey: primaryRoot)
             hasPw = true
+        } else if let prior = existingContainerForSameRoot, (prior.hasPassphrase ?? true) {
+            realSlot = prior.realSlot
+            hasPw = true
         } else {
             realSlot = EncryptedHeaderSlot(
                 salt: Self.randomBytes(count: 16),
@@ -244,7 +273,7 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             )
             hasPw = false
         }
-        let decoyChaffSlot = EncryptedHeaderSlot(
+        let decoySlot = existingContainerForSameRoot?.decoySlot ?? EncryptedHeaderSlot(
             salt: Self.randomBytes(count: 16),
             iterations: kdfIterations,
             wrappedRoot: Self.randomBytes(count: 60)
@@ -259,15 +288,15 @@ public actor CryptoKitVaultEngine: VaultEngineProtocol {
             companionId: existingCompanionId
         )
         let realCiphertext = try Self.encryptPayload(payload, rootKey: primaryRoot, mode: .real)
-        let decoyChaffPayload = Self.randomBytes(count: max(128, realCiphertext.count))
+        let decoyPayload = existingContainerForSameRoot?.decoyPayload ?? Self.randomBytes(count: max(128, realCiphertext.count))
 
         let container = EncryptedVaultFile(
             version: 1,
             hasPassphrase: hasPw,
             realSlot: realSlot,
-            decoySlot: decoyChaffSlot,
+            decoySlot: decoySlot,
             realPayload: realCiphertext,
-            decoyPayload: decoyChaffPayload
+            decoyPayload: decoyPayload
         )
         try writeContainer(container)
 

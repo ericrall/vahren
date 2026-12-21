@@ -14,7 +14,16 @@ public enum KeychainKEKError: LocalizedError, Sendable {
         case .biometryUnavailable:
             "Face ID or Touch ID is not enrolled on this device."
         case let .keychainFailure(status):
-            "Apple Keychain returned status \(status)."
+            switch status {
+            case errSecItemNotFound:
+                "Face ID key was reset or unavailable (OSStatus -25300). Re-link with your Mac or unlock with your passphrase."
+            case errSecUserCanceled:
+                "Face ID unlock was cancelled."
+            case errSecAuthFailed:
+                "Face ID did not match. Please try again."
+            default:
+                "Apple Keychain returned status \(status)."
+            }
         case .wrapMissing:
             "Biometric quick-unlock is not enabled yet."
         case .unwrapFailed:
@@ -42,7 +51,7 @@ public struct KeychainKEKStore: Sendable {
     }
 
     public func isEnabled() -> Bool {
-        FileManager.default.fileExists(atPath: wrapFileURL.path())
+        FileManager.default.fileExists(atPath: wrapFileURL.path(percentEncoded: false))
     }
 
     public func enableQuickUnlock(rootKey: Data) throws {
@@ -86,6 +95,11 @@ public struct KeychainKEKStore: Sendable {
         ]
         let status = SecItemAdd(addQuery as CFDictionary, nil)
         guard status == errSecSuccess else {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "keychain",
+                level: .error,
+                "enableQuickUnlock SecItemAdd failed status=\(status)"
+            )
             throw KeychainKEKError.keychainFailure(status)
         }
 
@@ -100,10 +114,20 @@ public struct KeychainKEKStore: Sendable {
         var fileValues = URLResourceValues()
         fileValues.isExcludedFromBackup = true
         try? wrapCopy.setResourceValues(fileValues)
+        ConnectionDiagnosticsLog.shared.record(
+            category: "keychain",
+            level: .info,
+            "enableQuickUnlock wrote biowrap ok"
+        )
     }
 
     public func unwrapRootKey(reason: String = "Unlock Vahren") throws -> Data {
-        guard FileManager.default.fileExists(atPath: wrapFileURL.path()) else {
+        guard FileManager.default.fileExists(atPath: wrapFileURL.path(percentEncoded: false)) else {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "keychain",
+                level: .warn,
+                "unwrapRootKey wrap file missing"
+            )
             throw KeychainKEKError.wrapMissing
         }
         let combined = try Data(contentsOf: wrapFileURL)
@@ -123,6 +147,11 @@ public struct KeychainKEKStore: Sendable {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let kekData = item as? Data, kekData.count == 32 else {
+            ConnectionDiagnosticsLog.shared.record(
+                category: "keychain",
+                level: status == errSecUserCanceled ? .info : .error,
+                "unwrapRootKey SecItemCopyMatching failed status=\(status)"
+            )
             throw KeychainKEKError.keychainFailure(status)
         }
 

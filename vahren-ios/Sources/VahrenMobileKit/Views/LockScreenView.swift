@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Stage 0 ultra-clean first-launch welcome (1-tap Face ID) and returning unlock screen.
 public struct LockScreenView: View {
@@ -10,6 +13,7 @@ public struct LockScreenView: View {
     @State private var showRestoreSheet = false
     @State private var showUniversalScan = false
     @State private var showRestoreActions = false
+    @State private var copiedDiagnostics = false
     @State private var splitRestoreCode = ""
     @FocusState private var unlockFieldFocused: Bool
 
@@ -434,6 +438,34 @@ public struct LockScreenView: View {
                 .disabled(store.isAuthenticating)
                 .padding(.top, 4)
             }
+
+            HStack(spacing: 14) {
+                Button("Re-Link With Mac or Restore") {
+                    store.errorMessage = nil
+                    showRestoreActions = true
+                }
+                .foregroundStyle(SanctuaryTheme.inkSecondary)
+
+                if store.errorMessage != nil {
+                    Text("·")
+                        .foregroundStyle(SanctuaryTheme.inkSecondary.opacity(0.6))
+                        .accessibilityHidden(true)
+
+                    Button(copiedDiagnostics ? "Copied Diagnostics" : "Copy Safe Diagnostics") {
+                        #if canImport(UIKit)
+                        UIPasteboard.general.string = store.copyableDiagnosticsReport()
+                        #endif
+                        copiedDiagnostics = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedDiagnostics = false
+                        }
+                    }
+                    .foregroundStyle(SanctuaryTheme.inkSecondary)
+                }
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.top, 8)
         }
     }
 

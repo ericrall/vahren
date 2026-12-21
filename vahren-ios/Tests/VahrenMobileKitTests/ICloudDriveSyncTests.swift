@@ -254,7 +254,7 @@ struct ICloudDriveSyncTests {
         let decoySyncOk = await store.enableICloudDriveSyncWithKeychain()
         #expect(!decoySyncOk)
         #expect(sharedKeychain.count == 0)
-        #expect(!FileManager.default.fileExists(atPath: sharedCloudDir.path()))
+        #expect(!FileManager.default.fileExists(atPath: sharedCloudDir.path(percentEncoded: false)))
 
         // Unlock Real vault and enable Offline Phone mode -> iCloud Drive sync MUST be blocked
         await store.lock()
@@ -263,7 +263,7 @@ struct ICloudDriveSyncTests {
         let coldSyncOk = await store.enableICloudDriveSyncWithKeychain()
         #expect(!coldSyncOk)
         #expect(sharedKeychain.count == 0)
-        #expect(!FileManager.default.fileExists(atPath: sharedCloudDir.path()))
+        #expect(!FileManager.default.fileExists(atPath: sharedCloudDir.path(percentEncoded: false)))
         store.coldSanctuaryMode = false
     }
 

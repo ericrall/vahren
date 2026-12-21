@@ -429,10 +429,10 @@ public enum CloudBackupKeyService {
 
     public static func readEnvelope(in folderURL: URL) throws -> CloudBackupKeyEnvelope? {
         let path = folderURL.appending(path: backupKeyFilename)
-        guard FileManager.default.fileExists(atPath: path.path()) else {
+        guard FileManager.default.fileExists(atPath: path.path(percentEncoded: false)) else {
             return nil
         }
-        let attrs = try FileManager.default.attributesOfItem(atPath: path.path())
+        let attrs = try FileManager.default.attributesOfItem(atPath: path.path(percentEncoded: false))
         if let size = attrs[.size] as? Int, size > maxKeyFileBytes {
             throw CloudBackupKeyError.fileTooLarge
         }

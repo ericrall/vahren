@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Streamlined 4-section Essentials Settings screen. High-security modes, camera QR,
 /// Home Box, 2-of-2 Split Keys, Travel Decoy, and Lockdown live cleanly inside AdvancedSettingsView.
@@ -6,6 +9,7 @@ public struct SettingsView: View {
     @Bindable private var store: SanctuaryStore
     @State private var showChangePassword = false
     @State private var showAddBackupPassphrase = false
+    @State private var copiedDiagnostics = false
     @State private var curPw = ""
     @State private var newPw = ""
     @State private var confirmPw = ""
@@ -154,6 +158,21 @@ public struct SettingsView: View {
                 }
 
                 Section("Privacy & About") {
+                    Button {
+                        #if canImport(UIKit)
+                        UIPasteboard.general.string = store.copyableDiagnosticsReport()
+                        #endif
+                        copiedDiagnostics = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedDiagnostics = false
+                        }
+                    } label: {
+                        Label(
+                            copiedDiagnostics ? "Copied Safe Diagnostics" : "Copy Safe Connection Diagnostics",
+                            systemImage: copiedDiagnostics ? "checkmark.circle.fill" : "stethoscope"
+                        )
+                    }
                     if let guideURL = URL(string: "https://vahren.rall.digital/guide/") {
                         Link(destination: guideURL) {
                             Label("How Your Privacy Works (60s)", systemImage: "book.pages")

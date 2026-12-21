@@ -121,7 +121,7 @@ public enum ICloudDriveFolderSync {
                 return nil
             }
             let docs = base.appending(path: "Documents", directoryHint: .isDirectory)
-            if !FileManager.default.fileExists(atPath: docs.path()) {
+            if !FileManager.default.fileExists(atPath: docs.path(percentEncoded: false)) {
                 try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
             }
             return docs
@@ -149,7 +149,7 @@ public enum ICloudDriveFolderSync {
         var createdUTC: String?
         var keychainReady = false
 
-        if fm.fileExists(atPath: keyPath.path()),
+        if fm.fileExists(atPath: keyPath.path(percentEncoded: false)),
            let env = try? CloudBackupKeyService.readEnvelope(in: dir) {
             backupKeyFound = true
             mode = env.mode
@@ -159,7 +159,7 @@ public enum ICloudDriveFolderSync {
             if env.mode == .icloudKeychainE2ee {
                 keychainReady = keychainStore.hasKEK(keyId: env.keyId)
             }
-        } else if fm.fileExists(atPath: keyStub.path()) {
+        } else if fm.fileExists(atPath: keyStub.path(percentEncoded: false)) {
             backupKeyFound = true
             backupKeyEvicted = true
             try? fm.startDownloadingUbiquitousItem(at: keyPath)
@@ -168,7 +168,7 @@ public enum ICloudDriveFolderSync {
         let frameCount = countVFrameFiles(in: dir.appending(path: "frames"))
         return ICloudDriveContainerProbe(
             icloudAvailable: true,
-            containerPath: dir.path(),
+            containerPath: dir.path(percentEncoded: false),
             backupKeyFound: backupKeyFound,
             backupKeyEvicted: backupKeyEvicted,
             backupKeyMode: mode,
@@ -580,7 +580,7 @@ public enum ICloudDriveFolderSync {
         try fm.createDirectory(at: folderURL.appending(path: "frames", directoryHint: .isDirectory), withIntermediateDirectories: true)
         try fm.createDirectory(at: folderURL.appending(path: "attachments", directoryHint: .isDirectory), withIntermediateDirectories: true)
         let readmeURL = folderURL.appending(path: readmeFilename)
-        if !fm.fileExists(atPath: readmeURL.path()) {
+        if !fm.fileExists(atPath: readmeURL.path(percentEncoded: false)) {
             let text = """
             Vahren Zero-Trust Encrypted Backup & Mac / iPhone Sync Folder
 

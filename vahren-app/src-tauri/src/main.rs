@@ -1674,6 +1674,39 @@ async fn onboarding_phone_link_status(
 }
 
 #[tauri::command]
+fn get_connection_diagnostics(
+    state: State<'_, AppState>,
+) -> Result<(Vec<vahren_vault::diagnostics::ConnectionDiagnosticEvent>, String), String> {
+    let summary = state
+        .vault
+        .lock()
+        .ok()
+        .and_then(|g| g.status().ok())
+        .map(|s| {
+            format!(
+                "unlocked={} mode={:?} paired={} connected={} default_split={} high_isolation={} pbee_records={} auth={}",
+                s.unlocked,
+                s.mode,
+                s.paired_token_dir.as_deref().unwrap_or("none"),
+                s.token_dir_connected,
+                s.default_pbee_split,
+                s.high_isolation_mode,
+                s.pbee_record_count,
+                s.pairing_authenticated
+            )
+        });
+    let events = vahren_vault::diagnostics::snapshot();
+    let report = vahren_vault::diagnostics::format_safe_report(summary.as_deref());
+    Ok((events, report))
+}
+
+#[tauri::command]
+fn clear_connection_diagnostics() -> Result<(), String> {
+    vahren_vault::diagnostics::clear();
+    Ok(())
+}
+
+#[tauri::command]
 async fn reconnect_paired_phone(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -4274,6 +4307,8 @@ fn main() {
             stop_onboarding_phone_link,
             onboarding_phone_link_status,
             reconnect_paired_phone,
+            get_connection_diagnostics,
+            clear_connection_diagnostics,
             upgrade_pending_pbee_records,
             clear_chat_leases,
             generate_airgap_qr_frames,
