@@ -90,6 +90,7 @@ public final class SanctuaryStore {
         return Date().timeIntervalSince(last) <= 12
     }
     private var approvalFeedbackClearTask: Task<Void, Never>?
+    private var autoStartBridgeTask: Task<Void, Never>?
     public var showLinkMacOnboardingSheet = false
     /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
     /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
@@ -342,8 +343,10 @@ public final class SanctuaryStore {
                 "unlock passphrase mode=\(activeMode.rawValue) max_linked=\(isMaxSecurityLinked) slots=\(presenceSlotCount)"
             )
             if activeMode == .real && (isMaxSecurityLinked || protectionLevel == .pairedPhone) && !coldSanctuaryMode && !isMacBridgeRunning {
-                Task { [weak self] in
-                    await self?.startMacPresenceBridge()
+                autoStartBridgeTask?.cancel()
+                autoStartBridgeTask = Task { [weak self] in
+                    guard let self, !Task.isCancelled, self.isUnlocked, self.activeMode == .real, !self.isMacBridgeRunning else { return }
+                    await self.startMacPresenceBridge()
                 }
             }
             if activeMode == .real && icloudSyncEnabled && !coldSanctuaryMode {
@@ -378,8 +381,10 @@ public final class SanctuaryStore {
                 "unlock biometrics ok max_linked=\(isMaxSecurityLinked) slots=\(presenceSlotCount)"
             )
             if (isMaxSecurityLinked || protectionLevel == .pairedPhone) && !coldSanctuaryMode && !isMacBridgeRunning {
-                Task { [weak self] in
-                    await self?.startMacPresenceBridge()
+                autoStartBridgeTask?.cancel()
+                autoStartBridgeTask = Task { [weak self] in
+                    guard let self, !Task.isCancelled, self.isUnlocked, self.activeMode == .real, !self.isMacBridgeRunning else { return }
+                    await self.startMacPresenceBridge()
                 }
             }
             if icloudSyncEnabled && !coldSanctuaryMode {
@@ -600,6 +605,8 @@ public final class SanctuaryStore {
     }
 
     public func startMacPresenceBridge(port: UInt16 = 18771) async {
+        autoStartBridgeTask?.cancel()
+        autoStartBridgeTask = nil
         guard !coldSanctuaryMode else {
             errorMessage = "Blocked in Cold Sanctuary Mode. Keep all radios off and use Optical QR only."
             return
@@ -646,6 +653,8 @@ public final class SanctuaryStore {
     }
 
     public func stopMacPresenceBridge() {
+        autoStartBridgeTask?.cancel()
+        autoStartBridgeTask = nil
         resolvePendingPresenceApproval(.denied)
         presenceServer.stop()
         isMacBridgeRunning = false

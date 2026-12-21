@@ -31,15 +31,31 @@ public struct FamilyFolderView: View {
                     )
                 } else {
                     ForEach(store.familyEntries) { entry in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(entry.title)
-                                .font(.headline)
-                            Text(entry.body)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
+                        NavigationLink {
+                            EntryEditorView(
+                                store: store,
+                                chamber: .familyFolder,
+                                existingEntry: entry
+                            )
+                        } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text(entry.title)
+                                    .font(.headline)
+                                    .foregroundStyle(SanctuaryTheme.inkPrimary)
+                                if !entry.body.isEmpty {
+                                    Text(entry.body)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(3)
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                Task { await store.deleteEntry(entry) }
+                            }
+                        }
                     }
                 }
             }
@@ -78,6 +94,10 @@ public struct FamilyFolderView: View {
                                     )
                                 }
                             }
+                            .disabled(
+                                draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    && draftBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            )
                         }
                     }
                 }

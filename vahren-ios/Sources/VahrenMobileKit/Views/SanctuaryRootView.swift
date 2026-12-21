@@ -337,6 +337,14 @@ public struct SanctuaryRootView: View {
         .sheet(isPresented: $showOnboardingMacScanner) {
             UniversalQRScannerSheet(store: store) {
                 showOnboardingMacScanner = false
+                if store.isMaxSecurityLinked && store.isMacBridgeRunning {
+                    selectedTab = 2
+                }
+            }
+        }
+        .onChange(of: store.isMaxSecurityLinked) { _, linked in
+            if linked && store.isUnlocked && store.isMacBridgeRunning && selectedTab == 0 && store.chatThreads.isEmpty {
+                selectedTab = 2
             }
         }
         .task {

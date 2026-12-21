@@ -1300,10 +1300,17 @@ public struct UniversalQRScannerSheet: View {
                         VStack {
                             Spacer()
                             VStack(spacing: 8) {
-                                Text(statusText)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
+                                HStack(spacing: 8) {
+                                    if isWorking {
+                                        ProgressView()
+                                            .tint(SanctuaryTheme.vaultGold)
+                                            .scaleEffect(0.85)
+                                    }
+                                    Text(statusText)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.center)
+                                }
                                 if totalParts > 0 {
                                     ProgressView(value: Double(resolvedParts), total: Double(totalParts))
                                         .tint(SanctuaryTheme.vaultGold)
@@ -1355,7 +1362,7 @@ public struct UniversalQRScannerSheet: View {
                             Button {
                                 let code = manualPairingCode
                                 showManualCodeEntry = false
-                                handleScannedCode(code)
+                                handleScannedCode(code, fromManualPaste: true)
                             } label: {
                                 Text("Link Now")
                                     .font(.headline)
@@ -1380,7 +1387,7 @@ public struct UniversalQRScannerSheet: View {
         }
     }
 
-    private func handleScannedCode(_ raw: String) {
+    private func handleScannedCode(_ raw: String, fromManualPaste: Bool = false) {
         guard !isWorking, successHeadline == nil, pendingBackupPayload == nil else { return }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
 
@@ -1430,8 +1437,13 @@ public struct UniversalQRScannerSheet: View {
             return
         }
 
-        // 2. Camera-Only animated QR (single note or full vault)
-        guard trimmed.uppercased().hasPrefix("VUR1/") else { return }
+        // 3. Camera-Only animated QR (single note or full vault)
+        guard trimmed.uppercased().hasPrefix("VUR1/") else {
+            if fromManualPaste {
+                localError = "That does not look like a Vahren pairing code. Click Copy Code on your Mac's QR screen and paste the vahren://... link here."
+            }
+            return
+        }
         do {
             let prog = try decoder.receiveFrame(trimmed)
             resolvedParts = prog.resolvedParts

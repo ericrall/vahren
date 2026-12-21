@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Strictly volatile-RAM Ephemeral Chat view.
 /// Zero disk writes, zero SQLite records, zero iCloud sync frames, instant Burn Now,
@@ -106,6 +109,9 @@ public struct EphemeralChatView: View {
             if !store.ephemeralMessages.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Button("Burn Now", systemImage: "flame.fill", role: .destructive) {
+                        #if canImport(UIKit)
+                        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                        #endif
                         store.burnEphemeralChat()
                     }
                 }
@@ -124,6 +130,9 @@ public struct EphemeralChatView: View {
             Spacer()
             if !store.ephemeralMessages.isEmpty {
                 Button("Burn") {
+                    #if canImport(UIKit)
+                    UINotificationFeedbackGenerator().notificationOccurred(.warning)
+                    #endif
                     store.burnEphemeralChat()
                 }
                 .font(.caption.weight(.semibold))
@@ -157,15 +166,18 @@ public struct EphemeralChatView: View {
                         .textSelection(.enabled)
 
                     if !msg.citations.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(msg.citations) { cite in
-                                Label(cite.title, systemImage: "doc.text")
-                                    .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(SanctuaryTheme.cardBackground, in: Capsule())
-                                    .overlay(Capsule().stroke(SanctuaryTheme.borderSubtle, lineWidth: 1))
-                                    .foregroundStyle(SanctuaryTheme.familySage)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(msg.citations) { cite in
+                                    Label(cite.title, systemImage: "doc.text")
+                                        .font(.caption2.weight(.medium))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(SanctuaryTheme.cardBackground, in: Capsule())
+                                        .overlay(Capsule().stroke(SanctuaryTheme.borderSubtle, lineWidth: 1))
+                                        .foregroundStyle(SanctuaryTheme.familySage)
+                                }
                             }
                         }
                     }

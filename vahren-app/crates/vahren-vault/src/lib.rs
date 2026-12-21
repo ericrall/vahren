@@ -1874,22 +1874,7 @@ impl SanctuaryVault {
         message_id: &str,
     ) -> Result<JournalRecord, String> {
         let keys = self.require_real_keys()?;
-        let rec = match self
-            .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)
-        {
-            Ok(Some(r)) => r,
-            Ok(None) => return Err("Chat thread not found.".to_string()),
-            Err(err)
-                if err.contains("Remote presence endpoint unreachable")
-                    && self.try_auto_reconnect_remote_presence(keys) =>
-            {
-                self.store
-                    .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-                    .ok_or_else(|| "Chat thread not found.".to_string())?
-            }
-            Err(err) => return Err(err),
-        };
+        let rec = self.load_chat_record_with_lease(keys, thread_id)?;
         let payload = decode_chat_thread_body(&rec.body)
             .ok_or_else(|| "Selected record is not a chat thread.".to_string())?;
         let msg = payload
@@ -1898,20 +1883,32 @@ impl SanctuaryVault {
             .find(|m| m.id == message_id)
             .ok_or_else(|| "Chat message not found.".to_string())?;
         let note_title = format!("From Chat: {}", rec.title);
-        self.store.upsert_record(
+        let cfg = self.store.load_real_config(keys)?;
+        let want_pbee = rec.pbee_sealed || (cfg.default_pbee_split && cfg.pbee_token_dir.is_some());
+        let can_split_now = want_pbee
+            && (cfg
+                .presence_target()
+                .map(|t| t.is_connected())
+                .unwrap_or(false)
+                || self.try_auto_reconnect_remote_presence(keys));
+        let saved = self.store.upsert_record(
             keys,
             RecordDraft {
                 chamber: CHAMBER_INNER_HEARTH,
                 existing_id: None,
                 title: note_title,
                 body: msg.content.clone(),
-                use_pbee: false,
+                use_pbee: can_split_now,
                 reflections: Vec::new(),
                 tags: vec!["from-chat".into()],
                 created_at_override: None,
                 trashed_at: None,
             },
-        )
+        )?;
+        if want_pbee && !saved.pbee_sealed {
+            let _ = self.queue_pending_pbee_upgrade(keys, &saved.id);
+        }
+        Ok(saved)
     }
 
     /// Imports an Anthropic Claude `conversations.json` export 100% offline as encrypted chats.

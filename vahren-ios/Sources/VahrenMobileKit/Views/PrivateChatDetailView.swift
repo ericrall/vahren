@@ -8,6 +8,7 @@ public struct PrivateChatDetailView: View {
     private let threadId: String
     @State private var draftPrompt: String
     @State private var showPinNotesSheet = false
+    @State private var savedMessageIds: Set<String> = []
 
     public init(store: SanctuaryStore, threadId: String, initialDraft: String = "") {
         self.store = store
@@ -143,15 +144,18 @@ public struct PrivateChatDetailView: View {
                         .textSelection(.enabled)
 
                     if !msg.citations.isEmpty {
-                        HStack(spacing: 6) {
-                            ForEach(msg.citations) { cite in
-                                Label(cite.title, systemImage: "doc.text")
-                                    .font(.caption2.weight(.medium))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(SanctuaryTheme.cardBackground, in: Capsule())
-                                    .overlay(Capsule().stroke(SanctuaryTheme.borderSubtle, lineWidth: 1))
-                                    .foregroundStyle(SanctuaryTheme.familySage)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(msg.citations) { cite in
+                                    Label(cite.title, systemImage: "doc.text")
+                                        .font(.caption2.weight(.medium))
+                                        .lineLimit(1)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(SanctuaryTheme.cardBackground, in: Capsule())
+                                        .overlay(Capsule().stroke(SanctuaryTheme.borderSubtle, lineWidth: 1))
+                                        .foregroundStyle(SanctuaryTheme.familySage)
+                                }
                             }
                         }
                         .padding(.top, 2)
@@ -164,17 +168,24 @@ public struct PrivateChatDetailView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Save to Vault", systemImage: "bookmark") {
+                    let isSaved = savedMessageIds.contains(msg.id)
+                    Button(
+                        isSaved ? "Saved to Vault" : "Save to Vault",
+                        systemImage: isSaved ? "checkmark.circle.fill" : "bookmark"
+                    ) {
                         Task {
-                            _ = await store.promoteChatMessageToNote(
+                            if await store.promoteChatMessageToNote(
                                 threadId: threadId,
                                 messageId: msg.id
-                            )
+                            ) != nil {
+                                savedMessageIds.insert(msg.id)
+                            }
                         }
                     }
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(SanctuaryTheme.vaultGold)
+                    .foregroundStyle(isSaved ? SanctuaryTheme.familySage : SanctuaryTheme.vaultGold)
                     .buttonStyle(.plain)
+                    .disabled(isSaved)
                 }
                 .padding(.top, 2)
             }

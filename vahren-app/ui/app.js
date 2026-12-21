@@ -379,6 +379,7 @@ const state = {
   onboardingPassphrase: null,
   onboardingKit: null,
   onboardingPhoneOffer: null,
+  onboardingPhoneExpiresAt: 0,
   onboardingPhoneStatus: "idle", // "idle" | "starting" | "waiting" | "linked" | "error"
   onboardingPhoneError: "",
   onboardingPhoneCompanionName: "",
@@ -660,10 +661,12 @@ function dateInputToEpoch(dateStr) {
 }
 
 function fmtBytes(n) {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  const num = Number(n);
+  if (!Number.isFinite(num) || num < 0) return "0 B";
+  if (num < 1024) return `${Math.round(num)} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  if (num < 1024 * 1024 * 1024) return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(num / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 function fmtEta(secs) {
@@ -784,12 +787,27 @@ function measureStrength(pw) {
   return { pct: 100, label: "Strong, memorable password", color: "var(--emerald)" };
 }
 
+function humanizeErrorMessage(raw) {
+  let msg = String(raw || "").trim();
+  msg = msg.replace(
+    /^(PresenceAbsent|PresenceDenied|PresenceUnauthorized|PresenceBusy|IPHONE_OFFLINE_CHOICE|Error):\s*/i,
+    ""
+  );
+  return msg || "Something went wrong. Please try again.";
+}
+
 function showToast(message, kind = "info", action = null) {
   const root = document.getElementById("toast-root");
+  if (!root) return;
+  while (root.children.length >= 3) {
+    root.firstElementChild?.remove();
+  }
   const el = document.createElement("div");
   el.className = `toast ${kind}`;
+  el.setAttribute("role", kind === "error" ? "alert" : "status");
+  el.setAttribute("aria-live", kind === "error" ? "assertive" : "polite");
   const span = document.createElement("span");
-  span.textContent = message;
+  span.textContent = kind === "error" ? humanizeErrorMessage(message) : String(message || "");
   el.appendChild(span);
 
   if (action) {
@@ -1566,16 +1584,20 @@ function renderAuthScreen() {
 
     const setupBodyHtml = showTouchIdFirst
       ? `
-          <div style="margin:20px 0 6px;">
+          <div style="margin:${hasIcloudVault ? "12px" : "20px"} 0 6px;">
             ${!hasIcloudVault ? svgVisual("touchid-seal", { compact: true }) : ""}
-            <button type="button" class="btn btn-gold btn-full" id="btnCreateWithTouchId" style="min-height:48px;font-size:15px;" ${state.busy ? "disabled" : ""}>
+            <button type="button" class="btn ${hasIcloudVault ? "" : "btn-gold"} btn-full" id="btnCreateWithTouchId" style="min-height:48px;font-size:15px;" ${state.busy ? "disabled" : ""}>
               ${svgIcon("touchid", 18)}
               <span>${
                 state.busy
                   ? "Securing your vault…"
-                  : isStrictBio
-                    ? "Continue with Touch ID"
-                    : "Continue with Mac Unlock"
+                  : hasIcloudVault
+                    ? isStrictBio
+                      ? "Start Fresh with Touch ID"
+                      : "Start Fresh with Mac Unlock"
+                    : isStrictBio
+                      ? "Continue with Touch ID"
+                      : "Continue with Mac Unlock"
               }</span>
             </button>
           </div>
@@ -1843,12 +1865,20 @@ async function startOnboardingPhoneLinkSession() {
       return;
     }
     state.onboardingPhoneOffer = offer;
+    state.onboardingPhoneExpiresAt = Date.now() + Number(offer.expires_in_secs || 180) * 1000;
     state.onboardingPhoneStatus = "waiting";
     render();
     onboardingPhonePollTimer = setInterval(async () => {
       if (myEpoch !== sessionEpoch || state.onboardingStep !== "link-phone") {
         stopOnboardingPhoneLink({ stopBackend: false });
         return;
+      }
+      const cdEl = document.getElementById("wizPhoneQrCountdown");
+      if (cdEl && state.onboardingPhoneExpiresAt > 0) {
+        const rem = Math.max(0, Math.ceil((state.onboardingPhoneExpiresAt - Date.now()) / 1000));
+        const m = Math.floor(rem / 60);
+        const sec = String(rem % 60).padStart(2, "0");
+        cdEl.textContent = rem > 0 ? `Waiting for iPhone scan · ${m}:${sec} left` : "QR expired · Click Refresh QR";
       }
       try {
         const res = await invoke("onboarding_phone_link_status");
@@ -1861,7 +1891,6 @@ async function startOnboardingPhoneLinkSession() {
           if (res.vault_status) state.status = res.vault_status;
           state.onboardingPhoneStatus = "linked";
           state.onboardingPhoneCompanionName = res.companion_name || "Your iPhone";
-          showToast("Max Security active. Your Mac and iPhone hold the keys together.", "success");
           render();
         } else if (res && res.error) {
           stopOnboardingPhoneLink({ stopBackend: false });
@@ -1979,7 +2008,7 @@ function renderOnboardingWizardStep() {
             </div>
             <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;background:var(--emerald-soft);color:var(--badge-emerald-text);font-size:12.5px;font-weight:600;margin-bottom:12px;">
               ${svgIcon("shield", 14)}
-              <span>Max Security Active · ${esc(companionName)} Linked</span>
+              <span>Max Security Active · iPhone Linked</span>
             </div>
             <h2 class="auth-heading">Your Mac and iPhone hold the keys together.</h2>
             <p class="auth-copy">
@@ -2023,8 +2052,8 @@ function renderOnboardingWizardStep() {
                      <li>Tap <strong>Link With Your Mac (Max Security)</strong> on the welcome screen (or Settings).</li>
                      <li>Scan this QR once. Your vault and two-device key link automatically.</li>
                    </ol>
-                   <div class="mono-box" style="margin:0 0 10px;font-size:11.5px;">
-                     Waiting for iPhone scan · Single-use code (3 min)
+                   <div class="mono-box" id="wizPhoneQrCountdown" style="margin:0 0 10px;font-size:11.5px;">
+                     Waiting for iPhone scan · Single-use code (3:00 left)
                    </div>
                    <div style="display:flex;flex-wrap:wrap;gap:8px;">
                      <button type="button" class="btn btn-sm" id="btnWizRetryPhoneLink">Refresh QR</button>
@@ -2432,7 +2461,7 @@ function renderRealWorkspace() {
             }
             ${
               s.paired_token_dir && s.token_dir_connected && pendingUpgradeCount > 0
-                ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeTop" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.upgradingPendingPbee ? "disabled" : ""}>${state.upgradingPendingPbee ? "Upgrading…" : `Upgrade ${pendingUpgradeCount} Local Item${pendingUpgradeCount === 1 ? "" : "s"}`}</button>`
+                ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeTop" title="Split these local items 2-of-2 across your Mac and iPhone" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.upgradingPendingPbee ? "disabled" : ""}>${state.upgradingPendingPbee ? "Upgrading…" : `Split ${pendingUpgradeCount} Item${pendingUpgradeCount === 1 ? "" : "s"} 2-of-2`}</button>`
                 : ""
             }
           </div>
@@ -2550,7 +2579,7 @@ function buildEntryListInnerHtml() {
     .map((r) => {
       const active = r.id === state.selectedId ? "active" : "";
       const pbeeBadge = r.pbee_sealed
-        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : isRemotePresence ? "Two-Half Split" : "USB Key"}</span>`
+        ? `<span class="nav-tag gold">${isProof ? "Tier-0 PBEE" : isRemotePresence ? "2-of-2" : "USB Key"}</span>`
         : "";
       const tagsHtml = (r.tags || [])
         .slice(0, 2)
@@ -3041,9 +3070,15 @@ function renderJournalSplit() {
                    </div>
                  </div>`
               : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
-                ? `<div class="mono-box" style="margin-bottom:12px;">
-                     <strong>Paired Phone protection is on:</strong> Click any note on the left to open it one at a time.
-                   </div>`
+                ? state.status && state.status.paired_token_dir && !state.status.token_dir_connected
+                  ? `<div class="pbee-info-banner away" style="margin-bottom:14px;">
+                       <span>${svgIcon("lock", 15)}</span>
+                       <span><strong>Your paired iPhone is away:</strong> Open Vahren on your iPhone on the same Wi-Fi to unlock 2-of-2 notes, or write a draft locally below.</span>
+                     </div>`
+                  : `<div class="pbee-info-banner" style="margin-bottom:14px;">
+                       <span>${svgIcon("shield", 15)}</span>
+                       <span><strong>Single-item protection active:</strong> Click any note on the left to open it one at a time.</span>
+                     </div>`
                 : ""
           }
           ${journalStartersHtml}
@@ -3067,12 +3102,12 @@ function renderJournalSplit() {
           </div>
 
           ${reflectBarHtml}
+          <div id="proofBoxHost">${renderProofBoxInnerHtml()}</div>
           ${attachmentsHtml}
           ${streamingCardHtml}
           ${transientHtml}
           ${reflectionsHtml}
           ${relatedMemoryHtml}
-          <div id="proofBoxHost">${renderProofBoxInnerHtml()}</div>
         </div>
       </main>
     </div>
@@ -3274,7 +3309,9 @@ function renderChatWorkspace() {
               ? isSealed
                 ? "Tap Approve on iPhone to unlock"
                 : "Click to open"
-              : t.preview || "New conversation";
+              : isSealed && !t.preview
+                ? "Sealed across Mac & iPhone"
+                : t.preview || "New conversation";
           const metaDate = t.updated_at > 0 ? fmtDate(t.updated_at) : "Tap iPhone to unlock";
           return `
             <div class="entry-card ${isActive} ${isOpening ? "pbee-ready-card opening" : ""}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
@@ -3765,7 +3802,6 @@ function bindChatWorkspaceEvents() {
       state.ephemeralUseMemory = false;
       state.ephemeralPinnedIds = [];
       skipNextChatScrollRestore = true;
-      showToast("Ephemeral Chat active: RAM-only, zero disk writes.", "info");
     }
     render();
     document.getElementById("chatPromptInput")?.focus();
@@ -4782,12 +4818,15 @@ function renderSettingsPanel() {
                      Status: <strong>${s.paired_token_dir ? (s.token_dir_connected ? `Connected (${esc(s.paired_token_dir)})` : `Disconnected (${esc(s.paired_token_dir)})`) : "Not paired yet"}</strong>
                    </div>
                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-                     <button type="button" class="btn btn-gold btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Link iPhone with 1-Scan QR (Max Security)</button>
-                     <button type="button" class="btn btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>
-                     ${s.paired_token_dir && s.presence_kind === "remote" && s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnTestPhonePing" ${state.busy ? "disabled" : ""}>Test Connection</button>` : ""}
+                     ${
+                       s.paired_token_dir && s.token_dir_connected
+                         ? `<button type="button" class="btn btn-gold btn-sm" id="btnTestPhonePing" ${state.busy ? "disabled" : ""}>Test Connection</button>
+                            <button type="button" class="btn btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Re-Link iPhone (QR)</button>`
+                         : `<button type="button" class="btn btn-gold btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Link iPhone with 1-Scan QR (Max Security)</button>
+                            <button type="button" class="btn btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>`
+                     }
                      ${s.paired_token_dir && s.presence_kind === "remote" && !s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneSettings" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect iPhone"}</button>` : ""}
-                     ${s.paired_token_dir && s.token_dir_connected && (s.pending_pbee_upgrade_count || 0) > 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeSettings" ${state.upgradingPendingPbee ? "disabled" : ""}>Upgrade ${s.pending_pbee_upgrade_count} Local Item${s.pending_pbee_upgrade_count === 1 ? "" : "s"}</button>` : ""}
-                     <button type="button" class="btn btn-sm" id="btnPairToken">Pair USB Folder…</button>
+                     ${s.paired_token_dir && s.token_dir_connected && (s.pending_pbee_upgrade_count || 0) > 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeSettings" ${state.upgradingPendingPbee ? "disabled" : ""}>Split ${s.pending_pbee_upgrade_count} Item${s.pending_pbee_upgrade_count === 1 ? "" : "s"} 2-of-2</button>` : ""}
                      ${s.paired_token_dir ? `<button type="button" class="btn btn-danger btn-sm" id="btnDetachTokenTop">Unpair</button>` : ""}
                    </div>
                    ${
@@ -4804,13 +4843,22 @@ function renderSettingsPanel() {
                              .join("")}
                          </div>`
                        : state.scannedCompanionsOnce && !state.scanningCompanions
-                         ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Enable Paired Phone on your iPhone -> Mac Key -> Activate, then scan again.</div>`
+                         ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Open Vahren on your iPhone -> Mac Key -> Activate, then scan again.</div>`
                          : ""
                    }
-                   <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                     <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Manual address)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : "")}" style="flex:1;min-width:200px;" required />
-                     <button type="submit" class="btn btn-sm" ${state.busy ? "disabled" : ""}>Connect Address</button>
-                   </form>
+                   <details style="margin-top:8px;">
+                     <summary style="cursor:pointer;font-size:12.5px;color:var(--text-secondary);font-weight:500;">Manual IP, USB Folder, or Home Box Address</summary>
+                     <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
+                       <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                         ${s.paired_token_dir && s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Scan Local Wi-Fi"}</button>` : ""}
+                         <button type="button" class="btn btn-sm" id="btnPairToken">Pair USB Folder…</button>
+                       </div>
+                       <form id="remotePresenceForm" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                         <input id="remotePresenceUrl" class="input" type="url" placeholder="http://192.168.1.50:18770 (Manual address)" value="${esc(s.presence_kind === "remote" ? s.paired_token_dir : "")}" style="flex:1;min-width:200px;" required />
+                         <button type="submit" class="btn btn-sm" ${state.busy ? "disabled" : ""}>Connect Address</button>
+                       </form>
+                     </div>
+                   </details>
                    <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
                      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
                        <button type="button" class="btn btn-sm" id="btnToggleDiagnosticsPanel">${state.showDiagnosticsPanel ? "Hide Connection Diagnostics" : "Connection Diagnostics (Zero-Plaintext)"}</button>
@@ -4838,7 +4886,8 @@ function renderSettingsPanel() {
                        <button type="button" class="btn btn-gold btn-sm" id="btnScanOpticalProtection">Scan from Offline Phone</button>
                        <button type="button" class="btn btn-sm" id="btnGoCameraTransfer">Move Whole Vault via Camera</button>
                      </div>`
-                  : `<p style="margin:0;">Strong local encryption with 1-second Touch ID unlock. Switch to Paired Phone or Offline Phone only if you want physical two-device approval.</p>`
+                  : `<p style="margin:0 0 12px;">Strong local encryption with 1-second Touch ID unlock. Upgrade anytime to split new chats and notes 2-of-2 with your iPhone.</p>
+                     <button type="button" class="btn btn-gold btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Link iPhone with 1-Scan QR (Max Security)</button>`
             }
           </div>
 
@@ -5249,6 +5298,13 @@ function renderModal() {
           <div class="cmd-list" id="cmdResults">
             ${hitsHtml || `<div class="empty-state">No matching notes found.</div>`}
           </div>
+          ${
+            isReal && state.status && state.status.high_isolation_mode && (state.status.pbee_record_count || 0) > 0
+              ? `<p style="margin:10px 0 0;font-size:12px;color:var(--text-muted);">
+                   2-of-2 split notes stay sealed from bulk search until opened one at a time with your iPhone.
+                 </p>`
+              : ""
+          }
           ${
             isReal
               ? `<div class="modal-actions">
@@ -6176,7 +6232,9 @@ function renderModal() {
     }
   });
   if (state.modal.type !== "cmd" && state.modal.type !== "mnemonic" && state.modal.type !== "envelope_collector") {
-    const firstBtn = document.querySelector("#modalBox button");
+    const firstBtn =
+      document.querySelector("#modalBox .btn-gold, #modalBox .btn-primary") ||
+      document.querySelector("#modalBox button");
     if (firstBtn) firstBtn.focus();
   }
 }
@@ -8716,7 +8774,10 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       state.uiMode = state.uiMode === "calm" ? "proof" : "calm";
       if (state.uiMode === "proof") {
-        refreshDiskProof().then(render);
+        refreshDiskProof().then(() => {
+          render();
+          document.getElementById("proofBoxHost")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
       } else {
         render();
       }

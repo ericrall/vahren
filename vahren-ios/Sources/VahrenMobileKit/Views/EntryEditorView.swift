@@ -38,6 +38,10 @@ public struct EntryEditorView: View {
             && bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var wordCount: Int {
+        bodyText.split { $0.isWhitespace || $0.isNewline }.count
+    }
+
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -96,11 +100,25 @@ public struct EntryEditorView: View {
                         .font(.footnote)
                         .foregroundStyle(.red)
                 }
+
+                HStack {
+                    Text("\(wordCount) word\(wordCount == 1 ? "" : "s")")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(SanctuaryTheme.inkSecondary)
+                    Spacer()
+                    if existingEntry != nil {
+                        Text("Encrypted on device")
+                            .font(.caption2)
+                            .foregroundStyle(SanctuaryTheme.inkSecondary)
+                    }
+                }
+                .padding(.top, 4)
             }
             .padding(.horizontal, 20)
             .padding(.top, 16)
             .padding(.bottom, 32)
         }
+        .scrollDismissesKeyboard(.interactively)
         .background(SanctuaryTheme.paperBackground.ignoresSafeArea())
         .navigationTitle(existingEntry == nil ? "New Note" : "")
         #if os(iOS)
