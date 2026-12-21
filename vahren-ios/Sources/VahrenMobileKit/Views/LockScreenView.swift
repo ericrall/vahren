@@ -50,7 +50,9 @@ public struct LockScreenView: View {
 
                         Text(
                             store.isInitialized
-                                ? "Your private vault is locked."
+                                ? (store.protectionLevel == .pairedPhone
+                                    ? "Your private vault is locked. Unlock to reconnect your Mac Key."
+                                    : "Your private vault is locked.")
                                 : "Private AI and encrypted notes, wholly on your iPhone."
                         )
                         .font(.subheadline)

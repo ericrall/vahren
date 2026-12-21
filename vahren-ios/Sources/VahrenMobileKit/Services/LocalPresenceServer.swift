@@ -20,6 +20,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
     private var storedPairingAuthKey: Data?
     private var listener: NWListener?
     private var onSlotChange: (@Sendable () -> Void)?
+    private var onMacActivity: (@Sendable (String) -> Void)?
     private var approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)?
 
     public private(set) var listeningPort: UInt16?
@@ -58,6 +59,22 @@ public final class LocalPresenceServer: @unchecked Sendable {
         let bodyHashHex = bodyDigest.map { String(format: "%02x", $0) }.joined()
         let canonical = "\(method.uppercased())\n\(path)\n\(timestampSeconds)\n\(bodyHashHex)"
         var payload = Data("VAHREN-PAIR-AUTH-v1|".utf8)
+        payload.append(Data(canonical.utf8))
+        let mac = Blake3.keyedHash(key: authKey, data: payload)
+        return mac.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Computes keyed-BLAKE3 server response MAC (`X-Vahren-Pair-Resp`) proving the iPhone holds
+    /// the shared 32-byte pairing secret and preventing Mac from ever connecting to an unauthenticated peer.
+    public static func computePairRespMAC(
+        authKey: Data,
+        method: String,
+        path: String,
+        timestampSeconds: Int64,
+        requestMAC: String
+    ) -> String {
+        let canonical = "\(method.uppercased())\n\(path)\n\(timestampSeconds)\n\(requestMAC.lowercased())"
+        var payload = Data("VAHREN-PAIR-RESP-v1|".utf8)
         payload.append(Data(canonical.utf8))
         let mac = Blake3.keyedHash(key: authKey, data: payload)
         return mac.map { String(format: "%02x", $0) }.joined()
@@ -108,11 +125,13 @@ public final class LocalPresenceServer: @unchecked Sendable {
         serviceName: String = "Vahren iPhone Key",
         pairingAuthKey: Data? = nil,
         onSlotChange: (@Sendable () -> Void)? = nil,
+        onMacActivity: (@Sendable (String) -> Void)? = nil,
         approvalHandler: (@Sendable (String) async -> PresenceApprovalDecision)? = nil
     ) async throws -> UInt16 {
         stop()
         updatePairingAuthKey(pairingAuthKey)
         self.onSlotChange = onSlotChange
+        self.onMacActivity = onMacActivity
         self.approvalHandler = approvalHandler
 
         let params = NWParameters.tcp
@@ -317,6 +336,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
     private func dispatch(method: String, rawPath: String, headers: [String: String], body: Data, connection: NWConnection) async {
         let path = rawPath.split(separator: "?", maxSplits: 1).first.map(String.init) ?? rawPath
 
+        var pairRespMAC: String?
         if let authKey = currentPairingAuthKey() {
             let valid = Self.verifyPairAuthMAC(
                 authKey: authKey,
@@ -335,6 +355,17 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 sendResponse(connection: connection, status: 401, contentType: "text/plain", body: Data("Unauthorized: invalid Vahren pairing MAC".utf8))
                 return
             }
+            if let tsText = headers["x-vahren-pair-ts"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+               let ts = Int64(tsText),
+               let reqMac = headers["x-vahren-pair-auth"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+                pairRespMAC = Self.computePairRespMAC(
+                    authKey: authKey,
+                    method: method,
+                    path: path,
+                    timestampSeconds: ts,
+                    requestMAC: reqMac
+                )
+            }
         }
 
         if method == "GET" && path == "/v1/health" {
@@ -346,7 +377,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                     level: .warn,
                     "GET /v1/health -> 403 vault_locked"
                 )
-                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8))
+                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8), pairRespMAC: pairRespMAC)
                 return
             }
             let health = RelayHealthPayload(
@@ -360,7 +391,8 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 localAiReachable: false
             )
             let json = (try? JSONEncoder().encode(health)) ?? Data("{}".utf8)
-            sendResponse(connection: connection, status: 200, contentType: "application/json", body: json)
+            onMacActivity?("health")
+            sendResponse(connection: connection, status: 200, contentType: "application/json", body: json, pairRespMAC: pairRespMAC)
             return
         }
 
@@ -371,15 +403,17 @@ public final class LocalPresenceServer: @unchecked Sendable {
                 if method == "PUT" {
                     try await engine.putPresenceSlot(slotHex: slotHex, tokenBlob: body)
                     onSlotChange?()
+                    onMacActivity?("put")
                     ConnectionDiagnosticsLog.shared.record(
                         category: "http",
                         level: .info,
                         "PUT /v1/pbee/\(slotShort) bytes=\(body.count) -> 201"
                     )
-                    sendResponse(connection: connection, status: 201, contentType: "application/json", body: Data("{\"ok\":true}".utf8))
+                    sendResponse(connection: connection, status: 201, contentType: "application/json", body: Data("{\"ok\":true}".utf8), pairRespMAC: pairRespMAC)
                     return
                 }
                 if method == "GET" {
+                    onMacActivity?("get")
                     if let blob = try await engine.getPresenceSlot(slotHex: slotHex) {
                         if let gate = approvalHandler {
                             let decision = await gate(slotHex)
@@ -390,21 +424,21 @@ public final class LocalPresenceServer: @unchecked Sendable {
                                     level: .info,
                                     "GET /v1/pbee/\(slotShort) -> approved 200 bytes=\(blob.count)"
                                 )
-                                sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
+                                sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob, pairRespMAC: pairRespMAC)
                             case .busy:
                                 ConnectionDiagnosticsLog.shared.record(
                                     category: "http",
                                     level: .warn,
                                     "GET /v1/pbee/\(slotShort) -> 429 approval_busy"
                                 )
-                                sendResponse(connection: connection, status: 429, contentType: "text/plain", body: Data("Another Mac note approval is already pending on iPhone".utf8))
+                                sendResponse(connection: connection, status: 429, contentType: "text/plain", body: Data("Another Mac note approval is already pending on iPhone".utf8), pairRespMAC: pairRespMAC)
                             case .denied:
                                 ConnectionDiagnosticsLog.shared.record(
                                     category: "http",
                                     level: .warn,
                                     "GET /v1/pbee/\(slotShort) -> 403 approval_denied_or_timeout"
                                 )
-                                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("Note release denied or timed out on iPhone".utf8))
+                                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("Note release denied or timed out on iPhone".utf8), pairRespMAC: pairRespMAC)
                             }
                         } else {
                             ConnectionDiagnosticsLog.shared.record(
@@ -412,7 +446,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                                 level: .info,
                                 "GET /v1/pbee/\(slotShort) -> 200 bytes=\(blob.count)"
                             )
-                            sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob)
+                            sendResponse(connection: connection, status: 200, contentType: "application/octet-stream", body: blob, pairRespMAC: pairRespMAC)
                         }
                     } else {
                         let held = await engine.presenceSlotCount()
@@ -421,7 +455,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                             level: .error,
                             "GET /v1/pbee/\(slotShort) -> 404 slot_not_found held_slots=\(held)"
                         )
-                        sendResponse(connection: connection, status: 404, contentType: "text/plain", body: Data("Slot not found".utf8))
+                        sendResponse(connection: connection, status: 404, contentType: "text/plain", body: Data("Slot not found".utf8), pairRespMAC: pairRespMAC)
                     }
                     return
                 }
@@ -433,7 +467,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                         level: .info,
                         "DELETE /v1/pbee/\(slotShort) -> 200 deleted=\(deleted)"
                     )
-                    sendResponse(connection: connection, status: 200, contentType: "application/json", body: Data("{\"deleted\":\(deleted)}".utf8))
+                    sendResponse(connection: connection, status: 200, contentType: "application/json", body: Data("{\"deleted\":\(deleted)}".utf8), pairRespMAC: pairRespMAC)
                     return
                 }
             } catch VaultEngineError.vaultLocked {
@@ -442,7 +476,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                     level: .warn,
                     "\(method) /v1/pbee/\(slotShort) -> 403 vault_locked"
                 )
-                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8))
+                sendResponse(connection: connection, status: 403, contentType: "text/plain", body: Data("iPhone companion is locked".utf8), pairRespMAC: pairRespMAC)
                 return
             } catch {
                 ConnectionDiagnosticsLog.shared.record(
@@ -450,7 +484,7 @@ public final class LocalPresenceServer: @unchecked Sendable {
                     level: .error,
                     "\(method) /v1/pbee/\(slotShort) -> 400 error=\(error.localizedDescription)"
                 )
-                sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data(error.localizedDescription.utf8))
+                sendResponse(connection: connection, status: 400, contentType: "text/plain", body: Data(error.localizedDescription.utf8), pairRespMAC: pairRespMAC)
                 return
             }
         }
@@ -466,7 +500,13 @@ public final class LocalPresenceServer: @unchecked Sendable {
         return path
     }
 
-    private func sendResponse(connection: NWConnection, status: Int, contentType: String, body: Data) {
+    private func sendResponse(
+        connection: NWConnection,
+        status: Int,
+        contentType: String,
+        body: Data,
+        pairRespMAC: String? = nil
+    ) {
         let reason: String = switch status {
         case 200: "OK"
         case 201: "Created"
@@ -477,7 +517,11 @@ public final class LocalPresenceServer: @unchecked Sendable {
         case 429: "Too Many Requests"
         default: "Internal Server Error"
         }
-        let header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        var header = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
+        if let pairRespMAC {
+            header += "X-Vahren-Pair-Resp: \(pairRespMAC)\r\n"
+        }
+        header += "\r\n"
         var packet = Data(header.utf8)
         packet.append(body)
         connection.send(content: packet, completion: .contentProcessed { _ in

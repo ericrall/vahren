@@ -206,6 +206,45 @@ pub fn compute_pair_auth_mac(
     hex::encode(h.finalize().as_bytes())
 }
 
+/// Computes the keyed-BLAKE3 server response proof (`X-Vahren-Pair-Resp`) proving the companion
+/// holds the shared 32-byte pairing secret (mutual LAN authentication).
+pub fn compute_pair_resp_mac(
+    auth_key: &[u8; 32],
+    method: &str,
+    path: &str,
+    ts_secs: u64,
+    req_mac_hex: &str,
+) -> String {
+    let canonical = format!(
+        "{}\n{}\n{}\n{}",
+        method.to_ascii_uppercase(),
+        path,
+        ts_secs,
+        req_mac_hex.trim().to_ascii_lowercase()
+    );
+    let mut h = blake3::Hasher::new_keyed(auth_key);
+    h.update(b"VAHREN-PAIR-RESP-v1|");
+    h.update(canonical.as_bytes());
+    hex::encode(h.finalize().as_bytes())
+}
+
+/// Verifies `X-Vahren-Pair-Resp` in constant time.
+pub fn verify_pair_resp_mac(
+    auth_key: &[u8; 32],
+    method: &str,
+    path: &str,
+    ts_secs: u64,
+    req_mac_hex: &str,
+    provided_hex: &str,
+) -> bool {
+    let expected = compute_pair_resp_mac(auth_key, method, path, ts_secs, req_mac_hex);
+    let provided = provided_hex.trim().to_ascii_lowercase();
+    if expected.len() != provided.len() {
+        return false;
+    }
+    bool::from(expected.as_bytes().ct_eq(provided.as_bytes()))
+}
+
 /// Verifies `X-Vahren-Pair-Auth` in constant time with a +/- `PAIR_AUTH_MAX_SKEW_SECS` replay window.
 pub fn verify_pair_auth_mac(
     auth_key: &[u8; 32],
@@ -619,6 +658,7 @@ fn http_exchange(
     if let Some(ct) = content_type {
         req.push_str(&format!("Content-Type: {ct}\r\n"));
     }
+    let mut expected_pair_challenge: Option<(u64, String)> = None;
     if let Some(key) = auth_key {
         let ts = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -626,6 +666,7 @@ fn http_exchange(
             .unwrap_or(0);
         let mac = compute_pair_auth_mac(key, method, &full_path, ts, body);
         req.push_str(&format!("X-Vahren-Pair-Ts: {ts}\r\nX-Vahren-Pair-Auth: {mac}\r\n"));
+        expected_pair_challenge = Some((ts, mac));
     }
     req.push_str("\r\n");
 
@@ -662,6 +703,38 @@ fn http_exchange(
         .nth(1)
         .and_then(|s| s.parse::<u16>().ok())
         .ok_or_else(|| format!("Malformed HTTP status line: {status_line}"))?;
+
+    // Enforce mutual authentication on successful (2xx) responses whenever a pairing auth key is set
+    // so an unauthenticated device on the same Wi-Fi cannot masquerade as the paired iPhone.
+    if (status_code == 200 || status_code == 201)
+        && let (Some(key), Some((ts, req_mac))) = (auth_key, expected_pair_challenge.as_ref())
+    {
+        let provided_resp = header_str.lines().skip(1).find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("x-vahren-pair-resp") {
+                Some(v.trim())
+            } else {
+                None
+            }
+        });
+        let verified = provided_resp
+            .map(|resp| verify_pair_resp_mac(key, method, &full_path, *ts, req_mac, resp))
+            .unwrap_or(false);
+        if !verified {
+            crate::diagnostics::record(
+                "pbee",
+                "error",
+                format!(
+                    "{method} {base_url} failed mutual X-Vahren-Pair-Resp verification (unauthenticated or mismatched peer)"
+                ),
+            );
+            return Err(
+                "Unauthenticated peer rejected: companion did not prove the shared Vahren pairing secret."
+                    .into(),
+            );
+        }
+    }
+
     let resp_body = Zeroizing::new(raw[header_end + 4..].to_vec());
     Ok((status_code, resp_body))
 }
@@ -917,5 +990,27 @@ Lookup Vahren Mac Key._vahren-pbee._tcp.local.
             b"hello-vahren-pbee",
             &mac,
         ));
+    }
+
+    #[test]
+    fn mutual_pair_resp_rejects_unauthenticated_lan_peer() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}",
+                );
+            }
+        });
+        let auth_key = [0x77u8; 32];
+        let url = format!("http://127.0.0.1:{}", addr.port());
+        assert!(
+            !probe_remote_presence_with_auth(&url, Some(&auth_key)),
+            "Authenticated Mac MUST reject an unauthenticated LAN peer lacking X-Vahren-Pair-Resp"
+        );
+        let _ = handle.join();
     }
 }

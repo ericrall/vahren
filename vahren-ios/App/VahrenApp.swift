@@ -25,6 +25,10 @@ struct VahrenApp: App {
         if ProcessInfo.processInfo.arguments.contains("--vahren-demo-screenshots") {
             let demoEngine = InMemoryVaultEngine()
             let demoStore = SanctuaryStore(engine: demoEngine)
+            if ProcessInfo.processInfo.arguments.contains("--vahren-demo-tab-mackey")
+                || ProcessInfo.processInfo.arguments.contains("--vahren-demo-locked-paired") {
+                demoStore.protectionLevel = .pairedPhone
+            }
             Task { @MainActor in
                 await demoStore.createSanctuary(passphrase: "demo-preview-pass")
                 demoStore.showLinkMacOnboardingSheet = false
@@ -50,7 +54,8 @@ struct VahrenApp: App {
                     demoStore.protectionLevel = .pairedPhone
                     await demoStore.startMacPresenceBridge(port: 18771)
                 }
-                if ProcessInfo.processInfo.arguments.contains("--vahren-demo-locked") {
+                if ProcessInfo.processInfo.arguments.contains("--vahren-demo-locked")
+                    || ProcessInfo.processInfo.arguments.contains("--vahren-demo-locked-paired") {
                     await demoStore.lock()
                 }
             }

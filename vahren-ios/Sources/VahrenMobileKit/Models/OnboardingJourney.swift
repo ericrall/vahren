@@ -10,6 +10,7 @@ public struct OnboardingJourney: Equatable, Sendable {
     public let hasBackup: Bool
     public let protectionLevel: ProtectionLevel
     public let isMacBridgeRunning: Bool
+    public let isMaxSecurityLinked: Bool
     public let hasHomeBox: Bool
     public let dismissedSafetyNudge: Bool
 
@@ -20,6 +21,7 @@ public struct OnboardingJourney: Equatable, Sendable {
         hasBackup: Bool,
         protectionLevel: ProtectionLevel,
         isMacBridgeRunning: Bool = false,
+        isMaxSecurityLinked: Bool = false,
         hasHomeBox: Bool,
         dismissedSafetyNudge: Bool
     ) {
@@ -29,6 +31,7 @@ public struct OnboardingJourney: Equatable, Sendable {
         self.hasBackup = hasBackup
         self.protectionLevel = protectionLevel
         self.isMacBridgeRunning = isMacBridgeRunning
+        self.isMaxSecurityLinked = isMaxSecurityLinked
         self.hasHomeBox = hasHomeBox
         self.dismissedSafetyNudge = dismissedSafetyNudge
     }
@@ -50,7 +53,7 @@ public struct OnboardingJourney: Equatable, Sendable {
     }
 
     public var showMacKeyTab: Bool {
-        protectionLevel == .pairedPhone || isMacBridgeRunning
+        protectionLevel == .pairedPhone || isMacBridgeRunning || isMaxSecurityLinked
     }
 
     public var showOpticalQRControls: Bool {

@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public enum ProtectionLevel: String, CaseIterable, Identifiable, Sendable {
     case everyday
@@ -75,6 +78,18 @@ public final class SanctuaryStore {
     public private(set) var presenceSlotCount = 0
     public private(set) var isMaxSecurityLinked = false
     public private(set) var companionServiceName: String?
+    public private(set) var lastMacHeartbeatAt: Date?
+    public private(set) var lastApprovalFeedback: String?
+    public var keepScreenAwakeOnDesk: Bool = UserDefaults.standard.object(forKey: "vahren.keepScreenAwakeOnDesk") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(keepScreenAwakeOnDesk, forKey: "vahren.keepScreenAwakeOnDesk")
+        }
+    }
+    public var isMacActivelyConnected: Bool {
+        guard isMacBridgeRunning, let last = lastMacHeartbeatAt else { return false }
+        return Date().timeIntervalSince(last) <= 12
+    }
+    private var approvalFeedbackClearTask: Task<Void, Never>?
     public var showLinkMacOnboardingSheet = false
     /// Assume-Spyware blast-radius defense: requires 1 physical tap on iPhone for each PBEE note
     /// share released to Mac (prevents root spyware on Mac from silently dumping all split notes).
@@ -147,6 +162,7 @@ public final class SanctuaryStore {
             hasBackup: icloudSyncEnabled || hasPassphrase,
             protectionLevel: protectionLevel,
             isMacBridgeRunning: isMacBridgeRunning,
+            isMaxSecurityLinked: isMaxSecurityLinked,
             hasHomeBox: !relayURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             dismissedSafetyNudge: dismissedSafetyNudge
         )
@@ -423,6 +439,10 @@ public final class SanctuaryStore {
         )
         isMaxSecurityLinked = false
         companionServiceName = nil
+        lastMacHeartbeatAt = nil
+        lastApprovalFeedback = nil
+        approvalFeedbackClearTask?.cancel()
+        approvalFeedbackClearTask = nil
         showLinkMacOnboardingSheet = false
         chatStreamTask?.cancel()
         chatStreamTask = nil
@@ -603,6 +623,11 @@ public final class SanctuaryStore {
                         await self?.refreshPresenceSlotCount()
                     }
                 },
+                onMacActivity: { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.lastMacHeartbeatAt = Date()
+                    }
+                },
                 approvalHandler: { [weak self] slotHex in
                     await self?.requestPerNoteApproval(slotHex: slotHex) ?? .denied
                 }
@@ -625,14 +650,34 @@ public final class SanctuaryStore {
         presenceServer.stop()
         isMacBridgeRunning = false
         macBridgeURL = nil
+        lastMacHeartbeatAt = nil
     }
 
     public func approvePendingPresenceRequest() {
+        #if canImport(UIKit)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+        showApprovalFeedback("Released 1 key half to your Mac")
         resolvePendingPresenceApproval(.approved)
     }
 
     public func denyPendingPresenceRequest() {
+        #if canImport(UIKit)
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        #endif
+        showApprovalFeedback("Blocked Mac request")
         resolvePendingPresenceApproval(.denied)
+    }
+
+    private func showApprovalFeedback(_ message: String) {
+        approvalFeedbackClearTask?.cancel()
+        lastApprovalFeedback = message
+        approvalFeedbackClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled {
+                self?.lastApprovalFeedback = nil
+            }
+        }
     }
 
     private func requestPerNoteApproval(slotHex: String) async -> PresenceApprovalDecision {
@@ -644,6 +689,9 @@ public final class SanctuaryStore {
         if pendingPresenceApproval != nil {
             return .busy
         }
+        #if canImport(UIKit)
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        #endif
         let prefix = String(slotHex.prefix(8))
         let req = PendingPresenceApproval(slotPrefix: prefix)
         pendingPresenceApproval = req
@@ -1012,6 +1060,11 @@ public final class SanctuaryStore {
                 onSlotChange: { [weak self] in
                     Task { @MainActor [weak self] in
                         await self?.refreshPresenceSlotCount()
+                    }
+                },
+                onMacActivity: { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.lastMacHeartbeatAt = Date()
                     }
                 },
                 approvalHandler: { [weak self] slotHex in

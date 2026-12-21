@@ -62,7 +62,7 @@ public struct SanctuaryRootView: View {
                     .onAppear {
                         if store.activeMode == .decoy && (selectedTab == 0 || selectedTab == 2) {
                             selectedTab = 1
-                        } else if !store.journey.showMacKeyTab && selectedTab == 2 {
+                        } else if !store.journey.showMacKeyTab && !store.isMaxSecurityLinked && selectedTab == 2 {
                             selectedTab = 0
                         }
                     }
@@ -106,53 +106,100 @@ public struct SanctuaryRootView: View {
             }
 
             // Assume-Spyware per-note Mac Key physical approval card (visible over any tab)
-            if store.pendingPresenceApproval != nil, store.isUnlocked {
-                VStack {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "hand.raised.shield.fill")
-                                .font(.title2)
-                                .foregroundStyle(SanctuaryTheme.vaultGold)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Mac Wants to Open 1 Note")
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text("Tap Approve only if you just clicked a protected note on your Mac.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        HStack(spacing: 10) {
-                            Button {
-                                store.approvePendingPresenceRequest()
-                            } label: {
-                                Label("Approve 1 Note", systemImage: "checkmark.circle.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(SanctuaryTheme.familySage)
-
-                            Button(role: .destructive) {
-                                store.denyPendingPresenceRequest()
-                            } label: {
-                                Label("Deny", systemImage: "xmark.circle.fill")
-                                    .font(.subheadline.weight(.semibold))
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.red)
-                        }
-                    }
-                    .padding(16)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .stroke(SanctuaryTheme.vaultGold.opacity(0.6), lineWidth: 1.5)
+            if let pending = store.pendingPresenceApproval, store.isUnlocked {
+                ZStack(alignment: .top) {
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.32), Color.black.opacity(0.08), Color.clear],
+                        startPoint: .top,
+                        endPoint: .center
                     )
-                    .shadow(radius: 16)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                    VStack {
+                        TimelineView(.periodic(from: pending.requestedAt, by: 1)) { ctx in
+                            let elapsed = max(0, ctx.date.timeIntervalSince(pending.requestedAt))
+                            let remaining = max(0, Int(ceil(25.0 - elapsed)))
+                            let progress = max(0, min(1, (25.0 - elapsed) / 25.0))
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "hand.raised.shield.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(SanctuaryTheme.vaultGold)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack {
+                                            Text("Mac Wants to Open 1 Protected Item")
+                                                .font(.headline)
+                                                .foregroundStyle(.primary)
+                                            Spacer(minLength: 4)
+                                            Text("\(remaining)s")
+                                                .font(.caption.monospacedDigit().weight(.semibold))
+                                                .foregroundStyle(remaining <= 6 ? .orange : .secondary)
+                                        }
+                                        Text("Tap Approve only if you just clicked a protected note or chat on your Mac.")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                ProgressView(value: progress)
+                                    .tint(remaining <= 6 ? .orange : SanctuaryTheme.vaultGold)
+                                HStack(spacing: 10) {
+                                    Button {
+                                        store.approvePendingPresenceRequest()
+                                    } label: {
+                                        Label("Approve", systemImage: "checkmark.circle.fill")
+                                            .font(.subheadline.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 6)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(SanctuaryTheme.familySage)
+
+                                    Button(role: .destructive) {
+                                        store.denyPendingPresenceRequest()
+                                    } label: {
+                                        Label("Deny", systemImage: "xmark.circle.fill")
+                                            .font(.subheadline.weight(.semibold))
+                                            .frame(maxWidth: .infinity)
+                                            .padding(.vertical, 6)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.red)
+                                }
+                            }
+                            .padding(16)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(SanctuaryTheme.vaultGold.opacity(0.7), lineWidth: 1.5)
+                            )
+                            .shadow(color: .black.opacity(0.24), radius: 20, y: 8)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 8)
+                        }
+                        Spacer()
+                    }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            } else if let feedback = store.lastApprovalFeedback, store.isUnlocked {
+                VStack {
+                    HStack(spacing: 8) {
+                        Image(systemName: feedback.contains("Blocked") ? "xmark.shield.fill" : "checkmark.shield.fill")
+                            .foregroundStyle(feedback.contains("Blocked") ? .red : SanctuaryTheme.familySage)
+                        Text(feedback)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke((feedback.contains("Blocked") ? Color.red : SanctuaryTheme.familySage).opacity(0.5), lineWidth: 1)
+                    )
+                    .shadow(radius: 8)
+                    .padding(.top, 10)
                     Spacer()
                 }
                 .transition(.move(edge: .top).combined(with: .opacity))
@@ -197,6 +244,7 @@ public struct SanctuaryRootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: store.pendingPresenceApproval?.id)
+        .animation(.easeInOut(duration: 0.2), value: store.lastApprovalFeedback)
         .sheet(isPresented: Binding(
             get: { store.isUnlocked && store.showLinkMacOnboardingSheet },
             set: { store.showLinkMacOnboardingSheet = $0 }

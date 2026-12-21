@@ -426,6 +426,7 @@ const state = {
   transferOffer: null,
   transferClaimed: false,
   openingRecordId: null,
+  openingChatId: null,
   showDiagnosticsPanel: false,
   diagnosticsEvents: [],
   diagnosticsReport: "",
@@ -1278,9 +1279,6 @@ async function openRecordOnDemand(recordId, isPbeeStub = false) {
     state.selectedId = null;
     state.openingRecordId = recordId;
     state.transientGuide = null;
-    if (isPbeeStub && isRemote) {
-      showToast("Waiting for you to tap Approve on your iPhone…", "info");
-    }
     render();
     try {
       const full = await invoke("open_record", {
@@ -1288,11 +1286,13 @@ async function openRecordOnDemand(recordId, isPbeeStub = false) {
         recordId,
       });
       state.openingRecordId = null;
+  state.openingChatId = null;
       loadRecordIntoEditor(full);
       await loadRecordSideData();
       render();
     } catch (err) {
       state.openingRecordId = null;
+  state.openingChatId = null;
       startNewDraft();
       showToast(String(err), "error");
       render();
@@ -2415,10 +2415,16 @@ function renderRealWorkspace() {
       <div class="main-col">
         <header class="aura-bar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <div class="status-chip ${auraClass}" id="auraPill">
+            <button type="button" class="status-chip ${auraClass}" id="auraPill" title="${esc(
+              s.paired_token_dir
+                ? s.token_dir_connected
+                  ? "Click to view Mac-iPhone connection & diagnostics"
+                  : "Click to reconnect your paired iPhone"
+                : "Click to view security & device protection settings"
+            )}">
               <span class="status-dot"></span>
               <span>${esc(auraLabel)}</span>
-            </div>
+            </button>
             ${
               s.paired_token_dir && isRemotePresence && !s.token_dir_connected
                 ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneTop" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect"}</button>`
@@ -2573,10 +2579,10 @@ function buildEntryListInnerHtml() {
           .map((stub) =>
             isConnected
               ? `
-          <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
-            <strong>${isRemotePresence ? "Protected Note · Click to Approve on iPhone" : "Protected Note · Click to Open"}</strong>
+          <button type="button" class="pbee-ready-card ${state.openingRecordId === stub.id ? "opening" : ""}" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
+            <strong>${svgIcon("shield", 14)}<span>${isRemotePresence ? "Protected Note · Tap iPhone to Open" : "Protected Note · Click to Open"}</span></strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:4px;">
-              ${state.openingRecordId === stub.id ? "Waiting for you to tap Approve on your iPhone…" : "Stays sealed until you click this note."}
+              ${state.openingRecordId === stub.id ? "Waiting for you to tap Approve on your iPhone…" : "Split 2-of-2 across Mac & iPhone. Click to unlock."}
             </div>
             <code class="proof-only">S_node: ${esc(stub.node_share_preview_hex)}…</code>
           </button>
@@ -2584,7 +2590,7 @@ function buildEntryListInnerHtml() {
               : isRemotePresence
                 ? `
           <button type="button" class="detached-card" data-open-pbee-id="${esc(stub.id)}" style="width:100%;text-align:left;cursor:pointer;">
-            <strong>${isProof ? "Tier-0 Sealed · iPhone Away" : "2-of-2 Split Note · Click to Reconnect iPhone"}</strong>
+            <strong>${svgIcon("lock", 14)}<span>${isProof ? "Tier-0 Sealed · iPhone Away" : "2-of-2 Note · iPhone Away"}</span></strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
               ${state.openingRecordId === stub.id ? "Reconnecting to your iPhone…" : "Open Vahren on your iPhone on the same Wi-Fi, then click to unlock."}
             </div>
@@ -2593,7 +2599,7 @@ function buildEntryListInnerHtml() {
         `
                 : `
           <div class="detached-card">
-            <strong>${isProof ? "Tier-0 Sealed · Second Half Offline" : "Locked on USB Key"}</strong>
+            <strong>${svgIcon("lock", 14)}<span>${isProof ? "Tier-0 Sealed · Second Half Offline" : "Locked on USB Key"}</span></strong>
             <div style="font-size:12px;color:var(--text-secondary);margin-bottom:6px;">
               Plug in your paired USB drive to view this entry.
             </div>
@@ -2979,7 +2985,7 @@ function renderJournalSplit() {
           ${
             j.showTrashTab
               ? `<div class="sub-tabs" role="tablist">
-                   <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" style="min-height:36px;" data-subview="active">Notes (${state.records.length})</button>
+                   <button type="button" class="sub-tab ${!inTrash ? "active" : ""}" style="min-height:36px;" data-subview="active">Notes (${state.records.length + state.detachedPbee.length})</button>
                    <button type="button" class="sub-tab ${inTrash ? "active" : ""}" style="min-height:36px;" data-subview="trash">Trash (${state.trashedRecords.length})</button>
                  </div>`
               : ""
@@ -3027,8 +3033,12 @@ function renderJournalSplit() {
 
           ${
             state.openingRecordId
-              ? `<div class="mono-box" style="margin-bottom:12px;border-color:rgba(212,175,55,0.5);">
-                   <strong>Waiting for your tap…</strong> Tap <strong>Approve 1 Note</strong> on your iPhone to open this note.
+              ? `<div class="pbee-waiting-banner" style="margin-bottom:14px;">
+                   <span class="wait-icon">${svgIcon("shield", 18)}</span>
+                   <div>
+                     <strong>Waiting for your iPhone…</strong>
+                     <div style="margin-top:2px;color:var(--text-secondary);">Tap <strong>Approve</strong> on your iPhone to release the second key half and open this note.</div>
+                   </div>
                  </div>`
               : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
                 ? `<div class="mono-box" style="margin-bottom:12px;">
@@ -3256,22 +3266,26 @@ function renderChatWorkspace() {
     : visibleThreads
         .map((t) => {
           const isActive = active && active.id === t.id ? "active" : "";
+          const isOpening = state.openingChatId === t.id;
           const isSealed = Boolean(t.pbee_sealed);
-          const preview = highIsolation
-            ? isSealed
-              ? "Click to unlock with iPhone"
-              : "Click to open"
-            : t.preview || "New conversation";
+          const preview = isOpening
+            ? "Waiting for you to tap Approve on your iPhone…"
+            : highIsolation
+              ? isSealed
+                ? "Tap Approve on iPhone to unlock"
+                : "Click to open"
+              : t.preview || "New conversation";
+          const metaDate = t.updated_at > 0 ? fmtDate(t.updated_at) : "Tap iPhone to unlock";
           return `
-            <div class="entry-card ${isActive}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
+            <div class="entry-card ${isActive} ${isOpening ? "pbee-ready-card opening" : ""}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
               <div class="chat-thread-card-head">
                 <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
                 <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">${svgIcon("close", 13)}</button>
               </div>
               <div class="entry-card-preview">${esc(preview)}</div>
               <div class="entry-card-meta">
-                <span>${esc(fmtDate(t.updated_at))}</span>
-                ${isSealed ? `<span class="nav-tag emerald" style="font-size:10px;padding:1px 6px;">2-of-2</span>` : ""}
+                <span>${esc(metaDate)}</span>
+                ${isSealed ? `<span class="nav-tag gold" style="font-size:10px;padding:1px 6px;">2-of-2</span>` : ""}
               </div>
             </div>
           `;
@@ -3318,7 +3332,19 @@ function renderChatWorkspace() {
     !afAvailable && !localReady && installedChatModels.length === 0 && !isDownloading && state.chatTier !== "home_box_lan";
 
   let messagesHtml = "";
-  if (messages.length === 0 && !state.chatStreaming) {
+  if (state.openingChatId) {
+    messagesHtml = `
+      <div class="chat-empty-minimal">
+        <div class="pbee-waiting-banner" style="max-width:460px;text-align:left;">
+          <span class="wait-icon">${svgIcon("shield", 20)}</span>
+          <div>
+            <strong>Waiting for your iPhone…</strong>
+            <div style="margin-top:3px;color:var(--text-secondary);">Tap <strong>Approve</strong> on your iPhone to release the second key half and open this 2-of-2 chat.</div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (messages.length === 0 && !state.chatStreaming) {
     const setupBlock = needsFirstModelSetup
       ? `<div class="chat-setup-card">
            <strong style="display:block;font-size:14.5px;margin-bottom:4px;">Enable Offline AI</strong>
@@ -3863,20 +3889,42 @@ function bindChatWorkspaceEvents() {
   document.querySelectorAll("[data-chat-id]").forEach((card) => {
     const openThisChat = async () => {
       const tid = card.getAttribute("data-chat-id");
-      if (!tid || state.chatStreaming) return;
+      if (!tid || state.chatStreaming || state.openingChatId) return;
+      const summary = state.chatThreads.find((t) => t.id === tid);
+      const isSealed = Boolean(summary && summary.pbee_sealed);
+      const isRemote = Boolean(state.status && state.status.presence_kind === "remote");
+      if (isSealed && isRemote && state.status && !state.status.token_dir_connected) {
+        showToast("Looking for your paired iPhone on Wi-Fi…", "info");
+        const ok = await runReconnectPairedPhone({ silent: true });
+        if (!ok) {
+          showToast(
+            "Could not reach your paired iPhone. Open Vahren on your iPhone on the same Wi-Fi, then click this chat again.",
+            "error"
+          );
+          return;
+        }
+      }
       try {
         state.ephemeralChatMode = false;
         state.ephemeralMessages = [];
         state.ephemeralUseMemory = false;
         state.ephemeralPinnedIds = [];
+        if (isSealed) {
+          state.activeChatThread = null;
+          state.openingChatId = tid;
+          render();
+        }
         state.activeChatThread = await invoke("open_chat_thread", { threadId: tid });
+        state.openingChatId = null;
         skipNextChatScrollRestore = true;
         if (state.attachableNotes.length === 0) {
           state.attachableNotes = await invoke("list_attachable_vault_notes").catch(() => []);
         }
         render();
       } catch (err) {
+        state.openingChatId = null;
         showToast(String(err), "error");
+        render();
       }
     };
     card.addEventListener("click", (e) => {
@@ -4718,7 +4766,7 @@ function renderSettingsPanel() {
             </div>
           </div>
 
-          <div class="card">
+          <div class="card" id="pairedPhoneCard">
             <h3>Extra Device Protection (Optional)</h3>
             <p style="font-size:12.5px;color:var(--text-secondary);margin-top:0;"><strong>Do I need this?</strong> Most people stay on <strong>Everyday</strong>. Pick Paired Phone or Offline Phone only if you want your iPhone to physically approve opening each note.</p>
             <div class="mode-switch" role="group" aria-label="Protection level" style="margin-bottom:12px;display:inline-flex;">
@@ -4736,6 +4784,7 @@ function renderSettingsPanel() {
                    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
                      <button type="button" class="btn btn-gold btn-sm" id="btnStartOnboardingPhoneLinkSettings" ${state.busy ? "disabled" : ""}>Link iPhone with 1-Scan QR (Max Security)</button>
                      <button type="button" class="btn btn-sm" id="btnScanCompanionsTop" ${state.scanningCompanions || state.busy ? "disabled" : ""}>${state.scanningCompanions ? "Looking for iPhone…" : "Find Nearby iPhone"}</button>
+                     ${s.paired_token_dir && s.presence_kind === "remote" && s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnTestPhonePing" ${state.busy ? "disabled" : ""}>Test Connection</button>` : ""}
                      ${s.paired_token_dir && s.presence_kind === "remote" && !s.token_dir_connected ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneSettings" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect iPhone"}</button>` : ""}
                      ${s.paired_token_dir && s.token_dir_connected && (s.pending_pbee_upgrade_count || 0) > 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeSettings" ${state.upgradingPendingPbee ? "disabled" : ""}>Upgrade ${s.pending_pbee_upgrade_count} Local Item${s.pending_pbee_upgrade_count === 1 ? "" : "s"}</button>` : ""}
                      <button type="button" class="btn btn-sm" id="btnPairToken">Pair USB Folder…</button>
@@ -6530,6 +6579,38 @@ function bindWorkspaceEvents() {
 
   document.getElementById("btnReconnectPhoneTop")?.addEventListener("click", () => runReconnectPairedPhone());
   document.getElementById("btnReconnectPhoneSettings")?.addEventListener("click", () => runReconnectPairedPhone());
+  document.getElementById("auraPill")?.addEventListener("click", async () => {
+    const s = state.status;
+    if (!s || s.mode !== "real") return;
+    if (s.paired_token_dir && s.presence_kind === "remote" && !s.token_dir_connected) {
+      await runReconnectPairedPhone();
+      return;
+    }
+    state.activeTab = "settings";
+    state.settingsPage = "advanced";
+    state.protectionTab = s.paired_token_dir ? "paired" : "everyday";
+    render();
+    requestAnimationFrame(() => {
+      document.getElementById("pairedPhoneCard")?.scrollIntoView({ behavior: "instant", block: "start" });
+    });
+  });
+
+  document.getElementById("btnTestPhonePing")?.addEventListener("click", async () => {
+    const started = performance.now();
+    try {
+      const fresh = await invoke("vault_status");
+      const elapsed = Math.max(1, Math.round(performance.now() - started));
+      state.status = fresh;
+      if (fresh.token_dir_connected) {
+        showToast(`iPhone responded in ${elapsed} ms. Signed local link verified.`, "success");
+      } else {
+        showToast("iPhone did not answer. Open Vahren on your iPhone on the same Wi-Fi, then click Reconnect.", "error");
+      }
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
+    }
+  });
 
   const refreshDiagnosticsPanel = async () => {
     try {
@@ -8364,6 +8445,7 @@ function scrubAllSensitiveUiState() {
   state.authError = "";
   state.authNotice = "";
   state.openingRecordId = null;
+  state.openingChatId = null;
   stopAirgapTimer();
   stopNoteQrTimer();
   stopOpticalCamera();
@@ -8470,7 +8552,7 @@ setInterval(async () => {
     await lockNow(`Locked automatically after ${mins} minutes of inactivity.`, false);
     return;
   }
-  if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId) {
+  if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId && !state.openingChatId) {
     try {
       const fresh = await invoke("vault_status");
       if (fresh.token_dir_connected !== state.status.token_dir_connected) {

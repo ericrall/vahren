@@ -1347,7 +1347,7 @@ impl SanctuaryVault {
             if stub.id.starts_with(crate::chat::CHAT_RECORD_ID_PREFIX) {
                 active.push(ChatThreadSummary {
                     id: stub.id.clone(),
-                    title: "Protected Chat (Locked to iPhone)".to_string(),
+                    title: "Protected Chat".to_string(),
                     created_at: 0,
                     updated_at: 0,
                     message_count: 0,
@@ -1377,10 +1377,22 @@ impl SanctuaryVault {
         {
             return Ok(cached.clone());
         }
-        let rec = self
+        let rec = match self
             .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-            .ok_or_else(|| "Chat thread not found.".to_string())?;
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)
+        {
+            Ok(Some(r)) => r,
+            Ok(None) => return Err("Chat thread not found.".to_string()),
+            Err(err)
+                if err.contains("Remote presence endpoint unreachable")
+                    && self.try_auto_reconnect_remote_presence(keys) =>
+            {
+                self.store
+                    .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+                    .ok_or_else(|| "Chat thread not found.".to_string())?
+            }
+            Err(err) => return Err(err),
+        };
         if rec.pbee_sealed
             && let Ok(mut leases) = self.active_chat_leases.lock()
         {
@@ -1405,7 +1417,7 @@ impl SanctuaryVault {
             .presence_target()
             .map(|t| t.is_connected())
             .unwrap_or(false);
-        if connected {
+        if connected || self.try_auto_reconnect_remote_presence(keys) {
             Ok((true, false))
         } else if allow_local_fallback && !existing_pbee {
             Ok((false, true))
@@ -1862,10 +1874,22 @@ impl SanctuaryVault {
         message_id: &str,
     ) -> Result<JournalRecord, String> {
         let keys = self.require_real_keys()?;
-        let rec = self
+        let rec = match self
             .store
-            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
-            .ok_or_else(|| "Chat thread not found.".to_string())?;
+            .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)
+        {
+            Ok(Some(r)) => r,
+            Ok(None) => return Err("Chat thread not found.".to_string()),
+            Err(err)
+                if err.contains("Remote presence endpoint unreachable")
+                    && self.try_auto_reconnect_remote_presence(keys) =>
+            {
+                self.store
+                    .load_single_record(keys, CHAMBER_INNER_HEARTH, thread_id)?
+                    .ok_or_else(|| "Chat thread not found.".to_string())?
+            }
+            Err(err) => return Err(err),
+        };
         let payload = decode_chat_thread_body(&rec.body)
             .ok_or_else(|| "Selected record is not a chat thread.".to_string())?;
         let msg = payload
@@ -3526,16 +3550,32 @@ mod tests {
                             let _ = stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 12\r\nConnection: close\r\n\r\nUnauthorized");
                             continue;
                         }
+                        let resp_mac = crate::pbee_remote::compute_pair_resp_mac(
+                            &auth_key,
+                            &method,
+                            &path,
+                            pair_ts.unwrap(),
+                            pair_mac.as_deref().unwrap(),
+                        );
                         if method == "GET" && path == "/v1/health" {
-                            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}");
+                            let hdr = format!(
+                                "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nX-Vahren-Pair-Resp: {resp_mac}\r\nConnection: close\r\n\r\n{{\"ok\":true}}"
+                            );
+                            let _ = stream.write_all(hdr.as_bytes());
                         } else if let Some(slot) = path.strip_prefix("/v1/pbee/") {
                             if method == "PUT" {
                                 bg_slots.lock().unwrap().insert(slot.to_string(), body.to_vec());
-                                let _ = stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                                let hdr = format!(
+                                    "HTTP/1.1 201 Created\r\nContent-Length: 2\r\nX-Vahren-Pair-Resp: {resp_mac}\r\nConnection: close\r\n\r\nOK"
+                                );
+                                let _ = stream.write_all(hdr.as_bytes());
                             } else if method == "GET" {
                                 bg_hits.fetch_add(1, Ordering::SeqCst);
                                 if let Some(val) = bg_slots.lock().unwrap().get(slot).cloned() {
-                                    let hdr = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", val.len());
+                                    let hdr = format!(
+                                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nX-Vahren-Pair-Resp: {resp_mac}\r\nConnection: close\r\n\r\n",
+                                        val.len()
+                                    );
                                     let _ = stream.write_all(hdr.as_bytes());
                                     let _ = stream.write_all(&val);
                                 } else {
@@ -3543,7 +3583,10 @@ mod tests {
                                 }
                             } else if method == "DELETE" {
                                 bg_slots.lock().unwrap().remove(slot);
-                                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK");
+                                let hdr = format!(
+                                    "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nX-Vahren-Pair-Resp: {resp_mac}\r\nConnection: close\r\n\r\nOK"
+                                );
+                                let _ = stream.write_all(hdr.as_bytes());
                             }
                         } else {
                             let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found");
