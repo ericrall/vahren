@@ -11,6 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 DEPLOYED_HTML = [
     ROOT / "site/index.html",
+    ROOT / "site/media/index.html",
     ROOT / "site/security/index.html",
     ROOT / "site/blog/index.html",
     ROOT / "site/blog/ram-only-ai-and-pinned-weights-in-rust/index.html",
