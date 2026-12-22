@@ -1071,17 +1071,18 @@ button.status-chip.detached {
 .modal-head h2 { margin: 0; font-family: var(--font-serif); font-size: 22px; }
 .modal-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
 
-/* Toast (macOS-native top-right beneath topbar so it never covers composer or footer controls) */
-.toast-root { position: fixed; top: 58px; right: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+/* Toast (bottom-right above composer height so it never covers Chat toolbar or Send button) */
+.toast-root { position: fixed; bottom: 76px; right: 20px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: 400px; pointer-events: none; }
 .toast {
+  pointer-events: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: 12px;
   padding: 12px 16px;
   font-size: 13.5px;
   color: var(--text-primary);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
-  max-width: 440px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  max-width: 400px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1461,6 +1462,63 @@ button.status-chip.detached {
   white-space: nowrap;
   padding: 0 6px;
 }
+.chat-engine-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition), border-color var(--transition), color var(--transition);
+}
+.chat-engine-btn:hover,
+.chat-engine-btn[aria-expanded="true"] {
+  background: var(--bg-hover);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+.link-phone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  padding: 0 4px 0 10px;
+  min-height: 28px;
+}
+.link-phone-chip-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  padding: 2px 4px 2px 0;
+}
+.link-phone-chip-btn:hover { color: var(--text-primary); }
+.link-phone-chip-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+}
+.link-phone-chip-dismiss:hover { background: var(--bg-hover); color: var(--text-primary); }
 .chat-readiness-strip {
   display: flex;
   flex-wrap: wrap;
@@ -1761,16 +1819,17 @@ body[data-theme="paper"] .chat-msg-row.assistant .chat-bubble {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  gap: 14px;
+  justify-content: space-between;
+  gap: 12px 16px;
   padding: 10px 22px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   font-size: 13px;
   color: var(--text-secondary);
 }
+.nudge-bar > span { flex: 1; min-width: 240px; line-height: 1.45; }
 .nudge-bar strong { color: var(--text-primary); font-weight: 600; }
-.nudge-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nudge-actions { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; flex-shrink: 0; }
 
 /* Lightweight Popover Menu */
 .popover-anchor { position: relative; display: inline-flex; }

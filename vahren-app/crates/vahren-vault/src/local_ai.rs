@@ -966,19 +966,34 @@ pub struct AppleFoundationStatus {
 /// Probes the bundled `vahren-apple-ai` helper for native macOS 26+ Apple On-Device Foundation Models
 /// (strictly `SystemLanguageModel.default`, zero cloud, zero bytes downloaded).
 pub fn probe_macos_apple_foundation() -> AppleFoundationStatus {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<Option<(std::time::Instant, AppleFoundationStatus)>>,
+    > = std::sync::OnceLock::new();
+    let lock = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Ok(guard) = lock.lock()
+        && let Some((at, ref cached)) = *guard
+        && (cached.available || at.elapsed() <= Duration::from_secs(60))
+    {
+        return cached.clone();
+    }
+
     let Some(bin) = crate::local_models::find_helper_binary("vahren-apple-ai") else {
-        return AppleFoundationStatus {
+        let status = AppleFoundationStatus {
             available: false,
             detail: "Apple On-Device Model helper is available in the bundled macOS app on macOS 26+."
                 .into(),
         };
+        if let Ok(mut guard) = lock.lock() {
+            *guard = Some((std::time::Instant::now(), status.clone()));
+        }
+        return status;
     };
     let output = std::process::Command::new(bin)
         .arg("status")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
         .output();
-    match output {
+    let status = match output {
         Ok(out) if out.status.success() => {
             serde_json::from_slice::<AppleFoundationStatus>(&out.stdout).unwrap_or(
                 AppleFoundationStatus {
@@ -991,7 +1006,11 @@ pub fn probe_macos_apple_foundation() -> AppleFoundationStatus {
             available: false,
             detail: "Apple On-Device Model is unavailable on this macOS version.".into(),
         },
+    };
+    if let Ok(mut guard) = lock.lock() {
+        *guard = Some((std::time::Instant::now(), status.clone()));
     }
+    status
 }
 
 /// Streams a private multi-turn chat reply directly from macOS 26+ Apple On-Device Foundation Models

@@ -387,6 +387,9 @@ const state = {
   upgradingPendingPbee: false,
   dismissedBackupBanner: loadBoolPref("vahren_dismissed_safety_nudge", false),
   dismissedPhoneBackupGuardrail: loadBoolPref("vahren_dismissed_phone_backup_guardrail", false),
+  dismissedLinkIphoneChip: loadBoolPref("vahren_dismissed_link_iphone_chip", false),
+  clearOnBlur: loadBoolPref("vahren_clear_on_blur", false),
+  notifiedMacLocalQueueThisSession: false,
   updater: null,
   inlineRecoveryKit: null,
   records: [],
@@ -474,6 +477,16 @@ let sessionEpoch = 0;
 let draftRevision = 0;
 let saveInFlightPromise = null;
 let skipNextChatScrollRestore = false;
+let tabSwitchSeq = 0;
+
+function isPhoneProtectionActive(s = state.status) {
+  return Boolean(
+    s &&
+      s.mode === "real" &&
+      s.paired_token_dir &&
+      (s.default_pbee_split || s.high_isolation_mode)
+  );
+}
 
 // Primary navigation: Chat and Vault at top; Settings & Lock anchored cleanly at bottom.
 const REAL_TABS = [
@@ -863,9 +876,10 @@ function syncBodyAura() {
     return;
   }
   document.body.setAttribute("data-mode", state.uiMode);
-  if (s.paired_token_dir && s.token_dir_connected) {
+  const phoneActive = isPhoneProtectionActive(s);
+  if (phoneActive && s.token_dir_connected) {
     document.body.setAttribute("data-aura", "pbee");
-  } else if (s.paired_token_dir && !s.token_dir_connected) {
+  } else if (phoneActive && !s.token_dir_connected) {
     document.body.setAttribute("data-aura", "detached");
   } else {
     document.body.setAttribute("data-aura", "local");
@@ -993,25 +1007,54 @@ async function flushSaveSilent() {
       return true;
     } catch (err) {
       if (myEpoch === sessionEpoch) {
-        updateSaveIndicator("Could not save", "dirty");
-        if (isIphoneOfflineChoiceError(err)) {
-          openIphoneOfflineChoiceModal(
-            async () => {
-              state.draftUsePbee = false;
-              state.dirty = true;
-              await flushSaveSilent();
-              render();
-              showToast("Saved locally on Mac. Ready to upgrade to 2-of-2 once your iPhone is back.", "info");
-            },
-            async () => {
-              state.dirty = true;
-              await flushSaveSilent();
-              render();
+        if (isIphoneOfflineChoiceError(err) && myUsePbee) {
+          // Seamless Mac-alone fallback: never interrupt typing with a blocking modal.
+          // Save privately on this Mac and auto-queue for 2-of-2 upgrade when iPhone returns.
+          try {
+            state.draftUsePbee = false;
+            const savedLocal = await invoke("save_entry", {
+              chamber: myChamber,
+              existingId: myExistingId,
+              title: myTitle,
+              body: myBody,
+              usePbee: false,
+              tags: myTags,
+              createdAtOverride: myDateEpoch,
+            });
+            if (myEpoch !== sessionEpoch || !state.status || !state.status.unlocked) {
+              return true;
             }
-          );
-        } else {
-          showToast(String(err), "error");
+            if (!state.selectedId || state.selectedId === myExistingId) {
+              state.selectedId = savedLocal.id;
+            }
+            if (draftRevision === myRev) {
+              state.dirty = false;
+            }
+            const res = await invoke("list_chamber", { chamber: myChamber });
+            if (state.activeTab === myChamber) {
+              state.records = (res.records || []).filter((r) => !isChatRecord(r));
+              state.trashedRecords = (res.trashed_records || []).filter((r) => !isChatRecord(r));
+              state.detachedPbee = (res.detached_pbee_records || []).filter(
+                (stub) => !(stub && String(stub.id || "").startsWith("chat-"))
+              );
+              updateListScrollOnly();
+            }
+            state.status = await invoke("vault_status").catch(() => state.status);
+            updateSaveIndicator(draftRevision === myRev ? "Saved on Mac" : "Saving…", draftRevision === myRev ? "saved" : "dirty");
+            scheduleIcloudSync();
+            if (!state.notifiedMacLocalQueueThisSession) {
+              state.notifiedMacLocalQueueThisSession = true;
+              showToast("iPhone away: saved privately on this Mac. You can split items 2-of-2 once your iPhone reconnects.", "info");
+            }
+            return true;
+          } catch (fallbackErr) {
+            updateSaveIndicator("Could not save", "dirty");
+            showToast(String(fallbackErr), "error");
+            return false;
+          }
         }
+        updateSaveIndicator("Could not save", "dirty");
+        showToast(String(err), "error");
       }
       return false;
     } finally {
@@ -1169,48 +1212,75 @@ async function refreshStatusAndView() {
     }
     if (state.activeTab === "chat" && state.status.mode === "real") {
       await loadChatThreads({ keepActive: true, autoSelectFirst: true });
-      invoke("list_attachable_vault_notes")
-        .then((notes) => {
-          state.attachableNotes = notes || [];
-          if (state.activeTab === "chat") render();
-        })
-        .catch(() => {});
     } else if (isJournalTab(state.activeTab)) {
       await loadActiveChamber();
     }
+    syncBodyAura();
+    render();
+
+    // Coalesce secondary probes into ONE background batch so unlocking never triggers
+    // 3 staggered full-page DOM wipes while the user starts typing.
     if (state.status.mode === "real") {
+      const myEpoch = sessionEpoch;
+      const tasks = [];
+      if (state.activeTab === "chat") {
+        tasks.push(
+          invoke("list_attachable_vault_notes")
+            .then((notes) => {
+              state.attachableNotes = notes || [];
+              return true;
+            })
+            .catch(() => false)
+        );
+      }
       if (!state.aiStatus) {
-        invoke("probe_local_ai")
-          .then((res) => {
-            state.aiStatus = res;
-            syncDefaultChatTier();
-            if (state.activeTab === "chat" || state.activeTab === "settings") render();
-          })
-          .catch(() => {});
+        tasks.push(
+          invoke("probe_local_ai")
+            .then((res) => {
+              state.aiStatus = res;
+              return true;
+            })
+            .catch(() => false)
+        );
       }
       if (!state.localModels) {
-        invoke("local_models_status")
-          .then((res) => {
-            state.localModels = res;
-            syncDefaultChatTier();
-            if (state.activeTab === "chat" || state.activeTab === "settings") render();
-          })
-          .catch(() => {});
+        tasks.push(
+          invoke("local_models_status")
+            .then((res) => {
+              state.localModels = res;
+              return true;
+            })
+            .catch(() => false)
+        );
       }
       if (!state.syncConfig) {
-        invoke("get_sync_config")
-          .then((cfg) => {
-            state.syncConfig = cfg;
-            if (cfg && cfg.relay_url && !state.syncRelayDraft) {
-              state.syncRelayDraft = cfg.relay_url;
-            }
-          })
-          .catch(() => {});
+        tasks.push(
+          invoke("get_sync_config")
+            .then((cfg) => {
+              state.syncConfig = cfg;
+              if (cfg && cfg.relay_url && !state.syncRelayDraft) {
+                state.syncRelayDraft = cfg.relay_url;
+              }
+              return false;
+            })
+            .catch(() => false)
+        );
+      }
+      if (tasks.length > 0) {
+        Promise.allSettled(tasks).then((results) => {
+          if (myEpoch !== sessionEpoch || !state.status || !state.status.unlocked) return;
+          syncDefaultChatTier();
+          const needsRepaint = results.some((r) => r.status === "fulfilled" && r.value === true);
+          if (needsRepaint && (state.activeTab === "chat" || state.activeTab === "settings")) {
+            render();
+          }
+        });
+      }
+      if (state.status.icloud_folder_path) {
+        runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
       }
     }
-    if (state.status.mode === "real" && state.status.icloud_folder_path) {
-      runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
-    }
+    return;
   }
   syncBodyAura();
   render();
@@ -1357,11 +1427,7 @@ function startNewDraft() {
   state.draftDateStr = epochToDateInput(null);
   state.draftUsePbee =
     state.activeTab === "inner-hearth" &&
-    Boolean(
-      state.status &&
-        (state.status.token_dir_connected ||
-          (state.status.default_pbee_split && state.status.paired_token_dir))
-    );
+    Boolean(state.status && state.status.token_dir_connected);
   state.dirty = false;
   state.saveStatusText = "";
   state.attachments = [];
@@ -2421,30 +2487,29 @@ function renderRealWorkspace() {
   const isProof = state.uiMode === "proof";
   let auraClass = "local";
   const isRemotePresence = s.presence_kind === "remote";
+  const phoneActive = isPhoneProtectionActive(s);
   const isMaxSecurityPaired = Boolean(s.default_pbee_split && s.paired_token_dir);
   const pendingUpgradeCount = Number(s.pending_pbee_upgrade_count || 0);
   let auraLabel = isProof ? "Offline · XChaCha20-Poly1305" : "Offline";
-  if (s.paired_token_dir && s.token_dir_connected) {
+  if (phoneActive && s.token_dir_connected) {
     auraClass = "pbee";
     auraLabel = isMaxSecurityPaired
       ? isProof
         ? "Max Security · 2-of-2 PBEE + BLAKE3"
-        : "Max Security · iPhone Linked"
+        : "iPhone Linked"
       : isProof
         ? "Home Box Connected · Tier-0 PBEE"
         : isRemotePresence
           ? "Paired Phone Connected"
           : "USB Key Connected";
-  } else if (s.paired_token_dir && !s.token_dir_connected) {
-    auraClass = "detached";
+  } else if (phoneActive && !s.token_dir_connected) {
+    auraClass = "local";
     auraLabel = isMaxSecurityPaired
-      ? isProof
-        ? "iPhone Away · 2-of-2 Sealed"
-        : "iPhone Away"
+      ? "Mac Local · iPhone Away"
       : isProof
-        ? "Presence Offline · Tier-0 Sealed"
+        ? "Mac Local · Presence Offline"
         : isRemotePresence
-          ? "Paired Phone Offline"
+          ? "Mac Local · Phone Offline"
           : "USB Key Unplugged";
   }
   if (s.icloud_folder_path) {
@@ -2454,11 +2519,34 @@ function renderRealWorkspace() {
   const showPhoneBackupGuardrail = Boolean(
     s.mode === "real" &&
       s.default_pbee_split &&
+      s.token_dir_connected &&
       !s.has_recovery_kit &&
       !state.dismissedPhoneBackupGuardrail &&
       ((s.pbee_record_count || 0) >= 1 || j.hasAnyContent) &&
       state.activeTab !== "settings"
   );
+  const auraPhonePopoverHtml =
+    state.openPopover === "aura-phone" && phoneActive && isRemotePresence && !s.token_dir_connected
+      ? `<div class="popover-menu down" role="menu" style="left:0;right:auto;min-width:252px;">
+           <button type="button" class="popover-item" id="btnReconnectPhoneTop" role="menuitem" ${state.reconnectingPhone ? "disabled" : ""}>
+             <span class="popover-item-left">${svgIcon("shield", 15)}<span>${state.reconnectingPhone ? "Reconnecting to iPhone…" : "Reconnect iPhone"}</span></span>
+           </button>
+           <button type="button" class="popover-item" id="btnSwitchEverydayFromTop" role="menuitem">
+             <span class="popover-item-left">${svgIcon("lock", 15)}<span>Everyday Mode (Mac Only)</span></span>
+           </button>
+           <div class="popover-sep"></div>
+           <button type="button" class="popover-item" id="btnOpenPairedSettingsTop" role="menuitem">
+             <span class="popover-item-left">${svgIcon("settings", 15)}<span>Paired Phone Settings…</span></span>
+           </button>
+         </div>`
+      : "";
+  const optionalLinkChipHtml =
+    !s.paired_token_dir && !state.dismissedLinkIphoneChip
+      ? `<span class="link-phone-chip">
+           <button type="button" class="link-phone-chip-btn" id="btnLinkIphoneTop" title="Optionally link your iPhone for 2-of-2 Max Security">Link iPhone</button>
+           <button type="button" class="link-phone-chip-dismiss" id="btnDismissLinkIphoneTop" title="Hide this option (always available in Settings)" aria-label="Hide Link iPhone">${svgIcon("close", 12)}</button>
+         </span>`
+      : "";
 
   const navHtml = REAL_TABS.map((t) => {
     const active = state.activeTab === t.id ? "active" : "";
@@ -2512,23 +2600,22 @@ function renderRealWorkspace() {
       <div class="main-col">
         <header class="aura-bar">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="status-chip ${auraClass}" id="auraPill" title="${esc(
-              s.paired_token_dir
-                ? s.token_dir_connected
-                  ? "Click to view Mac-iPhone connection & diagnostics"
-                  : "Click to reconnect your paired iPhone"
-                : "Click to view security & device protection settings"
-            )}">
-              <span class="status-dot"></span>
-              <span>${esc(auraLabel)}</span>
-            </button>
+            <div class="popover-anchor">
+              <button type="button" class="status-chip ${auraClass}" id="auraPill" title="${esc(
+                phoneActive
+                  ? s.token_dir_connected
+                    ? "Click to view Mac-iPhone connection & diagnostics"
+                    : "Saving privately on this Mac. Click to reconnect your iPhone or switch to Everyday mode."
+                  : "Click to view security & device protection settings"
+              )}">
+                <span class="status-dot"></span>
+                <span>${esc(auraLabel)}</span>
+              </button>
+              ${auraPhonePopoverHtml}
+            </div>
+            ${optionalLinkChipHtml}
             ${
-              s.paired_token_dir && isRemotePresence && !s.token_dir_connected
-                ? `<button type="button" class="btn btn-sm" id="btnReconnectPhoneTop" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.reconnectingPhone ? "disabled" : ""}>${state.reconnectingPhone ? "Reconnecting…" : "Reconnect"}</button>`
-                : ""
-            }
-            ${
-              s.paired_token_dir && s.token_dir_connected && pendingUpgradeCount > 0
+              phoneActive && s.token_dir_connected && pendingUpgradeCount > 0
                 ? `<button type="button" class="btn btn-gold btn-sm" id="btnUpgradePendingPbeeTop" title="Split these local items 2-of-2 across your Mac and iPhone" style="min-height:30px;padding:0 10px;font-size:12px;" ${state.upgradingPendingPbee ? "disabled" : ""}>${state.upgradingPendingPbee ? "Upgrading…" : `Split ${pendingUpgradeCount} Item${pendingUpgradeCount === 1 ? "" : "s"} 2-of-2`}</button>`
                 : ""
             }
@@ -2708,13 +2795,12 @@ function buildEntryListInnerHtml() {
       : "";
 
   return (
-    detachedHtml +
-    (cardsHtml ||
-      `<div class="empty-state">${
-        state.listSubView === "trash"
-          ? "Trash is empty."
-          : "Your first note is waiting on the right."
-      }</div>`)
+    detachedHtml + cardsHtml ||
+    `<div class="empty-state">${
+      state.listSubView === "trash"
+        ? "Trash is empty."
+        : "Your first note is waiting on the right."
+    }</div>`
   );
 }
 
@@ -3138,17 +3224,7 @@ function renderJournalSplit() {
                      <div style="margin-top:2px;color:var(--text-secondary);">Tap <strong>Approve</strong> on your iPhone to release the second key half and open this note.</div>
                    </div>
                  </div>`
-              : highIsolation && !state.selectedId && !state.draftBody.trim() && (state.records.length > 0 || state.detachedPbee.length > 0)
-                ? state.status && state.status.paired_token_dir && !state.status.token_dir_connected
-                  ? `<div class="pbee-info-banner away" style="margin-bottom:14px;">
-                       <span>${svgIcon("lock", 15)}</span>
-                       <span><strong>Your paired iPhone is away:</strong> Open Vahren on your iPhone on the same Wi-Fi to unlock 2-of-2 notes, or write a draft locally below.</span>
-                     </div>`
-                  : `<div class="pbee-info-banner" style="margin-bottom:14px;">
-                       <span>${svgIcon("shield", 15)}</span>
-                       <span><strong>Single-item protection active:</strong> Click any note on the left to open it one at a time.</span>
-                     </div>`
-                : ""
+              : ""
           }
           ${journalStartersHtml}
           ${familyStarterHtml}
@@ -3700,6 +3776,53 @@ function renderChatWorkspace() {
          </div>`
       : "";
 
+  const chatEngineMenuHtml =
+    state.openPopover === "chat-engine"
+      ? `<div class="popover-menu down right" role="menu" style="min-width:250px;">
+           ${
+             afAvailable
+               ? `<button type="button" class="popover-item" data-pick-tier="apple_foundation" role="menuitem">
+                    <span>Built-in Apple AI<small style="display:block;font-size:11px;color:var(--text-muted);font-weight:400;">0-byte offline on this Mac</small></span>
+                    ${state.chatTier === "apple_foundation" ? svgIcon("check", 14) : ""}
+                  </button>`
+               : ""
+           }
+           ${
+             installedChatModels.length > 0
+               ? installedChatModels
+                   .map((m) => {
+                     const isRunningThis = Boolean(lm && lm.running_model_id === m.id && state.chatTier === "on_device_silicon" && localReady);
+                     return `<button type="button" class="popover-item" data-switch-installed-model="${esc(m.id)}" role="menuitem" ${state.busy ? "disabled" : ""}>
+                       <span>${esc(m.display_name.split(" (")[0])}<small style="display:block;font-size:11px;color:var(--text-muted);font-weight:400;">${isRunningThis ? "Running on Apple Silicon Metal" : "Installed · Click to run offline"}</small></span>
+                       ${isRunningThis ? svgIcon("check", 14) : ""}
+                     </button>`;
+                   })
+                   .join("")
+               : ""
+           }
+           ${
+             lm && lm.running_custom_model_name
+               ? `<button type="button" class="popover-item" data-pick-tier="on_device_silicon" role="menuitem">
+                    <span>${esc(fmtModelLabel(lm.running_custom_model_name, "Custom Model"))}<small style="display:block;font-size:11px;color:var(--text-muted);font-weight:400;">Custom GGUF on Metal</small></span>
+                    ${state.chatTier === "on_device_silicon" ? svgIcon("check", 14) : ""}
+                  </button>`
+               : ""
+           }
+           ${
+             j.hasHomeBox
+               ? `<button type="button" class="popover-item" data-pick-tier="home_box_lan" role="menuitem">
+                    <span>Home Server AI<small style="display:block;font-size:11px;color:var(--text-muted);font-weight:400;">Private LAN GPU offload</small></span>
+                    ${state.chatTier === "home_box_lan" ? svgIcon("check", 14) : ""}
+                  </button>`
+               : ""
+           }
+           <div class="popover-sep"></div>
+           <button type="button" class="popover-item" id="btnChatManageModels" role="menuitem">
+             <span class="popover-item-left">${svgIcon("settings", 14)}<span>Manage Offline Models…</span></span>
+           </button>
+         </div>`
+      : "";
+
   const chatMoreMenuHtml =
     state.openPopover === "chat-more"
       ? `<div class="popover-menu down right" role="menu">
@@ -3828,7 +3951,13 @@ function renderChatWorkspace() {
                      ${svgIcon("flame", 13)}
                      <span>${isEphemeral ? "Ephemeral On" : "Ephemeral"}</span>
                    </button>
-                   <span class="chat-engine-label">${esc(activeEngineText)}</span>
+                   <div class="popover-anchor">
+                     <button type="button" class="chat-engine-btn" id="btnChatEnginePicker" title="Switch offline AI model" aria-expanded="${state.openPopover === "chat-engine"}">
+                       <span>${esc(activeEngineText)}</span>
+                       <span style="opacity:0.65;font-size:10px;">▾</span>
+                     </button>
+                     ${chatEngineMenuHtml}
+                   </div>
                    <div class="popover-anchor">
                      <button type="button" class="icon-btn" id="btnChatMoreMenu" title="Chat options" aria-label="Chat options" aria-expanded="${state.openPopover === "chat-more"}">
                        ${svgIcon("more", 16)}
@@ -3969,8 +4098,8 @@ function bindChatWorkspaceEvents() {
       }
     }
   };
-  document.getElementById("btnNewChatThread")?.addEventListener("click", () => createNewChatAction(false));
-  document.getElementById("btnNewChatFromMenu")?.addEventListener("click", () => createNewChatAction(false));
+  document.getElementById("btnNewChatThread")?.addEventListener("click", () => createNewChatAction(true));
+  document.getElementById("btnNewChatFromMenu")?.addEventListener("click", () => createNewChatAction(true));
 
   document.getElementById("btnToggleEphemeral")?.addEventListener("click", () => {
     if (state.chatStreaming) return;
@@ -4069,6 +4198,55 @@ function bindChatWorkspaceEvents() {
     e.stopPropagation();
     state.openPopover = state.openPopover === "chat-plus" ? null : "chat-plus";
     render();
+  });
+
+  document.getElementById("btnChatEnginePicker")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.openPopover = state.openPopover === "chat-engine" ? null : "chat-engine";
+    render();
+  });
+
+  document.getElementById("btnChatManageModels")?.addEventListener("click", () => {
+    state.openPopover = null;
+    state.activeTab = "settings";
+    state.settingsPage = "ai-models";
+    render();
+  });
+
+  document.querySelectorAll("[data-switch-installed-model]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const modelId = btn.getAttribute("data-switch-installed-model");
+      if (!modelId) return;
+      state.openPopover = null;
+      const alreadyRunning = Boolean(
+        state.localModels &&
+          state.localModels.running_model_id === modelId &&
+          state.aiStatus &&
+          state.aiStatus.available
+      );
+      if (alreadyRunning) {
+        state.chatTier = "on_device_silicon";
+        state.chatTierManual = true;
+        render();
+        return;
+      }
+      state.busy = true;
+      render();
+      try {
+        showToast("Starting local model on Apple Silicon Metal…", "info");
+        state.localModels = await invoke("start_managed_local_ai", { modelId });
+        state.aiStatus = await invoke("probe_local_ai");
+        state.chatTier = "on_device_silicon";
+        state.chatTierManual = true;
+        const spec = state.localModels?.models?.find((m) => m.id === modelId);
+        showToast(`${spec ? spec.display_name.split(" (")[0] : "Local model"} ready offline.`, "success");
+      } catch (err) {
+        showToast(String(err), "error");
+      } finally {
+        state.busy = false;
+        render();
+      }
+    });
   });
 
   document.getElementById("btnChatMoreMenu")?.addEventListener("click", (e) => {
@@ -4278,8 +4456,8 @@ function bindChatWorkspaceEvents() {
       }
     }
   };
-  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", () => toggleVaultMemAction(false));
-  document.getElementById("btnToggleVaultMemoryChip")?.addEventListener("click", () => toggleVaultMemAction(false));
+  document.getElementById("btnToggleVaultMemory")?.addEventListener("click", () => toggleVaultMemAction(true));
+  document.getElementById("btnToggleVaultMemoryChip")?.addEventListener("click", () => toggleVaultMemAction(true));
 
   const openChatAttachNotesAction = async (allowLocalFallback = false) => {
     state.openPopover = null;
@@ -4316,7 +4494,7 @@ function bindChatWorkspaceEvents() {
       }
     }
   };
-  document.getElementById("btnChatAttachNotes")?.addEventListener("click", () => openChatAttachNotesAction(false));
+  document.getElementById("btnChatAttachNotes")?.addEventListener("click", () => openChatAttachNotesAction(true));
 
   document.querySelectorAll("[data-unpin-note]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -4637,7 +4815,7 @@ function bindChatWorkspaceEvents() {
         render();
       }
     };
-    await runSavedChatSend(false);
+    await runSavedChatSend(true);
   });
 }
 
@@ -4961,6 +5139,10 @@ function renderSettingsPanel() {
                          ? `<div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">No iPhone found on this Wi-Fi. Open Vahren on your iPhone -> Mac Key -> Activate, then scan again.</div>`
                          : ""
                    }
+                   <label style="display:flex;align-items:center;gap:8px;margin:10px 0 4px;font-size:12.5px;color:var(--text-secondary);cursor:pointer;">
+                     <input type="checkbox" id="chkClearOnBlur" ${state.clearOnBlur ? "checked" : ""} />
+                     <span>Hide open note or chat automatically when switching to another Mac app</span>
+                   </label>
                    <details style="margin-top:8px;">
                      <summary style="cursor:pointer;font-size:12.5px;color:var(--text-secondary);font-weight:500;">Manual IP, USB Folder, or Home Box Address</summary>
                      <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px;">
@@ -6532,14 +6714,14 @@ function bindAuthEvents() {
         sessionEpoch += 1;
         state.onboardingPassphrase = null;
         state.onboardingKit = null;
-        state.onboardingStep = "link-phone";
+        state.onboardingStep = null;
         state.onboardingPhoneStatus = "idle";
         state.onboardingPhoneError = "";
         state.onboardingPhoneOffer = null;
         state.activeTab = "chat";
         lastActivityMs = Date.now();
         await refreshStatusAndView();
-        await startOnboardingPhoneLinkSession();
+        document.getElementById("chatPromptInput")?.focus();
       } else if (outcome === "cancelled") {
         render();
       } else if (outcome === "fallback_to_password") {
@@ -6629,14 +6811,14 @@ function bindAuthEvents() {
       state.openPopover = null;
       state.onboardingPassphrase = null;
       state.onboardingKit = null;
-      state.onboardingStep = "link-phone";
+      state.onboardingStep = null;
       state.onboardingPhoneStatus = "idle";
       state.onboardingPhoneError = "";
       state.onboardingPhoneOffer = null;
       state.activeTab = "chat";
       lastActivityMs = Date.now();
       await refreshStatusAndView();
-      await startOnboardingPhoneLinkSession();
+      document.getElementById("chatPromptInput")?.focus();
       if (touchIdFailedMsg) {
         showToast("Vault created. Touch ID was not enabled yet; turn it on anytime in Settings.", "info");
       }
@@ -6849,18 +7031,63 @@ function bindWorkspaceEvents() {
     render();
   });
 
-  document.getElementById("btnReconnectPhoneTop")?.addEventListener("click", () => runReconnectPairedPhone());
-  document.getElementById("btnReconnectPhoneSettings")?.addEventListener("click", () => runReconnectPairedPhone());
-  document.getElementById("auraPill")?.addEventListener("click", async () => {
-    const s = state.status;
-    if (!s || s.mode !== "real") return;
-    if (s.paired_token_dir && s.presence_kind === "remote" && !s.token_dir_connected) {
-      await runReconnectPairedPhone();
-      return;
+  document.getElementById("btnReconnectPhoneTop")?.addEventListener("click", () => {
+    state.openPopover = null;
+    runReconnectPairedPhone();
+  });
+  document.getElementById("btnSwitchEverydayFromTop")?.addEventListener("click", async () => {
+    state.openPopover = null;
+    try {
+      state.status = await invoke("set_high_isolation_mode", { enabled: false });
+      state.protectionTab = "everyday";
+      showToast("Switched to Everyday mode (Mac only). Re-enable Paired Phone anytime in Settings.", "success");
+      render();
+    } catch (err) {
+      showToast(String(err), "error");
     }
+  });
+  document.getElementById("btnOpenPairedSettingsTop")?.addEventListener("click", () => {
+    state.openPopover = null;
     state.activeTab = "settings";
     state.settingsPage = "advanced";
-    state.protectionTab = s.paired_token_dir ? "paired" : "everyday";
+    state.protectionTab = "paired";
+    render();
+    requestAnimationFrame(() => {
+      document.getElementById("pairedPhoneCard")?.scrollIntoView({ behavior: "instant", block: "start" });
+    });
+  });
+  document.getElementById("btnLinkIphoneTop")?.addEventListener("click", async () => {
+    await flushSaveSilent();
+    state.openPopover = null;
+    state.onboardingStep = "link-phone";
+    state.onboardingPhoneStatus = "idle";
+    state.onboardingPhoneError = "";
+    state.onboardingPhoneOffer = null;
+    await startOnboardingPhoneLinkSession();
+  });
+  document.getElementById("btnDismissLinkIphoneTop")?.addEventListener("click", () => {
+    state.dismissedLinkIphoneChip = true;
+    saveBoolPref("vahren_dismissed_link_iphone_chip", true);
+    render();
+  });
+  document.getElementById("chkClearOnBlur")?.addEventListener("change", (e) => {
+    state.clearOnBlur = Boolean(e.target.checked);
+    saveBoolPref("vahren_clear_on_blur", state.clearOnBlur);
+  });
+  document.getElementById("btnReconnectPhoneSettings")?.addEventListener("click", () => runReconnectPairedPhone());
+  document.getElementById("auraPill")?.addEventListener("click", async (e) => {
+    const s = state.status;
+    if (!s || s.mode !== "real") return;
+    if (isPhoneProtectionActive(s) && s.presence_kind === "remote" && !s.token_dir_connected) {
+      e.stopPropagation();
+      state.openPopover = state.openPopover === "aura-phone" ? null : "aura-phone";
+      render();
+      return;
+    }
+    state.openPopover = null;
+    state.activeTab = "settings";
+    state.settingsPage = "advanced";
+    state.protectionTab = isPhoneProtectionActive(s) ? "paired" : "everyday";
     render();
     requestAnimationFrame(() => {
       document.getElementById("pairedPhoneCard")?.scrollIntoView({ behavior: "instant", block: "start" });
@@ -6870,7 +7097,7 @@ function bindWorkspaceEvents() {
   document.getElementById("btnTestPhonePing")?.addEventListener("click", async () => {
     const started = performance.now();
     try {
-      const fresh = await invoke("vault_status");
+      const fresh = await invoke("vault_status", { forceProbe: true });
       const elapsed = Math.max(1, Math.round(performance.now() - started));
       state.status = fresh;
       if (fresh.token_dir_connected) {
@@ -7055,8 +7282,15 @@ function bindWorkspaceEvents() {
 
   document.querySelectorAll("[data-tab]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await flushSaveSilent();
-      state.activeTab = btn.getAttribute("data-tab");
+      const targetTab = btn.getAttribute("data-tab");
+      if (!targetTab) return;
+      const mySeq = ++tabSwitchSeq;
+      const myEpoch = sessionEpoch;
+      if (state.dirty) {
+        await flushSaveSilent();
+      }
+      if (mySeq !== tabSwitchSeq || myEpoch !== sessionEpoch) return;
+      state.activeTab = targetTab;
       state.openPopover = null;
       if (state.activeTab === "settings") state.settingsPage = "main";
       if (state.activeTab === "family-estate") state.familySubTab = "notes";
@@ -7064,26 +7298,47 @@ function bindWorkspaceEvents() {
       state.selectedId = null;
       state.searchQuery = "";
       state.transientGuide = null;
-      if (state.activeTab === "chat") {
-        await loadChatThreads({ keepActive: true, autoSelectFirst: true });
-        try {
-          state.aiStatus = await invoke("probe_local_ai");
-          state.localModels = await invoke("local_models_status");
-          syncDefaultChatTier();
-          state.attachableNotes = await invoke("list_attachable_vault_notes");
-        } catch {}
-      } else if (isJournalTab(state.activeTab)) {
-        await loadActiveChamber();
-      } else if (state.activeTab === "settings") {
-        try {
-          state.touchId = await invoke("touchid_status");
-          state.aiStatus = await invoke("probe_local_ai");
-          state.localModels = await invoke("local_models_status");
-          state.updater = await invoke("updater_status");
-          await refreshIcloudProbe();
-        } catch {}
-      }
+
+      // Render immediately (0 ms tab switch), then refresh tab data in parallel in the background.
       render();
+
+      if (targetTab === "chat") {
+        await Promise.allSettled([
+          loadChatThreads({ keepActive: true, autoSelectFirst: true }),
+          invoke("probe_local_ai").then((r) => { state.aiStatus = r; }),
+          invoke("local_models_status").then((r) => { state.localModels = r; }),
+          invoke("list_attachable_vault_notes").then((r) => { state.attachableNotes = r || []; }),
+        ]);
+        syncDefaultChatTier();
+      } else if (isJournalTab(targetTab)) {
+        await loadActiveChamber();
+      } else if (targetTab === "settings") {
+        const beforeSnap = JSON.stringify([
+          state.touchId,
+          state.aiStatus,
+          state.localModels,
+          state.updater,
+          state.icloudProbe,
+        ]);
+        await Promise.allSettled([
+          invoke("touchid_status").then((r) => { state.touchId = r; }),
+          invoke("probe_local_ai").then((r) => { state.aiStatus = r; }),
+          invoke("local_models_status").then((r) => { state.localModels = r; }),
+          invoke("updater_status").then((r) => { state.updater = r; }),
+          refreshIcloudProbe(),
+        ]);
+        const afterSnap = JSON.stringify([
+          state.touchId,
+          state.aiStatus,
+          state.localModels,
+          state.updater,
+          state.icloudProbe,
+        ]);
+        if (beforeSnap === afterSnap) return;
+      }
+      if (mySeq === tabSwitchSeq && myEpoch === sessionEpoch && state.activeTab === targetTab) {
+        render();
+      }
     });
   });
 
@@ -8507,6 +8762,34 @@ async function saveActiveEntry() {
     );
     render();
   } catch (err) {
+    if (isIphoneOfflineChoiceError(err) && state.draftUsePbee) {
+      try {
+        state.draftUsePbee = false;
+        const saved = await invoke("save_entry", {
+          chamber: state.activeTab,
+          existingId: state.selectedId,
+          title: state.draftTitle,
+          body: state.draftBody,
+          usePbee: false,
+          tags: parseTagsInput(state.draftTags),
+          createdAtOverride: dateInputToEpoch(state.draftDateStr),
+        });
+        state.selectedId = saved.id;
+        if (draftRevision === myRev) state.dirty = false;
+        state.busy = false;
+        await loadActiveChamber();
+        state.status = await invoke("vault_status").catch(() => state.status);
+        scheduleIcloudSync();
+        showToast("Saved privately on this Mac. Split 2-of-2 anytime once your iPhone reconnects.", "info");
+        render();
+        return;
+      } catch (err2) {
+        state.busy = false;
+        showToast(String(err2), "error");
+        render();
+        return;
+      }
+    }
     state.busy = false;
     showToast(String(err), "error");
     render();
@@ -8678,6 +8961,7 @@ function scrubAllSensitiveUiState() {
   state.onboardingPhoneCompanionName = "";
   state.reconnectingPhone = false;
   state.upgradingPendingPbee = false;
+  state.notifiedMacLocalQueueThisSession = false;
   state.inlineRecoveryKit = null;
   state.showPasswordUnlock = false;
   state.showTouchIdEnableForm = false;
@@ -8851,9 +9135,14 @@ setInterval(async () => {
   presencePollInFlight = true;
   try {
     icloudPollTicks += 1;
-    if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId && !state.openingChatId) {
+    if (
+      isPhoneProtectionActive(state.status) &&
+      icloudPollTicks % 5 === 0 &&
+      !state.openingRecordId &&
+      !state.openingChatId
+    ) {
       try {
-        const fresh = await invoke("vault_status");
+        const fresh = await invoke("vault_status", { forceProbe: true });
         if (fresh.token_dir_connected !== state.status.token_dir_connected) {
           state.status = fresh;
           if (state.activeTab === "chat" && !state.chatStreaming) {
@@ -8881,10 +9170,10 @@ setInterval(async () => {
                     ? "Home Box / Companion presence connected."
                     : "USB folder connected."
                 : fresh.default_pbee_split
-                  ? "Paired iPhone away: 2-of-2 split chats and notes stay sealed."
+                  ? "iPhone away: new items save privately on this Mac until your iPhone returns."
                   : fresh.presence_kind === "remote"
-                    ? "Home Box / Companion offline: split notes hidden."
-                    : "USB folder unplugged: split notes hidden.",
+                    ? "Home Box / Companion offline: split notes sealed."
+                    : "USB folder unplugged: split notes sealed.",
               fresh.token_dir_connected ? "success" : "info"
             );
           }
@@ -8893,9 +9182,9 @@ setInterval(async () => {
           fresh.presence_kind === "remote" &&
           !state.reconnectingPhone &&
           document.visibilityState === "visible" &&
-          icloudPollTicks % 5 === 0
+          icloudPollTicks % 20 === 0
         ) {
-          // Silently heal IP/port drift via Bonjour while disconnected (every ~15s).
+          // Silently heal IP/port drift via Bonjour while disconnected (every ~60s).
           runReconnectPairedPhone({ silent: true }).catch(() => {});
         }
       } catch {}
@@ -8918,11 +9207,12 @@ setInterval(async () => {
 document.addEventListener("visibilitychange", () => {
   if (
     document.visibilityState === "hidden" &&
+    state.clearOnBlur &&
     state.status &&
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    ((!state.dirty && state.selectedId) || (!state.chatStreaming && (state.activeChatThread || state.ephemeralMessages.length > 0)))
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
@@ -8931,7 +9221,6 @@ document.addEventListener("visibilitychange", () => {
     state.diskProof = null;
     if (!state.chatStreaming) {
       state.activeChatThread = null;
-      state.ephemeralMessages = [];
       invoke("clear_chat_leases").catch(() => {});
     }
     render();
@@ -8947,11 +9236,12 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("blur", () => {
   if (
+    state.clearOnBlur &&
     state.status &&
     state.status.unlocked &&
     state.status.mode === "real" &&
     state.status.high_isolation_mode &&
-    ((!state.dirty && state.selectedId) || (!state.chatStreaming && (state.activeChatThread || state.ephemeralMessages.length > 0)))
+    ((!state.dirty && state.selectedId) || (!state.chatStreaming && state.activeChatThread))
   ) {
     state.selectedId = null;
     state.draftTitle = "";
@@ -8960,7 +9250,6 @@ window.addEventListener("blur", () => {
     state.diskProof = null;
     if (!state.chatStreaming) {
       state.activeChatThread = null;
-      state.ephemeralMessages = [];
       invoke("clear_chat_leases").catch(() => {});
     }
     render();

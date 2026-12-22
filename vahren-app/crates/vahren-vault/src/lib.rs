@@ -204,7 +204,7 @@ impl SanctuaryVault {
 
     /// Fast vault status that reuses the cached remote presence probe (0 ms under vault lock).
     pub fn status_cached(&self) -> Result<VaultStatus, String> {
-        self.status_inner(Some(std::time::Duration::from_secs(6)))
+        self.status_inner(Some(std::time::Duration::from_secs(15)))
     }
 
     /// Reads the paired remote companion endpoint + auth key in <0.1 ms so callers can perform
@@ -1480,14 +1480,24 @@ impl SanctuaryVault {
         if !want_pbee {
             return Ok((false, false));
         }
+        // Fast path: reuse cached connectivity so Mac-alone chats never stall 2+ seconds on
+        // an unreachable paired iPhone before saving locally and queuing for 2-of-2 upgrade.
+        let cached_connected = cfg
+            .presence_target()
+            .map(|t| t.is_connected_cached(std::time::Duration::from_secs(15)))
+            .unwrap_or(false);
+        if cached_connected {
+            return Ok((true, false));
+        }
+        if allow_local_fallback && !existing_pbee {
+            return Ok((false, true));
+        }
         let connected = cfg
             .presence_target()
             .map(|t| t.is_connected())
             .unwrap_or(false);
         if connected || self.try_auto_reconnect_remote_presence(keys) {
             Ok((true, false))
-        } else if allow_local_fallback && !existing_pbee {
-            Ok((false, true))
         } else {
             Err("IPHONE_OFFLINE_CHOICE: Your paired iPhone is not connected right now. Open Vahren on your iPhone on the same Wi-Fi to split 2-of-2, or choose to save locally on Mac and upgrade later.".into())
         }
@@ -1544,21 +1554,41 @@ impl SanctuaryVault {
             messages: Vec::new(),
         };
         let body = encode_chat_thread_body(&payload)?;
-        let rec = self.store.upsert_record(
+        let (rec, actually_queued) = match self.store.upsert_record(
             keys,
             RecordDraft {
                 chamber: CHAMBER_INNER_HEARTH,
                 existing_id: Some(&thread_id),
-                title: clean_title,
-                body,
+                title: clean_title.clone(),
+                body: body.clone(),
                 use_pbee,
                 reflections: Vec::new(),
                 tags: vec![CHAT_THREAD_TAG.into()],
                 created_at_override: None,
                 trashed_at: None,
             },
-        )?;
-        if queue_upgrade {
+        ) {
+            Ok(rec) => (rec, queue_upgrade),
+            Err(_) if use_pbee && allow_local_fallback => {
+                let fallback_rec = self.store.upsert_record(
+                    keys,
+                    RecordDraft {
+                        chamber: CHAMBER_INNER_HEARTH,
+                        existing_id: Some(&thread_id),
+                        title: clean_title,
+                        body,
+                        use_pbee: false,
+                        reflections: Vec::new(),
+                        tags: vec![CHAT_THREAD_TAG.into()],
+                        created_at_override: None,
+                        trashed_at: None,
+                    },
+                )?;
+                (fallback_rec, true)
+            }
+            Err(e) => return Err(e),
+        };
+        if actually_queued {
             self.queue_pending_pbee_upgrade(keys, &rec.id)?;
         }
         if rec.pbee_sealed
@@ -1699,27 +1729,48 @@ impl SanctuaryVault {
         payload.messages.push(user_msg);
 
         let body = encode_chat_thread_body(&payload)?;
-        let saved = self.store.upsert_record(
+        let next_tags = if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
+            rec.tags.clone()
+        } else {
+            let mut t = rec.tags.clone();
+            t.push(CHAT_THREAD_TAG.into());
+            t
+        };
+        let (saved, actually_queued) = match self.store.upsert_record(
             keys,
             RecordDraft {
                 chamber: CHAMBER_INNER_HEARTH,
                 existing_id: Some(&rec.id),
-                title: next_title,
-                body,
+                title: next_title.clone(),
+                body: body.clone(),
                 use_pbee,
-                reflections: rec.reflections,
-                tags: if rec.tags.iter().any(|t| t == CHAT_THREAD_TAG) {
-                    rec.tags
-                } else {
-                    let mut t = rec.tags;
-                    t.push(CHAT_THREAD_TAG.into());
-                    t
-                },
+                reflections: rec.reflections.clone(),
+                tags: next_tags.clone(),
                 created_at_override: Some(rec.created_at),
                 trashed_at: None,
             },
-        )?;
-        if queue_upgrade {
+        ) {
+            Ok(saved) => (saved, queue_upgrade),
+            Err(_) if use_pbee && allow_local_fallback && !rec.pbee_sealed => {
+                let fallback = self.store.upsert_record(
+                    keys,
+                    RecordDraft {
+                        chamber: CHAMBER_INNER_HEARTH,
+                        existing_id: Some(&rec.id),
+                        title: next_title,
+                        body,
+                        use_pbee: false,
+                        reflections: rec.reflections,
+                        tags: next_tags,
+                        created_at_override: Some(rec.created_at),
+                        trashed_at: None,
+                    },
+                )?;
+                (fallback, true)
+            }
+            Err(e) => return Err(e),
+        };
+        if actually_queued {
             self.queue_pending_pbee_upgrade(keys, &saved.id)?;
         }
         if saved.pbee_sealed
@@ -1953,17 +2004,16 @@ impl SanctuaryVault {
         let cfg = self.store.load_real_config(keys)?;
         let want_pbee = rec.pbee_sealed || (cfg.default_pbee_split && cfg.pbee_token_dir.is_some());
         let can_split_now = want_pbee
-            && (cfg
+            && cfg
                 .presence_target()
-                .map(|t| t.is_connected())
-                .unwrap_or(false)
-                || self.try_auto_reconnect_remote_presence(keys));
-        let saved = self.store.upsert_record(
+                .map(|t| t.is_connected_cached(std::time::Duration::from_secs(15)))
+                .unwrap_or(false);
+        let saved = match self.store.upsert_record(
             keys,
             RecordDraft {
                 chamber: CHAMBER_INNER_HEARTH,
                 existing_id: None,
-                title: note_title,
+                title: note_title.clone(),
                 body: msg.content.clone(),
                 use_pbee: can_split_now,
                 reflections: Vec::new(),
@@ -1971,7 +2021,24 @@ impl SanctuaryVault {
                 created_at_override: None,
                 trashed_at: None,
             },
-        )?;
+        ) {
+            Ok(rec) => rec,
+            Err(_) if can_split_now => self.store.upsert_record(
+                keys,
+                RecordDraft {
+                    chamber: CHAMBER_INNER_HEARTH,
+                    existing_id: None,
+                    title: note_title,
+                    body: msg.content.clone(),
+                    use_pbee: false,
+                    reflections: Vec::new(),
+                    tags: vec!["from-chat".into()],
+                    created_at_override: None,
+                    trashed_at: None,
+                },
+            )?,
+            Err(e) => return Err(e),
+        };
         if want_pbee && !saved.pbee_sealed {
             let _ = self.queue_pending_pbee_upgrade(keys, &saved.id);
         }

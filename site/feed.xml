@@ -6,7 +6,14 @@
     <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
     <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
     <language>en-us</language>
-    <lastBuildDate>Tue, 22 Dec 2026 04:15:00 +0000</lastBuildDate>
+    <lastBuildDate>Tue, 22 Dec 2026 15:35:00 +0000</lastBuildDate>
+    <item>
+      <title>Vahren v0.17.2 (macOS): Zero-Nag Mac-Alone Flow, Instant Tab Switches, 1-Click Model Picker &amp; Clean Local AI Exit</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.17.2</link>
+      <guid isPermaLink="true">https://github.com/ericrall/vahren/releases/tag/v0.17.2</guid>
+      <pubDate>Tue, 22 Dec 2026 15:35:00 +0000</pubDate>
+      <description>Eliminated repeating iPhone-away modals during Mac-only Chat and Vault writing by seamlessly saving locally and queuing for 2-of-2 upgrade with zero 2-5s probe stalls, stopped Alt-Tab window blur from wiping active Ephemeral Chat or notes (now opt-in in Settings), dropped fresh Mac-only vaults straight into Private Chat with a dismissible Link iPhone chip, added 0ms tab switching and a 1-click Chat toolbar model picker, cached Apple On-Device AI status, and fixed orphaned llama-server processes on app quit.</description>
+    </item>
     <item>
       <title>Vahren v0.17.1 (macOS): Non-Blocking Architecture, Metal Model Loader Fix, Ephemeral Chat &amp; Focus Stability</title>
       <link>https://github.com/ericrall/vahren/releases/tag/v0.17.1</link>

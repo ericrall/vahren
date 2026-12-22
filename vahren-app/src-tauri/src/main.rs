@@ -1,4 +1,4 @@
-//! Vahren `v0.17.1` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.17.2` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
 //! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, bundled offline local AI +
 //! RAM-only Ephemeral Chat, encrypted attachments & voice memos, Local Auto-Backup, and native Touch ID.
@@ -62,8 +62,8 @@ use vahren_vault::local_models::{
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
 use vahren_vault::pbee_remote::{
-    DiscoveredCompanion, discover_bonjour_companions, probe_remote_presence_with_auth,
-    resolve_companion_endpoint,
+    DiscoveredCompanion, discover_bonjour_companions, is_presence_probe_cached,
+    probe_remote_presence_with_auth, resolve_companion_endpoint,
 };
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::transfer::{
@@ -83,6 +83,96 @@ use vahren_vault::{
 };
 use zeroize::Zeroizing;
 
+fn managed_llama_pid_path() -> PathBuf {
+    default_models_dir().join("llama-server.pid")
+}
+
+#[cfg(unix)]
+fn is_vahren_managed_llama_pid(pid: u32) -> bool {
+    if pid == 0 || pid == std::process::id() {
+        return false;
+    }
+    let Ok(out) = Command::new("/bin/ps")
+        .args(["-p", &pid.to_string(), "-o", "command="])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    let cmd = String::from_utf8_lossy(&out.stdout);
+    let port_flag = format!("--port {MANAGED_LLAMA_PORT}");
+    cmd.contains("llama-server") && cmd.contains(&port_flag)
+}
+
+#[cfg(unix)]
+fn terminate_pid_cleanly(pid: u32) {
+    let pid_str = pid.to_string();
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", &pid_str])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    for _ in 0..8 {
+        std::thread::sleep(Duration::from_millis(50));
+        let alive = Command::new("/bin/kill")
+            .args(["-0", &pid_str])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !alive {
+            return;
+        }
+    }
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", &pid_str])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+/// Cleans up any orphaned Vahren-managed `llama-server` holding `MANAGED_LLAMA_PORT` (18434),
+/// e.g. from a prior app session or abnormal termination. Never touches unrelated processes.
+fn cleanup_orphaned_vahren_llama_server() {
+    let pid_path = managed_llama_pid_path();
+    #[cfg(unix)]
+    {
+        let mut candidates: Vec<u32> = Vec::new();
+        if let Ok(raw) = fs::read_to_string(&pid_path)
+            && let Ok(pid) = raw.trim().parse::<u32>()
+        {
+            candidates.push(pid);
+        }
+        let pattern = format!("llama-server.*--port {MANAGED_LLAMA_PORT}");
+        if let Ok(out) = Command::new("/usr/bin/pgrep")
+            .args(["-f", &pattern])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .output()
+            && out.status.success()
+        {
+            for line in String::from_utf8_lossy(&out.stdout).lines() {
+                if let Ok(pid) = line.trim().parse::<u32>()
+                    && !candidates.contains(&pid)
+                {
+                    candidates.push(pid);
+                }
+            }
+        }
+        for pid in candidates {
+            if is_vahren_managed_llama_pid(pid) {
+                terminate_pid_cleanly(pid);
+            }
+        }
+    }
+    let _ = fs::remove_file(&pid_path);
+}
+
 struct ManagedLlamaState {
     child: Option<Child>,
     model_id: Option<String>,
@@ -94,6 +184,9 @@ impl ManagedLlamaState {
         if let Some(mut child) = self.child.take() {
             let _ = child.kill();
             let _ = child.wait();
+            let _ = fs::remove_file(managed_llama_pid_path());
+        } else {
+            cleanup_orphaned_vahren_llama_server();
         }
         self.model_id = None;
         self.custom_model_name = None;
@@ -677,7 +770,7 @@ fn current_touchid_status(
     let (account, has_wrap, unlocked_pw_flag) = vault
         .lock()
         .map(|g| {
-            let st = g.status().ok();
+            let st = g.status_cached().ok();
             let pw_opt = st
                 .as_ref()
                 .filter(|s| s.unlocked && s.mode == Some(VaultMode::Real))
@@ -778,19 +871,30 @@ fn sync_window_title(app: &AppHandle, status: &VaultStatus) {
 }
 
 #[tauri::command]
-async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+async fn vault_status(
+    state: State<'_, AppState>,
+    force_probe: Option<bool>,
+) -> Result<VaultStatus, String> {
     let vault = state.vault.clone();
     let prefs = state.window_prefs.clone();
+    let force = force_probe.unwrap_or(false);
     tauri::async_runtime::spawn_blocking(move || {
-        // 1. Peek paired remote target under a <0.1ms lock, then probe strictly OUTSIDE
-        //    the vault mutex so background presence checks never stall saves or UI actions.
+        // 1. Peek paired remote target under a <0.1ms lock. Only run a live network probe
+        //    outside the vault mutex when `force_probe` is true or the 12s cache expired.
         let remote_target = {
             let guard = vault
                 .lock()
                 .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
             guard.peek_remote_presence_target()?
         };
-        if let Some(target) = remote_target {
+        if let Some(target) = remote_target
+            && (force
+                || !is_presence_probe_cached(
+                    &target.url,
+                    target.auth_key.as_ref(),
+                    Duration::from_secs(12),
+                ))
+        {
             let _ = probe_remote_presence_with_auth(&target.url, target.auth_key.as_ref());
         }
         let (account, status) = {
@@ -2623,6 +2727,12 @@ fn spawn_managed_llama_blocking(
                 }
             });
         }
+        let pid = child.id();
+        let pid_path = managed_llama_pid_path();
+        if let Some(parent) = pid_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(&pid_path, pid.to_string());
         guard.child = Some(child);
         guard.model_id = model_id;
         guard.custom_model_name = custom_model_name;
@@ -3255,25 +3365,37 @@ async fn set_local_backup_dir_dialog(
 }
 
 #[tauri::command]
-fn run_local_backup_now(state: State<'_, AppState>) -> Result<(VaultStatus, LocalAutoBackupReport), String> {
-    require_real_unlocked(&state.vault)?;
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let report = guard.run_local_auto_backup()?;
-    let status = guard.status()?;
-    Ok((status, report))
+async fn run_local_backup_now(
+    state: State<'_, AppState>,
+) -> Result<(VaultStatus, LocalAutoBackupReport), String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status_cached()?;
+        if !st.unlocked || st.mode != Some(VaultMode::Real) {
+            return Err("Unlock your primary vault to run local auto-backup.".into());
+        }
+        let report = guard.run_local_auto_backup()?;
+        let status = guard.status_cached()?;
+        Ok((status, report))
+    })
+    .await
+    .map_err(|e| format!("Local backup task failed: {e}"))?
 }
 
 #[tauri::command]
-fn clear_local_backup_dir(state: State<'_, AppState>) -> Result<VaultStatus, String> {
-    require_real_unlocked(&state.vault)?;
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.clear_local_backup_dir()
+async fn clear_local_backup_dir(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.clear_local_backup_dir()
+    })
+    .await
+    .map_err(|e| format!("Clear local backup task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3285,7 +3407,7 @@ fn reveal_local_backup_dir(state: State<'_, AppState>) -> Result<(), String> {
             .lock()
             .map_err(|_| "Vault lock poisoned".to_string())?;
         guard
-            .status()?
+            .status_cached()?
             .local_backup_dir
             .ok_or_else(|| "Local folder auto-backup is not configured.".to_string())?
     };
@@ -3603,15 +3725,19 @@ async fn import_claude_dialog(
 }
 
 #[tauri::command]
-fn create_estate_template(
+async fn create_estate_template(
     state: State<'_, AppState>,
     template_id: String,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.create_estate_template(&template_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.create_estate_template(&template_id)
+    })
+    .await
+    .map_err(|e| format!("Create template task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3750,15 +3876,18 @@ async fn export_counsel_handoff_dialog(
 }
 
 #[tauri::command]
-fn get_or_create_counsel_pq_identity(
+async fn get_or_create_counsel_pq_identity(
     state: State<'_, AppState>,
 ) -> Result<CounselPqIdentityCard, String> {
-    require_real_unlocked(&state.vault)?;
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.get_or_create_counsel_pq_identity()
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.get_or_create_counsel_pq_identity()
+    })
+    .await
+    .map_err(|e| format!("Counsel PQ identity task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -4124,32 +4253,38 @@ async fn setup_icloud_backup_key_split(
 }
 
 #[tauri::command]
-fn revoke_icloud_backup_key(state: State<'_, AppState>) -> Result<VaultStatus, String> {
-    require_real_unlocked(&state.vault)?;
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let st = guard.status()?;
-    if !st.has_passphrase && !st.has_recovery_kit {
-        return Err(
-            "Add a Backup Password or print your 24-word Backup Key before removing your iCloud Backup Key so you cannot lose access to your iCloud backup."
-                .into(),
-        );
-    }
-    let mut cfg = guard.load_real_config()?;
-    if let Some(old_id) = cfg.cloud_backup_key_id.take() {
-        let _ = vahren_macos_keychain::icloud_delete_kek(&old_id);
-    }
-    if let Some(ref spec) = cfg.icloud_folder_path
-        && let Ok(dir) = resolve_sync_folder_path(spec)
-    {
-        remove_backup_key_and_trust_card(&dir)?;
-    }
-    cfg.cloud_backup_key_mode = None;
-    cfg.cloud_backup_key_fingerprint = None;
-    guard.save_real_config(&cfg)?;
-    guard.status()
+async fn revoke_icloud_backup_key(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status_cached()?;
+        if !st.unlocked || st.mode != Some(VaultMode::Real) {
+            return Err("Unlock your primary vault first.".into());
+        }
+        if !st.has_passphrase && !st.has_recovery_kit {
+            return Err(
+                "Add a Backup Password or print your 24-word Backup Key before removing your iCloud Backup Key so you cannot lose access to your iCloud backup."
+                    .into(),
+            );
+        }
+        let mut cfg = guard.load_real_config()?;
+        if let Some(old_id) = cfg.cloud_backup_key_id.take() {
+            let _ = vahren_macos_keychain::icloud_delete_kek(&old_id);
+        }
+        if let Some(ref spec) = cfg.icloud_folder_path
+            && let Ok(dir) = resolve_sync_folder_path(spec)
+        {
+            remove_backup_key_and_trust_card(&dir)?;
+        }
+        cfg.cloud_backup_key_mode = None;
+        cfg.cloud_backup_key_fingerprint = None;
+        guard.save_real_config(&cfg)?;
+        guard.status_cached()
+    })
+    .await
+    .map_err(|e| format!("Revoke cloud backup key task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -4384,16 +4519,23 @@ async fn enable_icloud_sync_custom_dialog(
 }
 
 #[tauri::command]
-fn disable_icloud_sync(state: State<'_, AppState>) -> Result<VaultStatus, String> {
-    require_real_unlocked(&state.vault)?;
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let mut cfg = guard.load_real_config()?;
-    cfg.icloud_folder_path = None;
-    guard.save_real_config(&cfg)?;
-    guard.status()
+async fn disable_icloud_sync(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let st = guard.status_cached()?;
+        if !st.unlocked || st.mode != Some(VaultMode::Real) {
+            return Err("Unlock your primary vault first.".into());
+        }
+        let mut cfg = guard.load_real_config()?;
+        cfg.icloud_folder_path = None;
+        guard.save_real_config(&cfg)?;
+        guard.status_cached()
+    })
+    .await
+    .map_err(|e| format!("Disable iCloud sync task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -4406,7 +4548,7 @@ async fn sync_icloud_now(
             .vault
             .lock()
             .map_err(|_| "Vault lock poisoned".to_string())?;
-        let st = guard.status()?;
+        let st = guard.status_cached()?;
         if !st.unlocked || st.mode != Some(VaultMode::Real) {
             return Ok(None);
         }
@@ -4432,7 +4574,7 @@ async fn sync_icloud_now(
     let report = tauri::async_runtime::spawn_blocking(move || {
         let mut guard = vault.lock().map_err(|_| "Vault lock poisoned".to_string())?;
         // Re-check unlocked real mode inside blocking task in case vault locked while queued
-        let st = guard.status()?;
+        let st = guard.status_cached()?;
         if !st.unlocked || st.mode != Some(VaultMode::Real) {
             return Ok(None);
         }
@@ -4572,19 +4714,23 @@ fn main() {
     let window_prefs = WindowPrefsStore::load(default_window_prefs_path());
     let window_prefs_for_setup = Arc::clone(&window_prefs);
     let window_prefs_for_run = Arc::clone(&window_prefs);
+    let managed_llama = Arc::new(Mutex::new(ManagedLlamaState {
+        child: None,
+        model_id: None,
+        custom_model_name: None,
+    }));
+    let active_transfer: Arc<Mutex<Option<LocalTransferServerHandle>>> = Arc::new(Mutex::new(None));
+    let managed_llama_for_exit = Arc::clone(&managed_llama);
+    let active_transfer_for_exit = Arc::clone(&active_transfer);
     let state = AppState {
         vault: Arc::new(Mutex::new(vault)),
         ai_cancel: Arc::new(AtomicBool::new(false)),
         model_download_cancel: Arc::new(AtomicBool::new(false)),
-        managed_llama: Arc::new(Mutex::new(ManagedLlamaState {
-            child: None,
-            model_id: None,
-            custom_model_name: None,
-        })),
+        managed_llama,
         touchid_epoch: Arc::new(AtomicU64::new(0)),
         picked_shard_paths: Arc::new(Mutex::new(HashMap::new())),
         scanned_gguf_paths: Arc::new(Mutex::new(HashMap::new())),
-        active_transfer: Arc::new(Mutex::new(None)),
+        active_transfer,
         optical_decoder: Arc::new(Mutex::new(AnimatedUrDecoder::new())),
         icloud_sync_in_flight: Arc::new(AtomicBool::new(false)),
         window_prefs,
@@ -4761,6 +4907,14 @@ fn main() {
                 window_prefs_for_run.update_window_bounds(bounds);
             }
             window_prefs_for_run.flush_now();
+            if let Ok(mut managed) = managed_llama_for_exit.lock() {
+                managed.stop();
+            }
+            if let Ok(mut tx) = active_transfer_for_exit.lock()
+                && let Some(handle) = tx.take()
+            {
+                handle.stop();
+            }
         }
     });
 }

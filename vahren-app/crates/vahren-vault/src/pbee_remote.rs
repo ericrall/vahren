@@ -475,6 +475,15 @@ fn cached_presence_probe(
     }
 }
 
+/// Returns true when a recent reachability verdict for `base_url` is already cached within `max_age`.
+pub fn is_presence_probe_cached(
+    base_url: &str,
+    auth_key: Option<&[u8; 32]>,
+    max_age: Duration,
+) -> bool {
+    cached_presence_probe(base_url, auth_key, max_age).is_some()
+}
+
 /// Clears cached remote presence reachability verdicts (called on lock, detach, and re-pair).
 pub fn clear_presence_probe_cache() {
     if let Ok(mut guard) = presence_probe_cache().lock() {

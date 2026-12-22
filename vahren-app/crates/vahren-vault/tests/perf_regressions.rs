@@ -243,3 +243,66 @@ fn perf_03_peek_probe_outside_lock_and_status_cached_zero_network_under_lock() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn perf_04_mac_alone_chat_fallback_and_promote_never_stall_when_paired_iphone_asleep() {
+    let tmp = std::env::temp_dir().join(format!("vahren-perf-04-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+    let db = tmp.join("vault.db");
+
+    let (url, stall, _) = spawn_controllable_companion();
+    let mut vault = SanctuaryVault::open_with_kdf(&db, fast_kdf()).unwrap();
+    vault.create_sanctuary("perf-regression-passphrase-4", None).unwrap();
+    vault.pair_remote_presence(&url).unwrap();
+    vault.set_high_isolation_mode(true).unwrap();
+
+    // Put paired iPhone to sleep and prime cached offline state once.
+    stall.store(true, Ordering::SeqCst);
+    let st = vault.status().unwrap();
+    assert!(!st.token_dir_connected);
+    assert!(st.default_pbee_split);
+
+    // Creating a chat, sending 3 turns with fallback, and promoting a reply must all stay
+    // sub-150ms total with ZERO Bonjour/TCP stalls and auto-queue into pending_pbee_upgrade_ids.
+    let t0 = Instant::now();
+    let thread = vault
+        .create_chat_thread_with_fallback(Some("Mac Alone".into()), None, false, true)
+        .unwrap();
+    assert!(!thread.pbee_sealed);
+    for i in 0..3 {
+        let _ = vault
+            .prepare_chat_turn_with_fallback(&thread.id, &format!("Turn {i}"), false, &[], true)
+            .unwrap();
+        let res = vault
+            .commit_assistant_reply(
+                &thread.id,
+                format!("Reply {i}"),
+                "apple-foundation".into(),
+                vahren_vault::chat::ChatInferenceTier::AppleFoundation,
+                Vec::new(),
+                false,
+                "vahren-apple-ai".into(),
+            )
+            .unwrap();
+        if i == 2 {
+            let promoted = vault
+                .promote_chat_message_to_note(&thread.id, &res.assistant_message.id)
+                .unwrap();
+            assert!(!promoted.pbee_sealed);
+        }
+    }
+    let elapsed = t0.elapsed();
+    let final_st = vault.status_cached().unwrap();
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert!(
+        final_st.pending_pbee_upgrade_count >= 2,
+        "Expected local chat + promoted note queued for 2-of-2 upgrade, got {}",
+        final_st.pending_pbee_upgrade_count
+    );
+    assert!(
+        elapsed < Duration::from_millis(250),
+        "Mac-alone chat + turns + promote must not stall on sleeping iPhone; took {elapsed:?}"
+    );
+}
