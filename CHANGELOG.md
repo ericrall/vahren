@@ -2,6 +2,13 @@
 
 All notable releases of Vahren (macOS desktop, standalone CLI, self-hosted Home Box `vahren-node`, Linux desktop, and native SwiftUI iOS app) are documented here.
 
+## [v0.17.1] (macOS Build 25) - 2026-12-21
+### Fixed & Improved
+- **Eliminated macOS UI Lag & 30s Paired-Offline Stalls (`vahren-vault` + `main.rs` + `app.js`):** Guarded remote PBEE slot shredding in `store.rs::upsert_record` so Tier-1 saves never wait on a 30-second remote `DELETE` timeout when a paired iPhone is sleeping (20 consecutive saves dropped from 30s/save to 8ms total), switched `list_attachable_vault_notes` to `list_records_for_ui` so boot and Chat tab loads never bulk-fetch PBEE shares, moved 20+ vault/disk/subprocess/Keychain Tauri commands off the macOS main thread onto `spawn_blocking`, moved presence probes and Bonjour reconnect strictly outside `state.vault.lock()` with bounded fail-fast timeouts (`450ms / 600ms`) and a 6-second cached burst check, and added re-entrancy + hidden-tab guards on the 3-second polling interval.
+- **Bundled Metal `llama-server` (`b13385`) Model Loading & Clean Model Labels (`main.rs` + `app.js`):** Replaced invalid `--ngl` with `--gpu-layers 99`, switched deprecated `--no-webui` to `--no-ui`, waited for HTTP `200` on `/health` while Metal VRAM loads, drained `stderr` cleanly to surface real startup diagnostics, passed `--alias` with the clean model display name, and added `fmtModelLabel()` so raw `.gguf` filesystem paths never appear in the UI.
+- **Ephemeral Chat Persistence (`app.js`):** Fixed response field mapping (`res.reply` / `res.model`) after streaming completes so Ephemeral Chat replies from Apple On-Device Model and local Metal models stay visible in RAM instead of displaying `"Nothing written yet."`.
+- **Typing Focus Stability & Zero-Reflow Input (`app.js` + `main.rs`):** Stopped silent background iPhone reconnects from calling full-page `render()` when connectivity is unchanged, preserved active input focus and caret selection across `render()`, updated `#chatSearchInput` in place without destroying the input, coalesced `#chatPromptInput` height resizing inside `requestAnimationFrame`, and deduplicated `sync_window_title` AppKit calls.
+
 ## [v0.17.0] (macOS Build 24) / [v1.10.0] (iOS Build 13) - 2026-12-21
 ### Added
 - **Live Post-Quantum Key Exchange (`X-Wing`: NIST FIPS 203 `ML-KEM-1024 + X25519 + PSK`):** Activated real cross-language post-quantum key agreement using RustCrypto `fips203::ml_kem_1024` on macOS/Home Box and native Apple `CryptoKit.MLKEM1024` (`@available(iOS 26.0, macOS 26.0, *)`) + pure-Swift NIST FIPS 202 `SHA3-256` on iOS 26+, with transparent negotiated `X25519 + PSK` fallback strictly on iOS 18-25 devices (100% pure Swift, zero third-party Swift packages, zero RSA crates).

@@ -685,6 +685,14 @@ function fmtLocalTimestamp(utcStr) {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
+function fmtModelLabel(raw, fallback = "Local AI") {
+  const s = String(raw || "").trim();
+  if (!s) return fallback;
+  const base = s.includes("/") || s.includes("\\") ? s.split(/[\\/]/).pop() || s : s;
+  const cleaned = base.replace(/\.gguf$/i, "").trim();
+  return cleaned || fallback;
+}
+
 function fmtDownloadProgress(p) {
   if (!p) return "Connecting…";
   if (p.phase === "resolving") return "Connecting…";
@@ -1455,6 +1463,39 @@ function restoreScrollSnapshots(root, snaps) {
   }
 }
 
+function captureActiveFocusSnapshot(root) {
+  const el = document.activeElement;
+  if (!el || !root || !root.contains(el) || !el.id) return null;
+  const tag = (el.tagName || "").toUpperCase();
+  if (tag !== "INPUT" && tag !== "TEXTAREA") return null;
+  return {
+    id: el.id,
+    selectionStart: typeof el.selectionStart === "number" ? el.selectionStart : null,
+    selectionEnd: typeof el.selectionEnd === "number" ? el.selectionEnd : null,
+    scrollTop: typeof el.scrollTop === "number" ? el.scrollTop : 0,
+  };
+}
+
+function restoreActiveFocusSnapshot(snap) {
+  if (!snap || !snap.id) return;
+  const el = document.getElementById(snap.id);
+  if (!el || el.disabled) return;
+  try {
+    el.focus({ preventScroll: true });
+    if (
+      typeof snap.selectionStart === "number" &&
+      typeof snap.selectionEnd === "number" &&
+      typeof el.setSelectionRange === "function"
+    ) {
+      const len = (el.value || "").length;
+      el.setSelectionRange(Math.min(snap.selectionStart, len), Math.min(snap.selectionEnd, len));
+    }
+    if (typeof snap.scrollTop === "number") {
+      el.scrollTop = snap.scrollTop;
+    }
+  } catch {}
+}
+
 function render() {
   syncBodyAura();
   const root = document.getElementById("app");
@@ -1464,6 +1505,7 @@ function render() {
     return;
   }
 
+  const focusSnap = captureActiveFocusSnapshot(root);
   const nextKeys = computeRenderScrollKeys();
   const scrollSnaps = capturePaneScrollSnapshots(root, lastRenderScrollKeys, nextKeys);
   const chatChanged = !lastRenderScrollKeys || lastRenderScrollKeys.chat !== nextKeys.chat;
@@ -1476,6 +1518,7 @@ function render() {
     bindAuthEvents();
     renderModal();
     restoreScrollSnapshots(root, scrollSnaps);
+    restoreActiveFocusSnapshot(focusSnap);
     return;
   }
   if (state.status.mode === "real" && state.onboardingStep) {
@@ -1483,6 +1526,7 @@ function render() {
     bindOnboardingWizardEvents();
     renderModal();
     restoreScrollSnapshots(root, scrollSnaps);
+    restoreActiveFocusSnapshot(focusSnap);
     return;
   }
   if (state.status.mode === "decoy") {
@@ -1490,12 +1534,14 @@ function render() {
     bindWorkspaceEvents();
     renderModal();
     restoreScrollSnapshots(root, scrollSnaps);
+    restoreActiveFocusSnapshot(focusSnap);
     return;
   }
   root.innerHTML = renderRealWorkspace();
   bindWorkspaceEvents();
   renderModal();
   restoreScrollSnapshots(root, scrollSnaps);
+  restoreActiveFocusSnapshot(focusSnap);
   if (shouldScrollChatBottom) {
     const chatScroll = document.getElementById("chatMessagesScroll");
     const hasChatMessages = state.ephemeralChatMode
@@ -1936,8 +1982,9 @@ async function startOnboardingPhoneLinkSession() {
 
 async function runReconnectPairedPhone({ silent = false } = {}) {
   if (state.reconnectingPhone) return false;
+  const wasConnected = Boolean(state.status && state.status.token_dir_connected);
   state.reconnectingPhone = true;
-  render();
+  if (!silent) render();
   try {
     const updated = await invoke("reconnect_paired_phone");
     state.status = updated;
@@ -1958,12 +2005,16 @@ async function runReconnectPairedPhone({ silent = false } = {}) {
         showToast("iPhone linked. Max Security is active.", "success");
       }
     }
-    render();
+    if (!silent || Boolean(updated.token_dir_connected) !== wasConnected) {
+      render();
+    }
     return true;
   } catch (err) {
     state.reconnectingPhone = false;
-    if (!silent) showToast(String(err), "error");
-    render();
+    if (!silent) {
+      showToast(String(err), "error");
+      render();
+    }
     return false;
   }
 }
@@ -3205,6 +3256,174 @@ function renderFamilyEnvelopesPanel() {
   `;
 }
 
+function renderChatThreadListHtml() {
+  const highIsolation = Boolean(
+    state.status && state.status.mode === "real" && state.status.high_isolation_mode
+  );
+  const active = state.activeChatThread;
+  const q = state.chatSearchQuery.trim().toLowerCase();
+  const visibleThreads = q
+    ? state.chatThreads.filter(
+        (t) =>
+          (t.title || "").toLowerCase().includes(q) ||
+          (t.preview || "").toLowerCase().includes(q)
+      )
+    : state.chatThreads;
+  const chatInTrash = state.chatListSubView === "trash";
+  const chatPool = chatInTrash ? state.chatTrashedThreads : visibleThreads;
+  return chatInTrash
+    ? chatPool.length > 0
+      ? chatPool
+          .map(
+            (t) => `
+          <div class="entry-card" style="cursor:default;">
+            <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
+            <div class="entry-card-meta" style="margin-bottom:8px;">
+              <span>${esc(fmtDate(t.updated_at))}</span>
+            </div>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" style="min-height:30px;padding:0 10px;font-size:12px;" data-chat-restore="${esc(t.id)}">Restore</button>
+              <button type="button" class="btn btn-danger btn-sm" style="min-height:30px;padding:0 10px;font-size:12px;" data-chat-shred="${esc(t.id)}">Delete Forever</button>
+            </div>
+          </div>
+        `
+          )
+          .join("")
+      : `<div class="empty-state">Chat Trash is empty.</div>`
+    : visibleThreads
+        .map((t) => {
+          const isActive = active && active.id === t.id ? "active" : "";
+          const isOpening = state.openingChatId === t.id;
+          const isSealed = Boolean(t.pbee_sealed);
+          const preview = isOpening
+            ? "Waiting for you to tap Approve on your iPhone…"
+            : highIsolation
+              ? isSealed
+                ? "Tap Approve on iPhone to unlock"
+                : "Click to open"
+              : isSealed && !t.preview
+                ? "Sealed across Mac & iPhone"
+                : t.preview || "New conversation";
+          const metaDate = t.updated_at > 0 ? fmtDate(t.updated_at) : "Tap iPhone to unlock";
+          return `
+            <div class="entry-card ${isActive} ${isOpening ? "pbee-ready-card opening" : ""}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
+              <div class="chat-thread-card-head">
+                <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
+                <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">${svgIcon("close", 13)}</button>
+              </div>
+              <div class="entry-card-preview">${esc(preview)}</div>
+              <div class="entry-card-meta">
+                <span>${esc(metaDate)}</span>
+                ${isSealed ? `<span class="nav-tag gold" style="font-size:10px;padding:1px 6px;">2-of-2</span>` : ""}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+}
+
+function bindChatThreadCardEvents() {
+  document.querySelectorAll("[data-chat-id]").forEach((card) => {
+    const openThisChat = async () => {
+      const tid = card.getAttribute("data-chat-id");
+      if (!tid || state.chatStreaming || state.openingChatId) return;
+      const summary = state.chatThreads.find((t) => t.id === tid);
+      const isSealed = Boolean(summary && summary.pbee_sealed);
+      const isRemote = Boolean(state.status && state.status.presence_kind === "remote");
+      if (isSealed && isRemote && state.status && !state.status.token_dir_connected) {
+        showToast("Looking for your paired iPhone on Wi-Fi…", "info");
+        const ok = await runReconnectPairedPhone({ silent: true });
+        if (!ok) {
+          showToast(
+            "Could not reach your paired iPhone. Open Vahren on your iPhone on the same Wi-Fi, then click this chat again.",
+            "error"
+          );
+          return;
+        }
+      }
+      try {
+        state.ephemeralChatMode = false;
+        state.ephemeralMessages = [];
+        state.ephemeralUseMemory = false;
+        state.ephemeralPinnedIds = [];
+        if (isSealed) {
+          state.activeChatThread = null;
+          state.openingChatId = tid;
+          render();
+        }
+        state.activeChatThread = await invoke("open_chat_thread", { threadId: tid });
+        state.openingChatId = null;
+        skipNextChatScrollRestore = true;
+        if (state.attachableNotes.length === 0) {
+          state.attachableNotes = await invoke("list_attachable_vault_notes").catch(() => []);
+        }
+        render();
+      } catch (err) {
+        state.openingChatId = null;
+        showToast(String(err), "error");
+        render();
+      }
+    };
+    card.addEventListener("click", (e) => {
+      if (e.target.closest("[data-chat-del]")) return;
+      openThisChat();
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        if (e.target.closest("[data-chat-del]")) return;
+        e.preventDefault();
+        openThisChat();
+      }
+    });
+  });
+
+  document.querySelectorAll("[data-chat-del]").forEach((btn) => {
+    btn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const tid = btn.getAttribute("data-chat-del");
+      if (!tid || state.chatStreaming) return;
+      state.openPopover = null;
+      const myEpoch = sessionEpoch;
+      try {
+        await invoke("delete_chat_thread", { threadId: tid, permanent: false });
+        if (state.activeChatThread && state.activeChatThread.id === tid) {
+          state.activeChatThread = null;
+        }
+        await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+        scheduleIcloudSync();
+        render();
+        showToast("Chat moved to Trash.", "info", {
+          label: "Undo",
+          onClick: async () => {
+            if (myEpoch !== sessionEpoch || !state.status || !state.status.unlocked) return;
+            try {
+              await invoke("restore_entry", { chamber: "inner-hearth", recordId: tid });
+              state.activeTab = "chat";
+              state.chatListSubView = "active";
+              await loadChatThreads({ keepActive: false, autoSelectFirst: false });
+              state.activeChatThread = await invoke("open_chat_thread", { threadId: tid }).catch(() => null);
+              scheduleIcloudSync();
+              render();
+              showToast("Chat restored.", "success");
+            } catch (err2) {
+              showToast(String(err2), "error");
+            }
+          },
+        });
+      } catch (err) {
+        showToast(String(err), "error");
+      }
+    });
+  });
+}
+
+function updateChatThreadListOnly() {
+  const listEl = document.getElementById("chatThreadListScroll");
+  if (!listEl) return;
+  listEl.innerHTML = renderChatThreadListHtml();
+  bindChatThreadCardEvents();
+}
+
 function renderChatWorkspace() {
   const highIsolation = Boolean(
     state.status && state.status.mode === "real" && state.status.high_isolation_mode
@@ -3296,56 +3515,7 @@ function renderChatWorkspace() {
 
   const chatInTrash = state.chatListSubView === "trash";
   const showChatTrashTab = state.chatTrashedThreads.length > 0 || chatInTrash;
-  const chatPool = chatInTrash ? state.chatTrashedThreads : visibleThreads;
-  const threadListHtml = chatInTrash
-    ? chatPool.length > 0
-      ? chatPool
-          .map(
-            (t) => `
-          <div class="entry-card" style="cursor:default;">
-            <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
-            <div class="entry-card-meta" style="margin-bottom:8px;">
-              <span>${esc(fmtDate(t.updated_at))}</span>
-            </div>
-            <div style="display:flex;gap:6px;">
-              <button type="button" class="btn btn-primary btn-sm" style="min-height:30px;padding:0 10px;font-size:12px;" data-chat-restore="${esc(t.id)}">Restore</button>
-              <button type="button" class="btn btn-danger btn-sm" style="min-height:30px;padding:0 10px;font-size:12px;" data-chat-shred="${esc(t.id)}">Delete Forever</button>
-            </div>
-          </div>
-        `
-          )
-          .join("")
-      : `<div class="empty-state">Chat Trash is empty.</div>`
-    : visibleThreads
-        .map((t) => {
-          const isActive = active && active.id === t.id ? "active" : "";
-          const isOpening = state.openingChatId === t.id;
-          const isSealed = Boolean(t.pbee_sealed);
-          const preview = isOpening
-            ? "Waiting for you to tap Approve on your iPhone…"
-            : highIsolation
-              ? isSealed
-                ? "Tap Approve on iPhone to unlock"
-                : "Click to open"
-              : isSealed && !t.preview
-                ? "Sealed across Mac & iPhone"
-                : t.preview || "New conversation";
-          const metaDate = t.updated_at > 0 ? fmtDate(t.updated_at) : "Tap iPhone to unlock";
-          return `
-            <div class="entry-card ${isActive} ${isOpening ? "pbee-ready-card opening" : ""}" data-chat-id="${esc(t.id)}" role="button" tabindex="0">
-              <div class="chat-thread-card-head">
-                <div class="entry-card-title">${esc(t.title || "Private Chat")}</div>
-                <button type="button" class="chat-thread-del" data-chat-del="${esc(t.id)}" title="Move chat to Trash" aria-label="Delete chat">${svgIcon("close", 13)}</button>
-              </div>
-              <div class="entry-card-preview">${esc(preview)}</div>
-              <div class="entry-card-meta">
-                <span>${esc(metaDate)}</span>
-                ${isSealed ? `<span class="nav-tag gold" style="font-size:10px;padding:1px 6px;">2-of-2</span>` : ""}
-              </div>
-            </div>
-          `;
-        })
-        .join("");
+  const threadListHtml = renderChatThreadListHtml();
 
   const activePayload = active && active.payload ? active.payload : null;
   const isEphemeral = Boolean(state.ephemeralChatMode);
@@ -3369,10 +3539,10 @@ function renderChatWorkspace() {
         : "Offline AI"
       : state.chatTier === "home_box_lan"
         ? homeBoxReady
-          ? `Home Server · ${state.homeBoxAiStatus.active_model || "Local AI"}`
+          ? `Home Server · ${fmtModelLabel(state.homeBoxAiStatus.active_model, "Local AI")}`
           : "Home Server AI"
         : localReady
-          ? (lm && lm.running_custom_model_name) || ai.active_model || "Local AI"
+          ? fmtModelLabel((lm && lm.running_custom_model_name) || ai.active_model, "Local AI")
           : "Setup Needed";
 
   const hasMultipleEngines =
@@ -3932,106 +4102,10 @@ function bindChatWorkspaceEvents() {
 
   document.getElementById("chatSearchInput")?.addEventListener("input", (e) => {
     state.chatSearchQuery = e.target.value;
-    render();
-    const el = document.getElementById("chatSearchInput");
-    if (el) {
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    }
+    updateChatThreadListOnly();
   });
 
-  document.querySelectorAll("[data-chat-id]").forEach((card) => {
-    const openThisChat = async () => {
-      const tid = card.getAttribute("data-chat-id");
-      if (!tid || state.chatStreaming || state.openingChatId) return;
-      const summary = state.chatThreads.find((t) => t.id === tid);
-      const isSealed = Boolean(summary && summary.pbee_sealed);
-      const isRemote = Boolean(state.status && state.status.presence_kind === "remote");
-      if (isSealed && isRemote && state.status && !state.status.token_dir_connected) {
-        showToast("Looking for your paired iPhone on Wi-Fi…", "info");
-        const ok = await runReconnectPairedPhone({ silent: true });
-        if (!ok) {
-          showToast(
-            "Could not reach your paired iPhone. Open Vahren on your iPhone on the same Wi-Fi, then click this chat again.",
-            "error"
-          );
-          return;
-        }
-      }
-      try {
-        state.ephemeralChatMode = false;
-        state.ephemeralMessages = [];
-        state.ephemeralUseMemory = false;
-        state.ephemeralPinnedIds = [];
-        if (isSealed) {
-          state.activeChatThread = null;
-          state.openingChatId = tid;
-          render();
-        }
-        state.activeChatThread = await invoke("open_chat_thread", { threadId: tid });
-        state.openingChatId = null;
-        skipNextChatScrollRestore = true;
-        if (state.attachableNotes.length === 0) {
-          state.attachableNotes = await invoke("list_attachable_vault_notes").catch(() => []);
-        }
-        render();
-      } catch (err) {
-        state.openingChatId = null;
-        showToast(String(err), "error");
-        render();
-      }
-    };
-    card.addEventListener("click", (e) => {
-      if (e.target.closest("[data-chat-del]")) return;
-      openThisChat();
-    });
-    card.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === " ") {
-        if (e.target.closest("[data-chat-del]")) return;
-        e.preventDefault();
-        openThisChat();
-      }
-    });
-  });
-
-  document.querySelectorAll("[data-chat-del]").forEach((btn) => {
-    btn.addEventListener("click", async (e) => {
-      e.stopPropagation();
-      const tid = btn.getAttribute("data-chat-del");
-      if (!tid || state.chatStreaming) return;
-      state.openPopover = null;
-      const myEpoch = sessionEpoch;
-      try {
-        await invoke("delete_chat_thread", { threadId: tid, permanent: false });
-        if (state.activeChatThread && state.activeChatThread.id === tid) {
-          state.activeChatThread = null;
-        }
-        await loadChatThreads({ keepActive: true, autoSelectFirst: false });
-        scheduleIcloudSync();
-        render();
-        showToast("Chat moved to Trash.", "info", {
-          label: "Undo",
-          onClick: async () => {
-            if (myEpoch !== sessionEpoch || !state.status || !state.status.unlocked) return;
-            try {
-              await invoke("restore_entry", { chamber: "inner-hearth", recordId: tid });
-              state.activeTab = "chat";
-              state.chatListSubView = "active";
-              await loadChatThreads({ keepActive: false, autoSelectFirst: false });
-              state.activeChatThread = await invoke("open_chat_thread", { threadId: tid }).catch(() => null);
-              scheduleIcloudSync();
-              render();
-              showToast("Chat restored.", "success");
-            } catch (err2) {
-              showToast(String(err2), "error");
-            }
-          },
-        });
-      } catch (err) {
-        showToast(String(err), "error");
-      }
-    });
-  });
+  bindChatThreadCardEvents();
 
   document.getElementById("chatThreadTitle")?.addEventListener("change", async (e) => {
     if (!state.activeChatThread) return;
@@ -4082,7 +4156,7 @@ function bindChatWorkspaceEvents() {
       state.homeBoxAiStatus = await invoke("probe_home_box_ai_cmd", { relayUrl: url });
       showToast(
         state.homeBoxAiStatus.available
-          ? `Home Box GPU ready (${state.homeBoxAiStatus.active_model || "local model"}).`
+          ? `Home Box GPU ready (${fmtModelLabel(state.homeBoxAiStatus.active_model, "local model")}).`
           : "Home Box reachable, but no local LLM is running on it yet.",
         state.homeBoxAiStatus.available ? "success" : "info"
       );
@@ -4109,7 +4183,7 @@ function bindChatWorkspaceEvents() {
       state.localModels = await invoke("local_models_status");
       showToast(
         state.aiStatus.available
-          ? `Connected to ${state.aiStatus.active_model || "local AI"}.`
+          ? `Connected to ${fmtModelLabel(state.aiStatus.active_model, "local AI")}.`
           : "No local LLM detected yet. Click Download & Start Recommended Model for 1-click setup.",
         state.aiStatus.available ? "success" : "info"
       );
@@ -4376,14 +4450,25 @@ function bindChatWorkspaceEvents() {
 
   const promptInput = document.getElementById("chatPromptInput");
   if (promptInput) {
+    let resizeRaf = null;
+    let lastComposerH = "";
     const syncComposerHeight = () => {
       promptInput.style.height = "auto";
-      promptInput.style.height = `${Math.min(180, Math.max(36, promptInput.scrollHeight))}px`;
+      const nextH = `${Math.min(180, Math.max(36, promptInput.scrollHeight))}px`;
+      if (nextH !== lastComposerH || promptInput.style.height !== nextH) {
+        promptInput.style.height = nextH;
+        lastComposerH = nextH;
+      }
     };
     syncComposerHeight();
     promptInput.addEventListener("input", (e) => {
       state.chatPromptDraft = e.target.value;
-      syncComposerHeight();
+      if (resizeRaf === null) {
+        resizeRaf = requestAnimationFrame(() => {
+          resizeRaf = null;
+          syncComposerHeight();
+        });
+      }
     });
     promptInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
@@ -4435,18 +4520,26 @@ function bindChatWorkspaceEvents() {
           homeBoxUrl,
           preferredModel: state.status?.preferred_ai_model || null,
         });
+        const streamedFallback = state.chatStreamingText || "";
         state.chatStreaming = false;
         state.chatStreamingText = "";
+        const replyText =
+          typeof res?.reply === "string"
+            ? res.reply
+            : typeof res?.assistant_content === "string"
+              ? res.assistant_content
+              : streamedFallback;
+        const modelLabel = res?.model || res?.model_name || "Local AI";
         if (state.ephemeralChatMode) {
           state.ephemeralMessages = [
             ...(state.ephemeralMessages || []),
             {
               id: `eph-a-${Date.now()}`,
               role: "assistant",
-              content: res.assistant_content,
-              model: res.model_name,
+              content: replyText,
+              model: modelLabel,
               created_at: Math.floor(Date.now() / 1000),
-              citations: res.citations || [],
+              citations: res?.citations || [],
             },
           ];
         }
@@ -5064,7 +5157,7 @@ function renderSettingsPanel() {
   const installedChatModels = (lm && lm.models ? lm.models : []).filter((m) => m.kind === "chat_llm" && m.installed);
   const activeAiSummary =
     ai && ai.available
-      ? `Running locally: ${(lm && lm.running_custom_model_name) || ai.active_model || "Local Mac AI"}`
+      ? `Running locally: ${fmtModelLabel((lm && lm.running_custom_model_name) || ai.active_model, "Local Mac AI")}`
       : afAvailable
         ? "Built-in Apple AI (Ready offline)"
         : "Not downloaded yet";
@@ -7693,7 +7786,7 @@ function bindWorkspaceEvents() {
       render();
       showToast(
         state.aiStatus.available
-          ? `Connected privately to ${state.aiStatus.active_model || "local AI"}.`
+          ? `Connected privately to ${fmtModelLabel(state.aiStatus.active_model, "local AI")}.`
           : "Built-in Guided Reflection prompts are active (no separate local AI app running).",
         state.aiStatus.available ? "success" : "info"
       );
@@ -8745,6 +8838,8 @@ listenEvent("ai-weekly-token", (ev) => {
   }, { passive: true });
 });
 
+let presencePollInFlight = false;
+
 setInterval(async () => {
   if (!state.status || !state.status.unlocked) return;
   const mins = state.status.idle_lock_minutes;
@@ -8752,65 +8847,71 @@ setInterval(async () => {
     await lockNow(`Locked automatically after ${mins} minutes of inactivity.`, false);
     return;
   }
-  if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId && !state.openingChatId) {
-    try {
-      const fresh = await invoke("vault_status");
-      if (fresh.token_dir_connected !== state.status.token_dir_connected) {
-        state.status = fresh;
-        if (state.activeTab === "chat" && !state.chatStreaming) {
-          await loadChatThreads({ keepActive: true, autoSelectFirst: false });
-        } else if (isEditingNotesView()) {
-          await loadActiveChamber();
+  if (document.visibilityState === "hidden" || presencePollInFlight) return;
+  presencePollInFlight = true;
+  try {
+    icloudPollTicks += 1;
+    if (state.status.mode === "real" && state.status.paired_token_dir && !state.openingRecordId && !state.openingChatId) {
+      try {
+        const fresh = await invoke("vault_status");
+        if (fresh.token_dir_connected !== state.status.token_dir_connected) {
+          state.status = fresh;
+          if (state.activeTab === "chat" && !state.chatStreaming) {
+            await loadChatThreads({ keepActive: true, autoSelectFirst: false });
+          } else if (isEditingNotesView()) {
+            await loadActiveChamber();
+          }
+          render();
+          const pending = Number(fresh.pending_pbee_upgrade_count || 0);
+          if (fresh.token_dir_connected && pending > 0) {
+            showToast(
+              `iPhone connected. ${pending} local item${pending === 1 ? "" : "s"} ready to upgrade to 2-of-2.`,
+              "success",
+              {
+                label: "Upgrade Now",
+                onClick: () => runUpgradePendingPbee(),
+              }
+            );
+          } else {
+            showToast(
+              fresh.token_dir_connected
+                ? fresh.default_pbee_split
+                  ? "Max Security active: paired iPhone connected."
+                  : fresh.presence_kind === "remote"
+                    ? "Home Box / Companion presence connected."
+                    : "USB folder connected."
+                : fresh.default_pbee_split
+                  ? "Paired iPhone away: 2-of-2 split chats and notes stay sealed."
+                  : fresh.presence_kind === "remote"
+                    ? "Home Box / Companion offline: split notes hidden."
+                    : "USB folder unplugged: split notes hidden.",
+              fresh.token_dir_connected ? "success" : "info"
+            );
+          }
+        } else if (
+          !fresh.token_dir_connected &&
+          fresh.presence_kind === "remote" &&
+          !state.reconnectingPhone &&
+          document.visibilityState === "visible" &&
+          icloudPollTicks % 5 === 0
+        ) {
+          // Silently heal IP/port drift via Bonjour while disconnected (every ~15s).
+          runReconnectPairedPhone({ silent: true }).catch(() => {});
         }
-        render();
-        const pending = Number(fresh.pending_pbee_upgrade_count || 0);
-        if (fresh.token_dir_connected && pending > 0) {
-          showToast(
-            `iPhone connected. ${pending} local item${pending === 1 ? "" : "s"} ready to upgrade to 2-of-2.`,
-            "success",
-            {
-              label: "Upgrade Now",
-              onClick: () => runUpgradePendingPbee(),
-            }
-          );
-        } else {
-          showToast(
-            fresh.token_dir_connected
-              ? fresh.default_pbee_split
-                ? "Max Security active: paired iPhone connected."
-                : fresh.presence_kind === "remote"
-                  ? "Home Box / Companion presence connected."
-                  : "USB folder connected."
-              : fresh.default_pbee_split
-                ? "Paired iPhone away: 2-of-2 split chats and notes stay sealed."
-                : fresh.presence_kind === "remote"
-                  ? "Home Box / Companion offline: split notes hidden."
-                  : "USB folder unplugged: split notes hidden.",
-            fresh.token_dir_connected ? "success" : "info"
-          );
-        }
-      } else if (
-        !fresh.token_dir_connected &&
-        fresh.presence_kind === "remote" &&
-        !state.reconnectingPhone &&
-        document.visibilityState === "visible" &&
-        icloudPollTicks % 5 === 0
-      ) {
-        // Silently heal IP/port drift via Bonjour while disconnected (every ~15s).
-        runReconnectPairedPhone({ silent: true }).catch(() => {});
-      }
-    } catch {}
-  }
-  icloudPollTicks += 1;
-  if (
-    icloudPollTicks % 10 === 0 &&
-    state.status.mode === "real" &&
-    state.status.icloud_folder_path &&
-    !state.dirty &&
-    !state.icloudSyncBusy &&
-    document.visibilityState === "visible"
-  ) {
-    runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
+      } catch {}
+    }
+    if (
+      icloudPollTicks % 10 === 0 &&
+      state.status.mode === "real" &&
+      state.status.icloud_folder_path &&
+      !state.dirty &&
+      !state.icloudSyncBusy &&
+      document.visibilityState === "visible"
+    ) {
+      runBackgroundIcloudSync({ writeSnapshot: false, silent: true, reloadIfPulled: true }).catch(() => {});
+    }
+  } finally {
+    presencePollInFlight = false;
   }
 }, 3000);
 

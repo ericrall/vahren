@@ -1569,11 +1569,13 @@ impl EncryptedStore {
             (node_share.data_share.clone(), node_share.auth_tag)
         } else {
             if keys.mode == VaultMode::Real {
-                if let Some(target) = real_cfg.presence_target() {
-                    target.shred(&keys.primary_root, &record_id);
-                }
+                // Only shred a remote PBEE slot when this record was actually PBEE-sealed.
+                // Unconditionally shredding non-PBEE records previously stalled saves on offline companions.
                 if real_cfg.pbee_record_ids.remove(&record_id) {
                     cfg_dirty = true;
+                    if let Some(target) = real_cfg.presence_target() {
+                        target.shred(&keys.primary_root, &record_id);
+                    }
                 }
             }
             (aead_ct, random_32_bytes())
@@ -1640,7 +1642,7 @@ impl EncryptedStore {
         let presence_target = real_cfg.presence_target();
         let token_dir_connected = presence_target
             .as_ref()
-            .map(|t| t.is_connected())
+            .map(|t| t.is_connected_cached(std::time::Duration::from_secs(6)))
             .unwrap_or(false);
 
         let mut stmt = self
@@ -1717,7 +1719,7 @@ impl EncryptedStore {
         let presence_target = real_cfg.presence_target();
         let token_dir_connected = presence_target
             .as_ref()
-            .map(|t| t.is_connected())
+            .map(|t| t.is_connected_cached(std::time::Duration::from_secs(6)))
             .unwrap_or(false);
 
         let mut stmt = self

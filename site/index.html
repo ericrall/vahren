@@ -25,9 +25,9 @@
     "name": "Vahren",
     "applicationCategory": "SecurityApplication",
     "operatingSystem": "macOS, iOS, Linux",
-    "softwareVersion": "0.17.0",
+    "softwareVersion": "0.17.1",
     "url": "https://vahren.rall.digital/",
-    "downloadUrl": "https://github.com/ericrall/vahren/releases/download/v0.17.0/Vahren-v0.17.0-macos-arm64.dmg",
+    "downloadUrl": "https://github.com/ericrall/vahren/releases/download/v0.17.1/Vahren-v0.17.1-macos-arm64.dmg",
     "license": "https://www.apache.org/licenses/LICENSE-2.0",
     "offers": {
       "@type": "Offer",
@@ -631,7 +631,7 @@
     <div class="container hero">
       <div class="eyebrow">
         <span class="everyday-only">Sovereign Private AI &amp; Vault for Mac, iPhone &amp; Linux · Open-Source Rust</span>
-        <span class="proof-only">Mac v0.17.0 · iOS v1.10.0 · 1-Scan Max Security Onboarding · Keyed-BLAKE3 LAN Auth · 2-of-2 Split AI Chats · XChaCha20-Poly1305 + FIPS 203 / 205 Core</span>
+        <span class="proof-only">Mac v0.17.1 · iOS v1.10.0 · 1-Scan Max Security Onboarding · Keyed-BLAKE3 LAN Auth · 2-of-2 Split AI Chats · XChaCha20-Poly1305 + FIPS 203 / 205 Core</span>
       </div>
       <h1>
         <span class="everyday-only">They promise not to read your AI chats.<br/><span style="color:var(--gold);">Vahren</span></span>
@@ -644,9 +644,9 @@
         Once your Mac is logged in, FileVault is already open and most local AI apps leave plaintext chat logs readable by Spotlight, Time Machine, and local coding agents. <strong>Vahren</strong> (Apache-2.0, pre-audit) runs SHA-pinned open-weight models via bundled Apple-notarized Metal <code>llama-server</code> (or connects to Ollama, LM Studio, or custom <code>.gguf</code>), keeps ephemeral sessions strictly in volatile memory (without claiming immunity to OS swap or a live rootkit), and seals saved history in SQLite as 512 B padded <code>XChaCha20-Poly1305</code> records with idle lock, unlocked by your <code>Argon2id</code> passphrase or macOS Data Protection Keychain (<code>.biometryCurrentSet</code>) KEK.
       </p>
       <div class="hero-cta">
-        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.17.0/Vahren-v0.17.0-macos-arm64.dmg">
+        <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.17.1/Vahren-v0.17.1-macos-arm64.dmg">
           <svg class="ic" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Download Vahren for Mac (v0.17.0)
+          Download Vahren for Mac (v0.17.1)
         </a>
         <a class="btn" href="./security/">
           <svg class="ic" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -677,21 +677,21 @@
           <source src="./media/vahren-demo-flagship-1080p.mp4" type="video/mp4" />
         </video>
         <figcaption class="shot-caption">
-          <span><strong>22-Second Live Product Demo (Mac v0.17.0 + iPhone v1.10.0):</strong> Offline AI streaming, RAM-only Ephemeral Chat, live 2-of-2 iPhone approval, and <code>⌘I</code> Proof Mode.</span>
+          <span><strong>22-Second Live Product Demo (Mac v0.17.1 + iPhone v1.10.0):</strong> Offline AI streaming, RAM-only Ephemeral Chat, live 2-of-2 iPhone approval, and <code>⌘I</code> Proof Mode.</span>
           <a class="tag gold" href="./media/" style="text-decoration:none;">Media &amp; Press Kit &rarr;</a>
         </figcaption>
       </figure>
 
-      <div class="showcase-grid" aria-label="Vahren v0.17.0 desktop screenshots">
+      <div class="showcase-grid" aria-label="Vahren v0.17.1 desktop screenshots">
         <figure class="shot-card" style="margin:0;">
-          <img src="./assets/vahren-chat-paper.png" alt="Vahren v0.17.0 Private AI Chat in Paper Light showing local Apple Silicon Metal replies with clickable Vault Memory citation chips" loading="eager" />
+          <img src="./assets/vahren-chat-paper.png" alt="Vahren v0.17.1 Private AI Chat in Paper Light showing local Apple Silicon Metal replies with clickable Vault Memory citation chips" loading="eager" />
           <figcaption class="shot-caption">
             <span><strong>Private AI Chat (Paper Light):</strong> Local Metal AI grounded in your Vault notes strictly in RAM.</span>
             <span class="tag emerald">100% Offline</span>
           </figcaption>
         </figure>
         <figure class="shot-card" style="margin:0;">
-          <img src="./assets/vahren-ephemeral-dark.png" alt="Vahren v0.17.0 Ephemeral Chat in Obsidian Dark showing zero-disk RAM-only mode with Burn Now and Exit Ephemeral controls" loading="eager" />
+          <img src="./assets/vahren-ephemeral-dark.png" alt="Vahren v0.17.1 Ephemeral Chat in Obsidian Dark showing zero-disk RAM-only mode with Burn Now and Exit Ephemeral controls" loading="eager" />
           <figcaption class="shot-caption">
             <span><strong>Ephemeral Chat (Obsidian Dark):</strong> Strictly RAM-only with instant Burn Now and zero database writes.</span>
             <span class="tag gold">Zero Disk Trace</span>
@@ -700,7 +700,7 @@
       </div>
 
       <div class="status-note proof-block">
-        <strong>Verifiable Engineering Status (Mac v0.17.0 · iOS v1.10.0 · Linux CI Verified · Apache-2.0 Open Source):</strong>
+        <strong>Verifiable Engineering Status (Mac v0.17.1 · iOS v1.10.0 · Linux CI Verified · Apache-2.0 Open Source):</strong>
         All 10 Rust crates plus the native SwiftUI iOS app (<code>vahren-ios/</code>, <code>v1.10.0</code> Build 13) build with zero legacy RSA crates, zero Clippy warnings, 92 automated Rust tests and 41 Swift tests (including live Rust &lt;-&gt; Swift keyed-BLAKE3 and optical interop plus <code>proptest</code> suites), 1-scan Mac + iPhone <strong>Max Security</strong> first-vault onboarding with 2-of-2 split saved AI chats and notes, Bonjour DHCP auto-reconnect, true RAM-only <strong>Ephemeral Chat</strong> on macOS and iOS, immutable 40-char Hugging Face commit-SHA pinning across all 7 curated models with compiled-in SHA-256 verification, zero-cloud rolling <strong>Automatic Local Folder Backup</strong> (latest 5 <code>0o600</code> snapshots + <code>Vahren-Latest.vahren-vault</code>), Linux desktop Tauri CI checks, EdDSA-verified Sparkle 2 updates (<a class="inline-link" href="./appcast.xml">appcast.xml</a>), and our full <a class="inline-link" href="./security/">Security &amp; Transparency Page</a> (explicitly separating active 256-bit <code>XChaCha20-Poly1305</code> symmetric encryption from <code>vahren-core</code> NIST Category 5 asymmetric modules). Pre-third-party-audit open beta: inspect every line and run <code>cargo test --release</code> yourself.
       </div>
     </div>
@@ -1033,7 +1033,7 @@
 
     <section id="download">
       <div class="container">
-        <div class="sec-eyebrow">v0.17.0 · Sovereign Private AI &amp; Vault · Apache-2.0</div>
+        <div class="sec-eyebrow">v0.17.1 · Sovereign Private AI &amp; Vault · Apache-2.0</div>
         <h2 class="sec-title">Step inside Vahren today.</h2>
         <p class="sec-sub">
           Free, open-source, wholly on your own devices. Open in one click with Touch ID or Face ID, chat instantly with Apple On-Device AI or immutable commit-SHA-pinned local <code>Qwen 3</code> models, flip on RAM-only <strong>Ephemeral Chat</strong> for zero disk trace, import ChatGPT and Claude history offline, and choose either zero-cloud <strong>Local Folder Auto-Backup</strong> or opt-in shared Mac &amp; iPhone iCloud Drive E2EE sync.
@@ -1041,7 +1041,7 @@
 
         <div class="grid-3">
           <div class="card" style="border-color:rgba(217,171,84,0.4);">
-            <span class="tag gold">macOS · Apple-Notarized v0.17.0</span>
+            <span class="tag gold">macOS · Apple-Notarized v0.17.1</span>
             <h3>Vahren for Mac (Apple Silicon)</h3>
             <p style="margin-bottom:12px;">
               Signed and notarized by Apple (<code>RALL DIGITAL LLC</code>) with live post-quantum <strong><code>X-Wing</code> (<code>ML-KEM-1024 + X25519 + PSK</code>)</strong> key exchange across QR pairing, Home Box LAN GPU AI, Mac-iPhone presence, and <code>VHRNCNS2</code> Counsel handoffs, 1-scan Mac + iPhone <strong>Max Security</strong> onboarding, instant 0-byte Apple On-Device AI (macOS 26+), bundled Metal <code>llama-server</code>, RAM-only <strong>Ephemeral Chat</strong>, immutable Hugging Face commit-SHA + SHA-256 verified <code>Qwen 3</code> downloads, <strong>Load Custom <code>.gguf</code></strong>, zero-cloud rolling Local Folder Auto-Backup, shared Mac &amp; iPhone iCloud Drive E2EE sync, and EdDSA-signed Sparkle 2 updates:
@@ -1051,10 +1051,10 @@
               <button type="button" class="copy-btn" id="copyBrewBtn" onclick="copyBrewCmd()">Copy</button>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:10px;">
-              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.17.0/Vahren-v0.17.0-macos-arm64.dmg">
-                Download .dmg (v0.17.0) &rarr;
+              <a class="btn btn-gold" href="https://github.com/ericrall/vahren/releases/download/v0.17.1/Vahren-v0.17.1-macos-arm64.dmg">
+                Download .dmg (v0.17.1) &rarr;
               </a>
-              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.17.0" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
+              <a class="btn" href="https://github.com/ericrall/vahren/releases/tag/v0.17.1" target="_blank" rel="noopener">SHA-256 &amp; Release Notes</a>
             </div>
           </div>
 

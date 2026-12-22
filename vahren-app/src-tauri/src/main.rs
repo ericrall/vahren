@@ -1,4 +1,4 @@
-//! Vahren `v0.17.0` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
+//! Vahren `v0.17.1` Sovereign Native Desktop Application (Tauri v2 + `vahren-vault` + `vahren-core`).
 //!
 //! Zero Node/npm, zero telemetry, CSP `connect-src 'none'`, zero RSA, bundled offline local AI +
 //! RAM-only Ephemeral Chat, encrypted attachments & voice memos, Local Auto-Backup, and native Touch ID.
@@ -61,7 +61,10 @@ use vahren_vault::local_models::{
     verify_installed_model_integrity,
 };
 use vahren_vault::memory::{MemoryMatch, MemoryOverview};
-use vahren_vault::pbee_remote::{DiscoveredCompanion, discover_bonjour_companions};
+use vahren_vault::pbee_remote::{
+    DiscoveredCompanion, discover_bonjour_companions, probe_remote_presence_with_auth,
+    resolve_companion_endpoint,
+};
 use vahren_vault::recovery_kit::GeneratedRecoveryKit;
 use vahren_vault::transfer::{
     DeviceTransferOffer, DeviceTransferStatus, LocalTransferServerHandle,
@@ -750,41 +753,68 @@ fn set_window_theme(app: AppHandle, state: State<'_, AppState>, theme: String) {
 }
 
 fn sync_window_title(app: &AppHandle, status: &VaultStatus) {
+    static LAST_STATE: std::sync::OnceLock<Mutex<Option<(&'static str, bool)>>> =
+        std::sync::OnceLock::new();
+    let title = match status.mode {
+        Some(VaultMode::Decoy) => "Personal Notes",
+        _ => "Vahren",
+    };
+    // Apply OS-level content protection when Assume-Spyware Mode is active in Real mode.
+    // Note: blocks legacy Quartz/CGWindowList capture on macOS and WDA_EXCLUDEFROMCAPTURE on Windows;
+    // on macOS 15+, ScreenCaptureKit bypasses NSWindow.sharingType = .none (documented honestly in UI).
+    let protect =
+        status.unlocked && status.mode == Some(VaultMode::Real) && status.high_isolation_mode;
+    let lock = LAST_STATE.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = lock.lock() {
+        if *guard == Some((title, protect)) {
+            return;
+        }
+        *guard = Some((title, protect));
+    }
     if let Some(win) = app.get_webview_window("main") {
-        let title = match status.mode {
-            Some(VaultMode::Decoy) => "Personal Notes",
-            _ => "Vahren",
-        };
         let _ = win.set_title(title);
-        // Apply OS-level content protection when Assume-Spyware Mode is active in Real mode.
-        // Note: blocks legacy Quartz/CGWindowList capture on macOS and WDA_EXCLUDEFROMCAPTURE on Windows;
-        // on macOS 15+, ScreenCaptureKit bypasses NSWindow.sharingType = .none (documented honestly in UI).
-        let protect =
-            status.unlocked && status.mode == Some(VaultMode::Real) && status.high_isolation_mode;
         let _ = win.set_content_protected(protect);
     }
 }
 
 #[tauri::command]
-fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
-    let (account, status) = {
-        let guard = state
-            .vault
-            .lock()
-            .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
-        (guard.db_path_hash(), guard.status()?)
-    };
-    if status.unlocked && status.mode == Some(VaultMode::Real) {
-        state
-            .window_prefs
-            .set_passphrase_hint(&account, status.has_passphrase);
-    }
-    Ok(status)
+async fn vault_status(state: State<'_, AppState>) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // 1. Peek paired remote target under a <0.1ms lock, then probe strictly OUTSIDE
+        //    the vault mutex so background presence checks never stall saves or UI actions.
+        let remote_target = {
+            let guard = vault
+                .lock()
+                .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
+            guard.peek_remote_presence_target()?
+        };
+        if let Some(target) = remote_target {
+            let _ = probe_remote_presence_with_auth(&target.url, target.auth_key.as_ref());
+        }
+        let (account, status) = {
+            let guard = vault
+                .lock()
+                .map_err(|_| "Vahren ran into an unexpected error. Please quit and reopen Vahren.".to_string())?;
+            (guard.db_path_hash(), guard.status_cached()?)
+        };
+        if status.unlocked && status.mode == Some(VaultMode::Real) {
+            prefs.set_passphrase_hint(&account, status.has_passphrase);
+        }
+        Ok(status)
+    })
+    .await
+    .map_err(|e| format!("Vault status task failed: {e}"))?
 }
 
 #[tauri::command]
-fn touchid_status(state: State<'_, AppState>) -> TouchIdStatus {
-    current_touchid_status(&state.vault, &state.window_prefs)
+async fn touchid_status(state: State<'_, AppState>) -> Result<TouchIdStatus, String> {
+    let vault = state.vault.clone();
+    let prefs = state.window_prefs.clone();
+    tauri::async_runtime::spawn_blocking(move || current_touchid_status(&vault, &prefs))
+        .await
+        .map_err(|e| format!("Touch ID status task failed: {e}"))
 }
 
 #[tauri::command]
@@ -1428,39 +1458,51 @@ async fn configure_decoy(
 }
 
 #[tauri::command]
-fn set_idle_lock_minutes(state: State<'_, AppState>, minutes: u32) -> Result<VaultStatus, String> {
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.set_idle_lock_minutes(minutes)
+async fn set_idle_lock_minutes(state: State<'_, AppState>, minutes: u32) -> Result<VaultStatus, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.set_idle_lock_minutes(minutes)
+    })
+    .await
+    .map_err(|e| format!("Idle lock update failed: {e}"))?
 }
 
 #[tauri::command]
-fn set_high_isolation_mode(
+async fn set_high_isolation_mode(
     app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<VaultStatus, String> {
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let status = guard.set_high_isolation_mode(enabled)?;
+    let vault = state.vault.clone();
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.set_high_isolation_mode(enabled)
+    })
+    .await
+    .map_err(|e| format!("High isolation mode update failed: {e}"))??;
     sync_window_title(&app, &status);
     Ok(status)
 }
 
 #[tauri::command]
-fn set_preferred_ai_model(
+async fn set_preferred_ai_model(
     state: State<'_, AppState>,
     model: Option<String>,
 ) -> Result<VaultStatus, String> {
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.set_preferred_ai_model(model)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.set_preferred_ai_model(model)
+    })
+    .await
+    .map_err(|e| format!("Preferred AI model update failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1488,15 +1530,19 @@ async fn choose_and_pair_token_dir(
 }
 
 #[tauri::command]
-fn pair_remote_presence(
+async fn pair_remote_presence(
     state: State<'_, AppState>,
     endpoint_url: String,
 ) -> Result<VaultStatus, String> {
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.pair_remote_presence(&endpoint_url)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.pair_remote_presence(&endpoint_url)
+    })
+    .await
+    .map_err(|e| format!("Pair remote presence task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1715,10 +1761,24 @@ async fn reconnect_paired_phone(
 ) -> Result<VaultStatus, String> {
     let vault = state.vault.clone();
     let status = tauri::async_runtime::spawn_blocking(move || {
+        // 1. Read paired endpoint under a <0.1ms lock, then run network + Bonjour discovery
+        //    strictly OUTSIDE the vault mutex so typing/saving/UI never stall during reconnect.
+        let target = {
+            let guard = vault
+                .lock()
+                .map_err(|_| "Vault lock poisoned".to_string())?;
+            guard.peek_remote_presence_target()?
+        };
+        let target = target.ok_or_else(|| "No paired iPhone configured yet.".to_string())?;
+        let resolved = resolve_companion_endpoint(
+            target.companion_name.as_deref(),
+            &target.url,
+            target.auth_key.as_ref(),
+        )?;
         let mut guard = vault
             .lock()
             .map_err(|_| "Vault lock poisoned".to_string())?;
-        guard.reconnect_paired_phone()
+        guard.apply_reconnected_remote_url(resolved)
     })
     .await
     .map_err(|e| format!("Phone reconnect task failed: {e}"))??;
@@ -2022,24 +2082,32 @@ async fn import_completed_optical_backup(
 }
 
 #[tauri::command]
-fn detach_token_dir(
+async fn detach_token_dir(
     state: State<'_, AppState>,
     convert_to_standard_first: bool,
 ) -> Result<VaultStatus, String> {
-    let mut guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.detach_token_dir(convert_to_standard_first)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.detach_token_dir(convert_to_standard_first)
+    })
+    .await
+    .map_err(|e| format!("Detach presence task failed: {e}"))?
 }
 
 #[tauri::command]
-fn list_chamber(state: State<'_, AppState>, chamber: String) -> Result<ListRecordsResult, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.list_chamber_for_ui(&chamber)
+async fn list_chamber(state: State<'_, AppState>, chamber: String) -> Result<ListRecordsResult, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.list_chamber_for_ui(&chamber)
+    })
+    .await
+    .map_err(|e| format!("List chamber task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2060,21 +2128,29 @@ async fn open_record(
 }
 
 #[tauri::command]
-fn search_all_chambers(state: State<'_, AppState>, query: String) -> Result<Vec<SearchHit>, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.search_all_chambers(&query)
+async fn search_all_chambers(state: State<'_, AppState>, query: String) -> Result<Vec<SearchHit>, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.search_all_chambers(&query)
+    })
+    .await
+    .map_err(|e| format!("Search task failed: {e}"))?
 }
 
 #[tauri::command]
-fn sanctuary_pulse(state: State<'_, AppState>) -> Result<SanctuaryPulse, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.sanctuary_pulse()
+async fn sanctuary_pulse(state: State<'_, AppState>) -> Result<SanctuaryPulse, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.sanctuary_pulse()
+    })
+    .await
+    .map_err(|e| format!("Pulse task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2109,56 +2185,72 @@ async fn save_entry(
 }
 
 #[tauri::command]
-fn trash_entry(
+async fn trash_entry(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.trash_entry(&chamber, &record_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.trash_entry(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("Trash entry task failed: {e}"))?
 }
 
 #[tauri::command]
-fn restore_entry(
+async fn restore_entry(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.restore_entry(&chamber, &record_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.restore_entry(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("Restore entry task failed: {e}"))?
 }
 
 #[tauri::command]
-fn permanently_shred_entry(
+async fn permanently_shred_entry(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
 ) -> Result<bool, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.permanently_shred_entry(&chamber, &record_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.permanently_shred_entry(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("Shred entry task failed: {e}"))?
 }
 
 #[tauri::command]
-fn delete_reflection(
+async fn delete_reflection(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
     index: usize,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.delete_reflection(&chamber, &record_id, index)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.delete_reflection(&chamber, &record_id, index)
+    })
+    .await
+    .map_err(|e| format!("Delete reflection task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2233,41 +2325,46 @@ async fn save_voice_memo(
 }
 
 #[tauri::command]
-fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus, String> {
-    require_real_unlocked(&state.vault)?;
-    let models_dir = default_models_dir();
-    let _ = fs::create_dir_all(&models_dir);
-    let (running_model_id, running_custom_model_name) = state
-        .managed_llama
-        .lock()
-        .ok()
-        .map(|mut m| {
-            if let Some(child) = m.child.as_mut()
-                && let Ok(Some(_)) = child.try_wait()
-            {
-                m.child = None;
-                m.model_id = None;
-                m.custom_model_name = None;
-            }
-            (m.model_id.clone(), m.custom_model_name.clone())
+async fn local_models_status(state: State<'_, AppState>) -> Result<LocalRuntimeStatus, String> {
+    let vault = state.vault.clone();
+    let managed = state.managed_llama.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        require_real_unlocked(&vault)?;
+        let models_dir = default_models_dir();
+        let _ = fs::create_dir_all(&models_dir);
+        let (running_model_id, running_custom_model_name) = managed
+            .lock()
+            .ok()
+            .map(|mut m| {
+                if let Some(child) = m.child.as_mut()
+                    && let Ok(Some(_)) = child.try_wait()
+                {
+                    m.child = None;
+                    m.model_id = None;
+                    m.custom_model_name = None;
+                }
+                (m.model_id.clone(), m.custom_model_name.clone())
+            })
+            .unwrap_or((None, None));
+        let ram_gb = detect_system_ram_gb();
+        let af = probe_macos_apple_foundation();
+        Ok(LocalRuntimeStatus {
+            models_dir: models_dir.display().to_string(),
+            llama_server_path: find_helper_binary("llama-server").map(|p| p.display().to_string()),
+            whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
+            ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
+            apple_foundation_available: af.available,
+            apple_foundation_detail: af.detail,
+            running_model_id,
+            running_custom_model_name,
+            system_ram_gb: ram_gb,
+            recommended_model_id: recommended_chat_model_id(ram_gb).to_string(),
+            recommended_ctx_size: recommended_ctx_size(ram_gb),
+            models: list_models_in_dir(&models_dir),
         })
-        .unwrap_or((None, None));
-    let ram_gb = detect_system_ram_gb();
-    let af = probe_macos_apple_foundation();
-    Ok(LocalRuntimeStatus {
-        models_dir: models_dir.display().to_string(),
-        llama_server_path: find_helper_binary("llama-server").map(|p| p.display().to_string()),
-        whisper_cli_path: find_helper_binary("whisper-cli").map(|p| p.display().to_string()),
-        ffmpeg_path: find_helper_binary("ffmpeg").map(|p| p.display().to_string()),
-        apple_foundation_available: af.available,
-        apple_foundation_detail: af.detail,
-        running_model_id,
-        running_custom_model_name,
-        system_ram_gb: ram_gb,
-        recommended_model_id: recommended_chat_model_id(ram_gb).to_string(),
-        recommended_ctx_size: recommended_ctx_size(ram_gb),
-        models: list_models_in_dir(&models_dir),
     })
+    .await
+    .map_err(|e| format!("Local models status task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2276,15 +2373,18 @@ fn cancel_model_download(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn discard_partial_model_download(
+async fn discard_partial_model_download(
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<LocalRuntimeStatus, String> {
     require_real_unlocked(&state.vault)?;
     let spec = find_model_spec(&model_id)
         .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
-    discard_partial_download(&default_models_dir(), spec)?;
-    local_models_status(state)
+    let models_dir = default_models_dir();
+    tauri::async_runtime::spawn_blocking(move || discard_partial_download(&models_dir, spec))
+        .await
+        .map_err(|e| format!("Discard download task failed: {e}"))??;
+    local_models_status(state).await
 }
 
 #[tauri::command]
@@ -2322,7 +2422,7 @@ async fn download_on_device_model(
     .await
     .map_err(|e| format!("Model download task failed: {e}"))??;
 
-    local_models_status(state)
+    local_models_status(state).await
 }
 
 #[tauri::command]
@@ -2387,24 +2487,75 @@ async fn start_scanned_local_gguf(
     .await
     .map_err(|e| format!("Failed launching scanned GGUF model: {e}"))??;
 
-    local_models_status(state)
+    local_models_status(state).await
 }
 
 #[tauri::command]
-fn delete_on_device_model(
+async fn delete_on_device_model(
     state: State<'_, AppState>,
     model_id: String,
 ) -> Result<LocalRuntimeStatus, String> {
     require_real_unlocked(&state.vault)?;
     let spec = find_model_spec(&model_id)
         .ok_or_else(|| format!("Unknown model id: {model_id}"))?;
-    if let Ok(mut managed) = state.managed_llama.lock()
-        && managed.model_id.as_deref() == Some(model_id.as_str())
-    {
-        managed.stop();
+    let managed = state.managed_llama.clone();
+    let models_dir = default_models_dir();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut guard) = managed.lock()
+            && guard.model_id.as_deref() == Some(model_id.as_str())
+        {
+            guard.stop();
+        }
+        delete_model_files(&models_dir, spec)
+    })
+    .await
+    .map_err(|e| format!("Delete model task failed: {e}"))??;
+    local_models_status(state).await
+}
+
+fn build_managed_llama_args(
+    model_path: &std::path::Path,
+    ctx_size: u32,
+    alias: Option<&str>,
+) -> Vec<std::ffi::OsString> {
+    let mut args = vec![
+        std::ffi::OsString::from("-m"),
+        model_path.as_os_str().to_os_string(),
+        std::ffi::OsString::from("--host"),
+        std::ffi::OsString::from("127.0.0.1"),
+        std::ffi::OsString::from("--port"),
+        std::ffi::OsString::from(MANAGED_LLAMA_PORT.to_string()),
+        std::ffi::OsString::from("--ctx-size"),
+        std::ffi::OsString::from(ctx_size.to_string()),
+        std::ffi::OsString::from("--gpu-layers"),
+        std::ffi::OsString::from("99"),
+        std::ffi::OsString::from("--no-ui"),
+    ];
+    if let Some(a) = alias.map(str::trim).filter(|s| !s.is_empty()) {
+        args.push(std::ffi::OsString::from("--alias"));
+        args.push(std::ffi::OsString::from(a));
     }
-    delete_model_files(&default_models_dir(), spec)?;
-    local_models_status(state)
+    args
+}
+
+fn llama_server_http_ready(addr: &std::net::SocketAddr) -> bool {
+    let Ok(mut stream) = TcpStream::connect_timeout(addr, Duration::from_millis(200)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
+    if std::io::Write::write_all(
+        &mut stream,
+        b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+    )
+    .is_err()
+    {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    let n = std::io::Read::read(&mut stream, &mut buf).unwrap_or(0);
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
 }
 
 fn spawn_managed_llama_blocking(
@@ -2414,37 +2565,71 @@ fn spawn_managed_llama_blocking(
     model_id: Option<String>,
     custom_model_name: Option<String>,
 ) -> Result<(), String> {
-    let ctx_size = recommended_ctx_size(detect_system_ram_gb()).to_string();
+    let ctx_size = recommended_ctx_size(detect_system_ram_gb());
+    let clean_alias = custom_model_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            model_id
+                .as_deref()
+                .and_then(find_model_spec)
+                .map(|spec| {
+                    spec.display_name
+                        .split(" (")
+                        .next()
+                        .unwrap_or(spec.display_name)
+                        .trim()
+                        .to_string()
+                })
+        })
+        .or_else(|| {
+            model_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .map(str::to_string)
+        });
+    let args = build_managed_llama_args(model_path, ctx_size, clean_alias.as_deref());
+    let stderr_tail: Arc<Mutex<String>> = Arc::new(Mutex::new(String::new()));
     {
         let mut guard = managed
             .lock()
             .map_err(|_| "Managed AI lock poisoned".to_string())?;
         guard.stop();
-        let child = Command::new(llama_bin)
-            .args(["-m"])
-            .arg(model_path)
-            .args([
-                "--host",
-                "127.0.0.1",
-                "--port",
-                &MANAGED_LLAMA_PORT.to_string(),
-                "--ctx-size",
-                &ctx_size,
-                "--ngl",
-                "99",
-                "--no-webui",
-            ])
+        let mut child = Command::new(llama_bin)
+            .args(&args)
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Failed starting on-device AI engine: {e}"))?;
+        if let Some(mut err_pipe) = child.stderr.take() {
+            let tail_ref = Arc::clone(&stderr_tail);
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 1024];
+                while let Ok(n) = std::io::Read::read(&mut err_pipe, &mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    let chunk = String::from_utf8_lossy(&buf[..n]);
+                    if let Ok(mut s) = tail_ref.lock() {
+                        s.push_str(&chunk);
+                        if s.len() > 800 {
+                            let trim_at = s.len() - 600;
+                            let safe_at = s.ceil_char_boundary(trim_at);
+                            s.drain(..safe_at);
+                        }
+                    }
+                }
+            });
+        }
         guard.child = Some(child);
         guard.model_id = model_id;
         guard.custom_model_name = custom_model_name;
     }
 
-    // Wait cleanly up to 25 seconds for 127.0.0.1:18434 while ensuring OUR child stayed alive
-    let deadline = Instant::now() + Duration::from_secs(25);
+    // Wait cleanly up to 45 seconds for 127.0.0.1:18434 /health == 200 OK (model loaded into Metal VRAM)
+    let deadline = Instant::now() + Duration::from_secs(45);
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], MANAGED_LLAMA_PORT));
     while Instant::now() < deadline {
         if let Ok(mut guard) = managed.lock()
@@ -2454,15 +2639,26 @@ fn spawn_managed_llama_blocking(
             guard.child = None;
             guard.model_id = None;
             guard.custom_model_name = None;
-            return Err(
-                "Could not start this AI model. It may be too large for your Mac's memory or incompatible with Vahren."
-                    .into(),
-            );
+            std::thread::sleep(Duration::from_millis(40));
+            let detail = stderr_tail
+                .lock()
+                .ok()
+                .map(|s| s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string())
+                .unwrap_or_default();
+            if detail.is_empty() {
+                return Err(
+                    "Could not start this AI model. It may be too large for your Mac's memory or incompatible with Vahren."
+                        .into(),
+                );
+            }
+            return Err(format!(
+                "Could not start this AI model ({detail}). Try a smaller model or check available memory."
+            ));
         }
-        if TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok() {
+        if llama_server_http_ready(&addr) {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(200));
     }
     Err("On-device AI engine did not become ready in time.".into())
 }
@@ -2497,7 +2693,7 @@ async fn start_managed_local_ai(
     .await
     .map_err(|e| format!("Failed launching on-device AI: {e}"))??;
 
-    local_models_status(state)
+    local_models_status(state).await
 }
 
 #[tauri::command]
@@ -2533,50 +2729,65 @@ async fn load_custom_gguf_dialog(
     .await
     .map_err(|e| format!("Failed launching custom GGUF model: {e}"))??;
 
-    Ok(Some(local_models_status(state)?))
+    Ok(Some(local_models_status(state).await?))
 }
 
 #[tauri::command]
-fn stop_managed_local_ai(state: State<'_, AppState>) -> Result<LocalRuntimeStatus, String> {
+async fn stop_managed_local_ai(state: State<'_, AppState>) -> Result<LocalRuntimeStatus, String> {
     require_real_unlocked(&state.vault)?;
-    if let Ok(mut managed) = state.managed_llama.lock() {
-        managed.stop();
-    }
-    if let Ok(mut tx) = state.active_transfer.lock()
-        && let Some(handle) = tx.take()
-    {
-        handle.stop();
-    }
-    if let Ok(mut dec) = state.optical_decoder.lock() {
-        dec.reset();
-    }
-    local_models_status(state)
+    let managed = state.managed_llama.clone();
+    let active_transfer = state.active_transfer.clone();
+    let optical_decoder = state.optical_decoder.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(mut guard) = managed.lock() {
+            guard.stop();
+        }
+        if let Ok(mut tx) = active_transfer.lock()
+            && let Some(handle) = tx.take()
+        {
+            handle.stop();
+        }
+        if let Ok(mut dec) = optical_decoder.lock() {
+            dec.reset();
+        }
+    })
+    .await
+    .map_err(|e| format!("Stop local AI task failed: {e}"))?;
+    local_models_status(state).await
 }
 
 #[tauri::command]
-fn list_attachments(
+async fn list_attachments(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
 ) -> Result<Vec<AttachmentMeta>, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.list_attachments(&chamber, &record_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.list_attachments(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("List attachments task failed: {e}"))?
 }
 
 #[tauri::command]
-fn read_attachment_bytes(
+async fn read_attachment_bytes(
     state: State<'_, AppState>,
     chamber: String,
     attachment_id: String,
 ) -> Result<(AttachmentMeta, Vec<u8>), String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.read_attachment_bytes(&chamber, &attachment_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.read_attachment_bytes(&chamber, &attachment_id)
+    })
+    .await
+    .map_err(|e| format!("Read attachment task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2608,29 +2819,37 @@ async fn save_attachment_dialog(
 }
 
 #[tauri::command]
-fn delete_attachment(
+async fn delete_attachment(
     state: State<'_, AppState>,
     chamber: String,
     attachment_id: String,
 ) -> Result<bool, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.delete_attachment(&chamber, &attachment_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.delete_attachment(&chamber, &attachment_id)
+    })
+    .await
+    .map_err(|e| format!("Delete attachment task failed: {e}"))?
 }
 
 #[tauri::command]
-fn inspect_disk_proof(
+async fn inspect_disk_proof(
     state: State<'_, AppState>,
     chamber: String,
     record_id: String,
 ) -> Result<RawDiskProof, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.inspect_disk_proof(&chamber, &record_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.inspect_disk_proof(&chamber, &record_id)
+    })
+    .await
+    .map_err(|e| format!("Inspect disk proof task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2653,14 +2872,18 @@ fn cancel_local_ai(state: State<'_, AppState>) {
 }
 
 #[tauri::command]
-fn list_chat_threads(
+async fn list_chat_threads(
     state: State<'_, AppState>,
 ) -> Result<(Vec<ChatThreadSummary>, Vec<ChatThreadSummary>), String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.list_chat_threads()
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.list_chat_threads()
+    })
+    .await
+    .map_err(|e| format!("List chat threads task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2701,7 +2924,7 @@ async fn create_chat_thread(
 }
 
 #[tauri::command]
-fn update_chat_thread_settings(
+async fn update_chat_thread_settings(
     state: State<'_, AppState>,
     thread_id: String,
     title: Option<String>,
@@ -2709,63 +2932,79 @@ fn update_chat_thread_settings(
     pinned_record_ids: Option<Vec<String>>,
     model_hint: Option<String>,
 ) -> Result<ChatThreadView, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.update_chat_thread_settings(
-        &thread_id,
-        title,
-        use_vault_memory,
-        pinned_record_ids,
-        model_hint,
-    )
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.update_chat_thread_settings(
+            &thread_id,
+            title,
+            use_vault_memory,
+            pinned_record_ids,
+            model_hint,
+        )
+    })
+    .await
+    .map_err(|e| format!("Update chat settings task failed: {e}"))?
 }
 
 #[tauri::command]
-fn delete_chat_thread(
+async fn delete_chat_thread(
     state: State<'_, AppState>,
     thread_id: String,
     permanent: Option<bool>,
 ) -> Result<(), String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.delete_chat_thread(&thread_id, permanent.unwrap_or(false))
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.delete_chat_thread(&thread_id, permanent.unwrap_or(false))
+    })
+    .await
+    .map_err(|e| format!("Delete chat thread task failed: {e}"))?
 }
 
 #[tauri::command]
-fn promote_chat_message_to_note(
+async fn promote_chat_message_to_note(
     state: State<'_, AppState>,
     thread_id: String,
     message_id: String,
 ) -> Result<JournalRecord, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.promote_chat_message_to_note(&thread_id, &message_id)
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.promote_chat_message_to_note(&thread_id, &message_id)
+    })
+    .await
+    .map_err(|e| format!("Promote chat message task failed: {e}"))?
 }
 
 #[tauri::command]
-fn list_attachable_vault_notes(
+async fn list_attachable_vault_notes(
     state: State<'_, AppState>,
 ) -> Result<Vec<AttachableVaultNote>, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let rows = guard.list_attachable_vault_notes()?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, title, attachment_count, updated_at)| AttachableVaultNote {
-            id,
-            title,
-            attachment_count,
-            updated_at,
-        })
-        .collect())
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let rows = guard.list_attachable_vault_notes()?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, title, attachment_count, updated_at)| AttachableVaultNote {
+                id,
+                title,
+                attachment_count,
+                updated_at,
+            })
+            .collect())
+    })
+    .await
+    .map_err(|e| format!("List attachable notes task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3430,31 +3669,39 @@ async fn switch_vault_dialog(
 }
 
 #[tauri::command]
-fn get_memory_overview(state: State<'_, AppState>) -> Result<MemoryOverview, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.memory_overview()
+async fn get_memory_overview(state: State<'_, AppState>) -> Result<MemoryOverview, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.memory_overview()
+    })
+    .await
+    .map_err(|e| format!("Memory overview task failed: {e}"))?
 }
 
 #[tauri::command]
-fn get_related_memories(
+async fn get_related_memories(
     state: State<'_, AppState>,
     target_record_id: Option<String>,
     query_text: String,
     query_tags: Option<Vec<String>>,
 ) -> Result<Vec<MemoryMatch>, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    guard.related_memories(
-        target_record_id.as_deref(),
-        &query_text,
-        &query_tags.unwrap_or_default(),
-        4,
-    )
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        guard.related_memories(
+            target_record_id.as_deref(),
+            &query_text,
+            &query_tags.unwrap_or_default(),
+            4,
+        )
+    })
+    .await
+    .map_err(|e| format!("Related memories task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3594,23 +3841,27 @@ async fn open_counsel_handoff_pq_dialog(
 }
 
 #[tauri::command]
-fn get_sync_config(state: State<'_, AppState>) -> Result<SyncConfigSnapshot, String> {
-    let guard = state
-        .vault
-        .lock()
-        .map_err(|_| "Vault lock poisoned".to_string())?;
-    let cfg = guard.load_real_config()?;
-    let backup_id = guard
-        .with_unlocked_keys(|k| Ok(derive_estate_backup_id_hex(&k.secondary_root)))
-        .ok();
-    Ok(SyncConfigSnapshot {
-        relay_url: cfg.sync_relay_url,
-        device_id: cfg.sync_device_id,
-        inner_seq: cfg.sync_inner_seq,
-        family_seq: cfg.sync_family_seq,
-        last_backup_utc: cfg.last_backup_utc,
-        estate_backup_id_hex: backup_id,
+async fn get_sync_config(state: State<'_, AppState>) -> Result<SyncConfigSnapshot, String> {
+    let vault = state.vault.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = vault
+            .lock()
+            .map_err(|_| "Vault lock poisoned".to_string())?;
+        let cfg = guard.load_real_config()?;
+        let backup_id = guard
+            .with_unlocked_keys(|k| Ok(derive_estate_backup_id_hex(&k.secondary_root)))
+            .ok();
+        Ok(SyncConfigSnapshot {
+            relay_url: cfg.sync_relay_url,
+            device_id: cfg.sync_device_id,
+            inner_seq: cfg.sync_inner_seq,
+            family_seq: cfg.sync_family_seq,
+            last_backup_utc: cfg.last_backup_utc,
+            estate_backup_id_hex: backup_id,
+        })
     })
+    .await
+    .map_err(|e| format!("Sync config task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -3687,24 +3938,28 @@ fn require_backup_unlock_method_for_icloud(vault: &Arc<Mutex<SanctuaryVault>>) -
 }
 
 #[tauri::command]
-fn icloud_drive_probe() -> ICloudDriveDesktopProbe {
-    let probe = probe_icloud_drive(None);
-    let kc = if probe.backup_key_mode == Some(CloudBackupKeyMode::IcloudKeychainE2ee)
-        && let Some(ref kid) = probe.backup_key_id
-    {
-        vahren_macos_keychain::icloud_has_kek(kid)
-    } else {
-        let p = vahren_macos_keychain::icloud_has_kek("vahren-entitlement-probe");
-        vahren_macos_keychain::ICloudKeychainStatus {
-            entitled: p.entitled,
-            key_present: false,
+async fn icloud_drive_probe() -> Result<ICloudDriveDesktopProbe, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let probe = probe_icloud_drive(None);
+        let kc = if probe.backup_key_mode == Some(CloudBackupKeyMode::IcloudKeychainE2ee)
+            && let Some(ref kid) = probe.backup_key_id
+        {
+            vahren_macos_keychain::icloud_has_kek(kid)
+        } else {
+            let p = vahren_macos_keychain::icloud_has_kek("vahren-entitlement-probe");
+            vahren_macos_keychain::ICloudKeychainStatus {
+                entitled: p.entitled,
+                key_present: false,
+            }
+        };
+        ICloudDriveDesktopProbe {
+            probe,
+            keychain_entitled: kc.entitled,
+            keychain_key_available: kc.key_present,
         }
-    };
-    ICloudDriveDesktopProbe {
-        probe,
-        keychain_entitled: kc.entitled,
-        keychain_key_available: kc.key_present,
-    }
+    })
+    .await
+    .map_err(|e| format!("iCloud Drive probe failed: {e}"))
 }
 
 fn activate_keychain_backup_key_for_folder(
@@ -4562,5 +4817,26 @@ mod tests {
         let unplugged =
             compute_restored_window_frame(Some(&ext_max), &[primary], Some(primary), 28.0).unwrap();
         assert_eq!(unplugged, (0.0, 25.0, 1512.0, 892.0));
+    }
+
+    #[test]
+    fn managed_llama_cli_args_use_valid_gpu_layers_flag() {
+        let args: Vec<String> = build_managed_llama_args(
+            std::path::Path::new("/tmp/model.gguf"),
+            8192,
+            Some("Qwen 3 1.7B Fast Starter"),
+        )
+            .into_iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !args.iter().any(|a| a == "--ngl"),
+            "llama-server b13385 rejects double-dash --ngl; use --gpu-layers"
+        );
+        assert!(args.iter().any(|a| a == "--gpu-layers"));
+        assert!(args.iter().any(|a| a == "--no-ui"));
+        assert!(args.iter().any(|a| a == "--ctx-size"));
+        assert!(args.iter().any(|a| a == "--alias"));
+        assert!(args.iter().any(|a| a == "Qwen 3 1.7B Fast Starter"));
     }
 }

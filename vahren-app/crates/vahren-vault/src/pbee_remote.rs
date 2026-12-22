@@ -44,8 +44,10 @@ use crate::crypto::{
 };
 use crate::transfer::{base64_decode_std, base64_encode_std};
 
-const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(1200);
-const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(1500);
+const PROBE_CONNECT_TIMEOUT: Duration = Duration::from_millis(450);
+const PROBE_IO_TIMEOUT: Duration = Duration::from_millis(600);
+const DELETE_CONNECT_TIMEOUT: Duration = Duration::from_millis(800);
+const DELETE_IO_TIMEOUT: Duration = Duration::from_secs(2);
 const SHARE_CONNECT_TIMEOUT: Duration = Duration::from_secs(4);
 const SHARE_IO_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REMOTE_SHARE_BYTES: usize = 16 * 1024 * 1024; // 16 MiB cap
@@ -106,6 +108,20 @@ impl<'a> PresenceTarget<'a> {
     pub fn is_connected(&self) -> bool {
         match self {
             Self::RemoteEndpoint { url, auth_key } => {
+                probe_remote_presence_with_auth(url, auth_key.as_ref())
+            }
+            Self::LocalDir(dir) => dir.exists() && dir.is_dir(),
+        }
+    }
+
+    /// Returns a recently probed connectivity verdict if cached within `max_age` (0 ms, no
+    /// network I/O), otherwise executes a live probe and refreshes the cache.
+    pub fn is_connected_cached(&self, max_age: Duration) -> bool {
+        match self {
+            Self::RemoteEndpoint { url, auth_key } => {
+                if let Some(cached) = cached_presence_probe(url, auth_key.as_ref(), max_age) {
+                    return cached;
+                }
                 probe_remote_presence_with_auth(url, auth_key.as_ref())
             }
             Self::LocalDir(dir) => dir.exists() && dir.is_dir(),
@@ -304,7 +320,7 @@ pub fn probe_remote_presence(base_url: &str) -> bool {
 }
 
 pub fn probe_remote_presence_with_auth(base_url: &str, auth_key: Option<&[u8; 32]>) -> bool {
-    match http_exchange(
+    let ok = match http_exchange(
         base_url,
         "GET",
         "/v1/health",
@@ -331,7 +347,9 @@ pub fn probe_remote_presence_with_auth(base_url: &str, auth_key: Option<&[u8; 32
             );
             false
         }
-    }
+    };
+    record_presence_probe_result(base_url, auth_key, ok);
+    ok
 }
 
 /// Resolves a paired companion endpoint with zero-drift Bonjour auto-reconnect when Wi-Fi DHCP
@@ -414,9 +432,54 @@ struct CachedPqSession {
 
 static PQ_CHANNEL_CACHE: OnceLock<Mutex<HashMap<String, CachedPqSession>>> = OnceLock::new();
 static LAST_NEGOTIATED_PQ_SUMMARY: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+static PRESENCE_PROBE_CACHE: OnceLock<Mutex<HashMap<String, (bool, Instant)>>> = OnceLock::new();
 
 fn pq_cache() -> &'static Mutex<HashMap<String, CachedPqSession>> {
     PQ_CHANNEL_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn presence_probe_cache() -> &'static Mutex<HashMap<String, (bool, Instant)>> {
+    PRESENCE_PROBE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn probe_cache_key(base_url: &str, auth_key: Option<&[u8; 32]>) -> String {
+    let auth_fp = match auth_key {
+        Some(k) => {
+            let h = Sha256::digest(k);
+            hex::encode(&h[..8])
+        }
+        None => "none".to_string(),
+    };
+    format!("{}|{}", base_url.trim().trim_end_matches('/'), auth_fp)
+}
+
+fn record_presence_probe_result(base_url: &str, auth_key: Option<&[u8; 32]>, connected: bool) {
+    let k = probe_cache_key(base_url, auth_key);
+    if let Ok(mut guard) = presence_probe_cache().lock() {
+        guard.insert(k, (connected, Instant::now()));
+    }
+}
+
+fn cached_presence_probe(
+    base_url: &str,
+    auth_key: Option<&[u8; 32]>,
+    max_age: Duration,
+) -> Option<bool> {
+    let k = probe_cache_key(base_url, auth_key);
+    let guard = presence_probe_cache().lock().ok()?;
+    let &(connected, at) = guard.get(&k)?;
+    if at.elapsed() <= max_age {
+        Some(connected)
+    } else {
+        None
+    }
+}
+
+/// Clears cached remote presence reachability verdicts (called on lock, detach, and re-pair).
+pub fn clear_presence_probe_cache() {
+    if let Ok(mut guard) = presence_probe_cache().lock() {
+        guard.clear();
+    }
 }
 
 fn last_pq_summary_lock() -> &'static Mutex<Option<String>> {
@@ -448,6 +511,7 @@ pub fn clear_pq_session_cache() {
     if let Ok(mut guard) = pq_cache().lock() {
         guard.clear();
     }
+    clear_presence_probe_cache();
 }
 
 fn cache_key_for_endpoint(base_url: &str, auth_key: Option<&[u8; 32]>) -> String {
@@ -848,8 +912,8 @@ fn delete_remote_token_blob(
         None,
         &[],
         auth_key,
-        SHARE_CONNECT_TIMEOUT,
-        SHARE_IO_TIMEOUT,
+        DELETE_CONNECT_TIMEOUT,
+        DELETE_IO_TIMEOUT,
     )?;
     if status == 200 || status == 204 || status == 404 {
         Ok(())

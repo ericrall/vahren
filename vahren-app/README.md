@@ -1,8 +1,8 @@
-# Vahren `v0.17.0` Native Desktop Sanctuary (`vahren-app`)
+# Vahren `v0.17.1` Native Desktop Sanctuary (`vahren-app`)
 
 A sovereign, local-first, zero-Node, zero-RSA native desktop application built in Rust (`Tauri v2` + `vahren-vault` + `vahren-core` + bundled SQLite), distributed as a Developer ID-signed and Apple-notarized `.dmg`, Sparkle 2 EdDSA-verified auto-updates, Homebrew (`brew install --cask ericrall/vahren/vahren`), and cross-platform Linux CLI/Home Box/desktop targets.
 
-## What Runs on Disk Today (`v0.17.0`)
+## What Runs on Disk Today (`v0.17.1`)
 
 | Capability | Shipped Implementation |
 | :--- | :--- |

@@ -148,6 +148,15 @@ pub struct SanctuaryVault {
     active_chat_leases: std::sync::Mutex<std::collections::HashMap<String, JournalRecord>>,
 }
 
+/// Snapshot of a paired remote presence endpoint read briefly under the vault mutex so callers
+/// can execute network probes or Bonjour discovery strictly outside the vault lock.
+#[derive(Debug, Clone)]
+pub struct RemotePresenceProbeTarget {
+    pub url: String,
+    pub companion_name: Option<String>,
+    pub auth_key: Option<[u8; 32]>,
+}
+
 impl SanctuaryVault {
     pub fn open(db_path: impl AsRef<Path>) -> Result<Self, String> {
         Self::open_with_kdf(db_path, KdfParams::production())
@@ -190,6 +199,50 @@ impl SanctuaryVault {
     }
 
     pub fn status(&self) -> Result<VaultStatus, String> {
+        self.status_inner(None)
+    }
+
+    /// Fast vault status that reuses the cached remote presence probe (0 ms under vault lock).
+    pub fn status_cached(&self) -> Result<VaultStatus, String> {
+        self.status_inner(Some(std::time::Duration::from_secs(6)))
+    }
+
+    /// Reads the paired remote companion endpoint + auth key in <0.1 ms so callers can perform
+    /// network presence probes or Bonjour discovery strictly outside the vault mutex.
+    pub fn peek_remote_presence_target(&self) -> Result<Option<RemotePresenceProbeTarget>, String> {
+        let Some(keys) = self.keys.as_ref() else {
+            return Ok(None);
+        };
+        if keys.mode != VaultMode::Real {
+            return Ok(None);
+        }
+        let cfg = self.store.load_real_config(keys)?;
+        let Some(url) = cfg.pbee_token_dir.clone() else {
+            return Ok(None);
+        };
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return Ok(None);
+        }
+        Ok(Some(RemotePresenceProbeTarget {
+            url,
+            companion_name: cfg.paired_companion_name.clone(),
+            auth_key: cfg.pairing_auth_key(),
+        }))
+    }
+
+    /// Persists a freshly resolved remote companion URL (e.g., after Bonjour reconnect ran
+    /// outside the vault mutex) and returns cached status without blocking on extra network I/O.
+    pub fn apply_reconnected_remote_url(&mut self, resolved_url: String) -> Result<VaultStatus, String> {
+        let keys = self.require_real_keys()?;
+        let mut cfg = self.store.load_real_config(keys)?;
+        if cfg.pbee_token_dir.as_deref() != Some(resolved_url.as_str()) {
+            cfg.pbee_token_dir = Some(resolved_url);
+            self.store.save_real_config(keys, &cfg)?;
+        }
+        self.status_cached()
+    }
+
+    fn status_inner(&self, cache_max_age: Option<std::time::Duration>) -> Result<VaultStatus, String> {
         let initialized = self.store.is_initialized()?;
 
         let kdf_summary = if let Some(slot0) = self.store.read_header_slot(0)? {
@@ -236,7 +289,13 @@ impl SanctuaryVault {
             let pairing_auth = cfg.pairing_auth_key().is_some();
             let (kind, connected) = cfg
                 .presence_target()
-                .map(|target| (Some(target.kind().to_string()), target.is_connected()))
+                .map(|target| {
+                    let ok = match cache_max_age {
+                        Some(age) => target.is_connected_cached(age),
+                        None => target.is_connected(),
+                    };
+                    (Some(target.kind().to_string()), ok)
+                })
                 .unwrap_or((None, false));
             (
                 cfg.pbee_token_dir,
@@ -873,6 +932,7 @@ impl SanctuaryVault {
         convert_to_standard_first: bool,
     ) -> Result<VaultStatus, String> {
         self.clear_chat_leases();
+        crate::pbee_remote::clear_pq_session_cache();
         let keys = self.require_real_keys()?;
         if convert_to_standard_first {
             self.store.convert_all_pbee_to_tier1(keys)?;
@@ -1926,9 +1986,11 @@ impl SanctuaryVault {
 
     /// Returns lightweight metadata for non-chat Vault Notes (plus attachment counts) so the
     /// Private Chat "Attach Note / PDF" picker can list selectable private sources cleanly.
+    /// Uses `list_records_for_ui` so High-Isolation Mode is respected and PBEE shares are NEVER
+    /// bulk-materialized over the network during boot or Chat tab load.
     pub fn list_attachable_vault_notes(&self) -> Result<Vec<(String, String, usize, u64)>, String> {
         let keys = self.require_real_keys()?;
-        let listed = self.store.list_records(keys, CHAMBER_INNER_HEARTH)?;
+        let listed = self.store.list_records_for_ui(keys, CHAMBER_INNER_HEARTH)?;
         let mut out = Vec::new();
         for rec in listed.records {
             if is_chat_record(&rec) {

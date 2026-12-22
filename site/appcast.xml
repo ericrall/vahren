@@ -6,29 +6,29 @@
     <description>EdDSA-signed, Apple-notarized Vahren macOS releases with zero telemetry.</description>
     <language>en</language>
     <item>
-      <title>Vahren v0.17.0</title>
-      <link>https://github.com/ericrall/vahren/releases/tag/v0.17.0</link>
-      <pubDate>Mon, 21 Dec 2026 19:07:38 +0000</pubDate>
-      <sparkle:version>24</sparkle:version>
-      <sparkle:shortVersionString>0.17.0</sparkle:shortVersionString>
+      <title>Vahren v0.17.1</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.17.1</link>
+      <pubDate>Tue, 22 Dec 2026 04:16:15 +0000</pubDate>
+      <sparkle:version>25</sparkle:version>
+      <sparkle:shortVersionString>0.17.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
       <sparkle:criticalUpdate />
       <sparkle:tags><sparkle:criticalUpdate /></sparkle:tags>
-      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.17.0</sparkle:fullReleaseNotesLink>
+      <sparkle:fullReleaseNotesLink>https://github.com/ericrall/vahren/releases/tag/v0.17.1</sparkle:fullReleaseNotesLink>
       <description><![CDATA[
-        <h3>Vahren v0.17.0</h3>
-        <ul><li>Live Post-Quantum Key Exchange (X-Wing: FIPS 203 ML-KEM-1024 + X25519 + PSK) active across 1-scan QR pairing, Home Box LAN GPU AI streaming, and Mac-iPhone presence transport</li><li>Zero plaintext on local Wi-Fi wire with monotonic anti-replay sequence verification and lock-time RAM key scrubbing</li><li>Passphrase-free VHRNCNS2 Post-Quantum Public-Key Counsel handoffs (vahren-pk1:... Public Key Card + BLAKE3 safety fingerprint)</li><li>Negotiated X25519 + PSK compatibility for iOS 18-25 devices and live key exchange status in Proof Mode (⌘I)</li></ul>
-        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.17.0">Full release notes &amp; SHA-256 checksums</a></p>
+        <h3>Vahren v0.17.1</h3>
+        <ul><li>Eliminated macOS UI lag and 30-second save stalls when a paired iPhone is asleep or off Wi-Fi (all vault, disk, subprocess, and presence commands run off the main thread and outside the vault mutex)</li><li>Fixed bundled Apple Silicon Metal llama-server (--gpu-layers, --no-ui, --alias, /health readiness) so all downloaded and custom GGUF models load cleanly with human-readable names</li><li>Fixed Ephemeral Chat reply persistence after Apple On-Device Model streaming</li><li>Eliminated typing lag and background focus loss across Private Chat, Search, and Vault Notes</li></ul>
+        <p><a href="https://github.com/ericrall/vahren/releases/tag/v0.17.1">Full release notes &amp; SHA-256 checksums</a></p>
       ]]></description>
       <enclosure
-        url="https://github.com/ericrall/vahren/releases/download/v0.17.0/Vahren-v0.17.0-macos-arm64.zip"
-        length="20429937"
+        url="https://github.com/ericrall/vahren/releases/download/v0.17.1/Vahren-v0.17.1-macos-arm64.zip"
+        length="20616390"
         type="application/octet-stream"
-        sparkle:edSignature="JoYVOE8PukEHBbzd4Ug3NVGRLwq9YdLXhJgWxHIItS18sOTHf59Z46XWyRFJTti1jKM11INEKDgSz0HbZFzGCA==" />
+        sparkle:edSignature="QOtytpcO2/fNlWuT9YMn8pq0JUE1KMMnTm/cfSu+0+15qyIpbOonsBWXo23zfcijOnoESCXybMQQN1/43qIcCQ==" />
     </item>
   </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: KWS8bUQdEh13Z4HEDDaOGhK3KAyXQhnDhFwR2T1RofBfWexhCnJDyheQyiEtsZNEdqiKkWMouiVHeuVx00OVAQ==
-length: 2122
+edSignature: qPSUTYNPdttBExCQg7r7aqr/HF06lfm2iTzk9Hg2CyQWys46JwS7riwTOCD+Z4IRqCgNPhAuCZRXniX8ycI3Ag==
+length: 2142
 -->

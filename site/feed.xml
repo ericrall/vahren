@@ -6,7 +6,14 @@
     <atom:link href="https://vahren.rall.digital/feed.xml" rel="self" type="application/rss+xml" />
     <description>Sovereign local-first Private AI Chat, RAM-only Ephemeral Chat, and encrypted personal vault for Mac, iPhone, and Linux (Apache-2.0).</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 21 Dec 2026 19:05:00 +0000</lastBuildDate>
+    <lastBuildDate>Tue, 22 Dec 2026 04:15:00 +0000</lastBuildDate>
+    <item>
+      <title>Vahren v0.17.1 (macOS): Non-Blocking Architecture, Metal Model Loader Fix, Ephemeral Chat &amp; Focus Stability</title>
+      <link>https://github.com/ericrall/vahren/releases/tag/v0.17.1</link>
+      <guid isPermaLink="true">https://github.com/ericrall/vahren/releases/tag/v0.17.1</guid>
+      <pubDate>Tue, 22 Dec 2026 04:15:00 +0000</pubDate>
+      <description>Eliminated macOS main-thread stalls and 30-second sleeping-iPhone save freezes, fixed bundled Metal llama-server (--gpu-layers, --no-ui, --alias, /health readiness) so all downloaded and custom GGUF models load cleanly, fixed Ephemeral Chat reply persistence after Apple On-Device Model streaming, and eliminated typing lag and background focus loss.</description>
+    </item>
     <item>
       <title>Vahren v0.17.0 (macOS) &amp; v1.10.0 (iOS): Live Post-Quantum X-Wing Key Exchange (ML-KEM-1024 + X25519 + PSK)</title>
       <link>https://github.com/ericrall/vahren/releases/tag/v0.17.0</link>
